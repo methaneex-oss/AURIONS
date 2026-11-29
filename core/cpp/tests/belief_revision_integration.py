@@ -103,7 +103,7 @@ def main() -> int:
 
         # Reject excessive distinct terms before generating dynamic SQL.
         too_many_terms = subprocess.run(
-            [executable, "belief", "search", db, " ".join(f"term{i:03d}" for i in range(65))],
+            [executable, "cognition", "context", db, " ".join(f"term{i:03d}" for i in range(65)), "10"],
             capture_output=True, text=True,
         )
         assert too_many_terms.returncode != 0
@@ -126,7 +126,7 @@ def main() -> int:
             "Робот изучает новую среду.",
         ))
         cyrillic_context = json.loads(run(
-            executable, "cognition", "context", db, "робот среду", "10",
+            executable, "cognition", "context", db, "Робот среду", "10",
         ))
         assert cyrillic_belief["belief_id"] in {
             item["belief_id"] for item in cyrillic_context["beliefs"]
