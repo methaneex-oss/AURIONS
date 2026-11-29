@@ -17,6 +17,8 @@ import torch
 
 from .model import ByteBPETokenizer, ByteTokenizer, DecoderConfig, DecoderOnlyTransformer
 
+MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024
+
 
 def _validate_dataset_lineage(lineage: Any) -> None:
     if not isinstance(lineage, dict):
@@ -60,6 +62,8 @@ def load_candidate_model_from_bytes(
     """Load a quarantined candidate from verified artifact bytes for preview only."""
     if not isinstance(checkpoint_bytes, bytes) or not checkpoint_bytes:
         raise ValueError("checkpoint bytes must be non-empty")
+    if len(checkpoint_bytes) > MAX_CHECKPOINT_BYTES:
+        raise ValueError("checkpoint exceeds the 64 MiB preview limit")
     payload = torch.load(io.BytesIO(checkpoint_bytes), map_location="cpu", weights_only=True)
     if not isinstance(payload, dict) or payload.get("format") != "aurions-model-checkpoint-v1":
         raise ValueError("unsupported checkpoint format")
@@ -119,11 +123,19 @@ def load_candidate_model_from_bytes(
     return model, tokenizer
 
 
+def _read_checkpoint_file(checkpoint: Path) -> bytes:
+    with checkpoint.open("rb") as handle:
+        data = handle.read(MAX_CHECKPOINT_BYTES + 1)
+    if len(data) > MAX_CHECKPOINT_BYTES:
+        raise ValueError("checkpoint exceeds the 64 MiB preview limit")
+    return data
+
+
 def load_candidate_model(
     checkpoint: Path,
 ) -> tuple[DecoderOnlyTransformer, ByteTokenizer | ByteBPETokenizer]:
     """Load a quarantined candidate from a local checkpoint file."""
-    return load_candidate_model_from_bytes(checkpoint.read_bytes())
+    return load_candidate_model_from_bytes(_read_checkpoint_file(checkpoint))
 
 
 def generate_from_bytes(
@@ -156,7 +168,7 @@ def generate_from_bytes(
 
 
 def generate(checkpoint: Path, prompt: str, *, max_new_tokens: int = 32) -> str:
-    return generate_from_bytes(checkpoint.read_bytes(), prompt, max_new_tokens=max_new_tokens)
+    return generate_from_bytes(_read_checkpoint_file(checkpoint), prompt, max_new_tokens=max_new_tokens)
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
