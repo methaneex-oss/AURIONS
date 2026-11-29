@@ -1,6 +1,6 @@
 """Configurable OpenAI-compatible local/hosted model inference (stdlib only)."""
 from __future__ import annotations
-import argparse, json, math, os, sys, urllib.error, urllib.parse, urllib.request
+import argparse, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 class ProviderConfigurationError(ValueError): pass
@@ -8,7 +8,7 @@ class ProviderConfigurationError(ValueError): pass
 def load_config(path: Path, *, route: str | None = None):
     try: raw=json.loads(path.read_text(encoding="utf-8"))
     except (OSError,json.JSONDecodeError) as e: raise ProviderConfigurationError("cannot read provider config JSON") from e
-    allowed={"base_url","model","api_key_env","timeout_seconds","max_tokens"}
+    allowed={"base_url","model","api_key_env","timeout_seconds","max_tokens","max_retries","retry_backoff_seconds"}
     if not isinstance(raw,dict): raise ProviderConfigurationError("provider config must be a JSON object")
     if raw.keys()-allowed: raise ProviderConfigurationError("provider config contains unknown fields")
     if not {"base_url","model"}<=raw.keys(): raise ProviderConfigurationError("config requires base_url and model")
@@ -25,10 +25,12 @@ def load_config(path: Path, *, route: str | None = None):
     if route == "cloud" and (parsed.scheme != "https" or loopback): raise ProviderConfigurationError("cloud route requires a non-loopback HTTPS provider endpoint")
     key_env=raw.get("api_key_env","")
     if not isinstance(key_env,str) or (key_env and not key_env.isidentifier()): raise ProviderConfigurationError("api_key_env must be an environment variable name")
-    timeout=raw.get("timeout_seconds",45); tokens=raw.get("max_tokens",512)
+    timeout=raw.get("timeout_seconds",45); tokens=raw.get("max_tokens",512); retries=raw.get("max_retries",0); backoff=raw.get("retry_backoff_seconds",0.5)
     if isinstance(timeout,bool) or not isinstance(timeout,(int,float)) or not math.isfinite(timeout) or not 1<=timeout<=180: raise ProviderConfigurationError("timeout_seconds must be finite and between 1 and 180")
     if isinstance(tokens,bool) or not isinstance(tokens,int) or not 1<=tokens<=8192: raise ProviderConfigurationError("max_tokens must be an integer from 1 to 8192")
-    return {"base_url":url.rstrip("/"),"model":model.strip(),"api_key_env":key_env,"timeout_seconds":timeout,"max_tokens":tokens}
+    if isinstance(retries,bool) or not isinstance(retries,int) or not 0<=retries<=3: raise ProviderConfigurationError("max_retries must be an integer from 0 to 3")
+    if isinstance(backoff,bool) or not isinstance(backoff,(int,float)) or not math.isfinite(backoff) or not 0<=backoff<=10: raise ProviderConfigurationError("retry_backoff_seconds must be finite and between 0 and 10")
+    return {"base_url":url.rstrip("/"),"model":model.strip(),"api_key_env":key_env,"timeout_seconds":timeout,"max_tokens":tokens,"max_retries":retries,"retry_backoff_seconds":backoff}
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Refuse redirects so bearer credentials cannot be forwarded to another origin."""
@@ -41,17 +43,43 @@ def _open_without_redirects(request, timeout):
     return opener.open(request, timeout=timeout)
 
 
-def chat(config,prompt,*,opener=None):
+def _retry_after_seconds(error, fallback):
+    value = error.headers.get("Retry-After") if error.headers else None
+    if value is None:
+        return fallback
+    try:
+        return min(10.0, max(0.0, float(value)))
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _is_retryable_http(status):
+    return status in {408, 425, 429} or 500 <= status <= 599
+
+
+def chat(config,prompt,*,opener=None,sleep=time.sleep):
     if not isinstance(prompt,str) or not prompt.strip(): raise ValueError("prompt must be non-empty")
     if len(prompt.encode("utf-8"))>65536: raise ValueError("prompt exceeds 65536 UTF-8 bytes")
     env=config["api_key_env"]; key=os.environ.get(env,"") if env else ""
     if env and not key: raise ProviderConfigurationError(f"credential environment variable is unset: {env}")
     payload=json.dumps({"model":config["model"],"messages":[{"role":"user","content":prompt}],"max_tokens":config["max_tokens"]}).encode()
     req=urllib.request.Request(config["base_url"]+"/chat/completions",data=payload,headers={"Content-Type":"application/json","Accept":"application/json",**({"Authorization":"Bearer "+key} if key else {})},method="POST")
-    try:
-        with (opener or _open_without_redirects)(req,timeout=config["timeout_seconds"]) as response: raw=response.read(1048577)
-    except urllib.error.HTTPError as e: raise RuntimeError(f"provider returned HTTP {e.code}") from None
-    except (urllib.error.URLError,TimeoutError,OSError) as e: raise RuntimeError(f"provider request failed: {type(e).__name__}") from None
+    max_retries = config.get("max_retries", 0)
+    backoff = config.get("retry_backoff_seconds", 0.5)
+    for attempt in range(max_retries + 1):
+        try:
+            with (opener or _open_without_redirects)(req,timeout=config["timeout_seconds"]) as response: raw=response.read(1048577)
+            break
+        except urllib.error.HTTPError as e:
+            if attempt < max_retries and _is_retryable_http(e.code):
+                sleep(_retry_after_seconds(e, backoff * (2 ** attempt)))
+                continue
+            raise RuntimeError(f"provider returned HTTP {e.code}") from None
+        except (urllib.error.URLError,TimeoutError,OSError) as e:
+            if attempt < max_retries:
+                sleep(backoff * (2 ** attempt))
+                continue
+            raise RuntimeError(f"provider request failed: {type(e).__name__}") from None
     if len(raw)>1048576: raise RuntimeError("provider response exceeded 1 MiB")
     try: text=json.loads(raw.decode("utf-8"))["choices"][0]["message"]["content"]
     except (UnicodeDecodeError,json.JSONDecodeError,KeyError,IndexError,TypeError): raise RuntimeError("provider response did not match chat-completions format") from None
