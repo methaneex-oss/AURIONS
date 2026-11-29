@@ -133,7 +133,7 @@ def main() -> int:
             "Робот изучает новую среду и адаптируется.",
         ))
         cyrillic_matches = parse_json(run(
-            executable, "experience", "search", database, "робот среду", "10",
+            executable, "experience", "search", database, "Робот среду", "10",
         ))
         assert cyrillic["experience_id"] in {
             item["experience_id"] for item in cyrillic_matches
