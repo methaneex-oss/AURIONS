@@ -101,6 +101,14 @@ def main() -> int:
         assert returned[belief_id]["confidence"] == counter_revision["confidence"]
         assert returned[belief_id]["revision"] == 3
 
+        # Reject excessive distinct terms before generating dynamic SQL.
+        too_many_terms = subprocess.run(
+            [executable, "belief", "search", db, " ".join(f"term{i:03d}" for i in range(65))],
+            capture_output=True, text=True,
+        )
+        assert too_many_terms.returncode != 0
+        assert "64 unique terms" in too_many_terms.stderr
+
         # UTF-8 belief retrieval must not discard non-ASCII search terms.
         chinese_belief = json.loads(run(
             executable, "belief", "create", db, "语言测试", "0.5",
