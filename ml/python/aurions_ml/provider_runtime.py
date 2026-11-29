@@ -93,7 +93,27 @@ def main():
     prompt_source=p.add_mutually_exclusive_group()
     prompt_source.add_argument("--prompt",help="prompt text (visible in process arguments)")
     prompt_source.add_argument("--stdin",action="store_true",help="read prompt from standard input")
+    p.add_argument("--check", action="store_true", help="validate configuration and credential availability without a network request")
     a=p.parse_args()
+    if a.check and (a.stdin or a.prompt is not None):
+        p.error("--check cannot be combined with --prompt or --stdin")
+    if a.check:
+        try:
+            config = load_config(a.config, route=a.route)
+            if config["api_key_env"] and not os.environ.get(config["api_key_env"]):
+                raise ProviderConfigurationError(f"credential environment variable is unset: {config["api_key_env"]}")
+            print(json.dumps({
+                "status": "ready",
+                "route": a.route,
+                "base_url": config["base_url"],
+                "model": config["model"],
+                "credential_configured": bool(config["api_key_env"]),
+                "max_retries": config["max_retries"],
+            }, sort_keys=True))
+            return 0
+        except (ProviderConfigurationError, ValueError) as error:
+            print("aurions-provider: " + str(error), file=sys.stderr)
+            return 1
     if a.stdin or a.prompt is None:
         if sys.stdin.isatty():
             p.error("provide --prompt or pipe prompt text to stdin")
