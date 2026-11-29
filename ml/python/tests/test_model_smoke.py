@@ -179,6 +179,7 @@ def test_decoder_config_rejects_resource_exhaustion_dimensions():
         DecoderConfig(vocab_size=4097),
         DecoderConfig(context_length=2049),
         DecoderConfig(width=257, heads=1),
+        DecoderConfig(heads=0),
         DecoderConfig(heads=33),
         DecoderConfig(layers=9),
         DecoderConfig(feed_forward_width=1025),
