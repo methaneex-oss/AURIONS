@@ -167,6 +167,9 @@ private:
 
     std::sort(terms.begin(), terms.end());
     terms.erase(std::unique(terms.begin(), terms.end()), terms.end());
+    if (terms.size() > 64) {
+        throw std::invalid_argument("experience search query must not contain more than 64 unique terms");
+    }
     return terms;
 }
 
