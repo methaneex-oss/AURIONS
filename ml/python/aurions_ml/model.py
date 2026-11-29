@@ -28,7 +28,7 @@ class DecoderConfig:
 
     def validate(self) -> None:
         # Checkpoint architecture metadata is untrusted input at the preview boundary.
-        # Keep allocations and quadratic attention work within local-device limits.
+        # Cap allocations and quadratic attention work for local-device preview workers.
         integer_fields = {
             "vocab_size": self.vocab_size,
             "context_length": self.context_length,
