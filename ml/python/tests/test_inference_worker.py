@@ -116,3 +116,16 @@ def test_jsonl_worker_bounds_oversized_messages(tmp_path: Path):
     response = json.loads(completed.stdout)
     assert response["status"] == "failed"
     assert response["error_code"] == "request_too_large"
+
+
+def test_worker_rejects_checkpoint_over_preview_byte_limit(tmp_path, monkeypatch):
+    from aurions_ml import inference_worker
+
+    store = ArtifactStore(tmp_path / "objects")
+    reference = store.put_bytes(b"checkpoint-too-large")
+    monkeypatch.setattr(inference_worker, "MAX_CHECKPOINT_BYTES", 8)
+    response = inference_worker._handle_line(
+        (json.dumps(_request(reference.uri)) + "\n").encode(), store
+    )
+    assert response["status"] == "failed"
+    assert response["error_code"] == "artifact_unavailable"
