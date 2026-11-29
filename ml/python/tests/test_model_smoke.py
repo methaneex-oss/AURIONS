@@ -193,6 +193,16 @@ def test_decoder_config_rejects_resource_exhaustion_dimensions():
             raise AssertionError(f"unbounded model dimensions accepted: {config}")
 
 
+def test_decoder_config_rejects_boolean_or_noninteger_dimensions():
+    for config in (DecoderConfig(layers=True), DecoderConfig(heads=2.5)):
+        try:
+            config.validate()
+        except ValueError as error:
+            assert "integers" in str(error)
+        else:
+            raise AssertionError(f"noninteger model dimension accepted: {config}")
+
+
 def test_decoder_config_rejects_boolean_dropout():
     try:
         DecoderConfig(dropout=True).validate()
