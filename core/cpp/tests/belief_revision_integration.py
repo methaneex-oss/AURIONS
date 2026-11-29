@@ -118,7 +118,7 @@ def main() -> int:
             "Робот изучает новую среду.",
         ))
         cyrillic_context = json.loads(run(
-            executable, "cognition", "context", db, "робот среда", "10",
+            executable, "cognition", "context", db, "робот среду", "10",
         ))
         assert cyrillic_belief["belief_id"] in {
             item["belief_id"] for item in cyrillic_context["beliefs"]
