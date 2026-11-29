@@ -101,7 +101,9 @@ def main():
         try:
             config = load_config(a.config, route=a.route)
             if config["api_key_env"] and not os.environ.get(config["api_key_env"]):
-                raise ProviderConfigurationError(f"credential environment variable is unset: {config["api_key_env"]}")
+                raise ProviderConfigurationError(
+                    "credential environment variable is unset: " + config["api_key_env"]
+                )
             print(json.dumps({
                 "status": "ready",
                 "route": a.route,
