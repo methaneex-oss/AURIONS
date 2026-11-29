@@ -68,18 +68,27 @@ class ArtifactStore:
                     temporary_path.unlink(missing_ok=True)
         return ArtifactRef(f"artifact://sha256/{digest}", digest, len(data))
 
-    def get_bytes(self, artifact_ref: str, *, expected_sha256: str) -> bytes:
+    def get_bytes(
+        self, artifact_ref: str, *, expected_sha256: str, max_bytes: int | None = None
+    ) -> bytes:
         match = _REFERENCE.fullmatch(artifact_ref or "")
         if match is None:
             raise ArtifactIntegrityError("unsupported artifact reference")
         reference_digest = match.group(1)
         if reference_digest != expected_sha256:
             raise ArtifactIntegrityError("artifact reference does not match expected digest")
+        if max_bytes is not None and (
+            type(max_bytes) is not int or max_bytes < 1
+        ):
+            raise ValueError("max_bytes must be a positive integer when supplied")
         path = self._path_for_digest(reference_digest)
         try:
-            data = path.read_bytes()
+            with path.open("rb") as handle:
+                data = handle.read(max_bytes + 1 if max_bytes is not None else -1)
         except OSError as error:
             raise ArtifactIntegrityError("artifact content is unavailable") from error
+        if max_bytes is not None and len(data) > max_bytes:
+            raise ArtifactIntegrityError("artifact exceeds configured byte limit")
         if self._digest(data) != expected_sha256:
             raise ArtifactIntegrityError("artifact content digest mismatch")
         return data
