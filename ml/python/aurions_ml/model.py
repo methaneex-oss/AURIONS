@@ -73,14 +73,23 @@ class ByteBPETokenizer:
     EOS = 2
     BYTE_OFFSET = 3
     BASE_VOCAB_SIZE = 259
+    MAX_VOCAB_SIZE = 4096
 
     def __init__(self, merges: list[tuple[int, int]], training_corpus_sha256: str) -> None:
         if re.fullmatch(r"[0-9a-f]{64}", training_corpus_sha256 or "") is None:
             raise ValueError("tokenizer training corpus digest must be a SHA-256 hex digest")
-        self.merges = tuple((int(left), int(right)) for left, right in merges)
+        if not isinstance(merges, (list, tuple)) or len(merges) > self.MAX_VOCAB_SIZE - self.BASE_VOCAB_SIZE:
+            raise ValueError("BPE merge table exceeds the supported vocabulary limit")
+        normalized: list[tuple[int, int]] = []
+        for pair in merges:
+            if (not isinstance(pair, (list, tuple)) or len(pair) != 2 or
+                    any(type(value) is not int for value in pair)):
+                raise ValueError("BPE merge entries must contain exactly two integer token IDs")
+            normalized.append((pair[0], pair[1]))
+        self.merges = tuple(normalized)
         self.training_corpus_sha256 = training_corpus_sha256
         pieces: list[bytes] = [b"", b"", b""]
-        pieces.extend(bytes([value]) for value in range(256))
+        pieces.extend(bytes([value]) for value in range(256)
         for index, (left, right) in enumerate(self.merges):
             new_id = self.BASE_VOCAB_SIZE + index
             if not (self.BYTE_OFFSET <= left < new_id and self.BYTE_OFFSET <= right < new_id):
