@@ -247,6 +247,28 @@ class ProviderRuntimeTests(unittest.TestCase):
             with self.subTest(key=key, value=value), self.assertRaises(ProviderConfigurationError):
                 load_config(self.path)
 
+    def test_cli_check_validates_without_network_and_redacts_credentials(self):
+        with patch("sys.argv", ["aurions-provider", "--config", str(self.path), "--route", "cloud", "--check"]), \
+             patch.dict(os.environ, {"AURIONS_TEST_PROVIDER_KEY": "secret-value"}), \
+             patch("aurions_ml.provider_runtime.chat") as mocked_chat, \
+             patch("sys.stdout") as stdout:
+            self.assertEqual(main(), 0)
+            mocked_chat.assert_not_called()
+            rendered = "".join(call.args[0] for call in stdout.write.call_args_list if call.args)
+            self.assertIn('"status": "ready"', rendered)
+            self.assertIn('"credential_configured": true', rendered)
+            self.assertNotIn("secret-value", rendered)
+
+    def test_cli_check_reports_missing_credential_without_network(self):
+        with patch("sys.argv", ["aurions-provider", "--config", str(self.path), "--route", "cloud", "--check"]), \
+             patch("aurions_ml.provider_runtime.chat") as mocked_chat, \
+             patch("sys.stderr") as stderr:
+            os.environ.pop("AURIONS_TEST_PROVIDER_KEY", None)
+            self.assertEqual(main(), 1)
+            mocked_chat.assert_not_called()
+            rendered = "".join(call.args[0] for call in stderr.write.call_args_list if call.args)
+            self.assertIn("credential environment variable is unset", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()
