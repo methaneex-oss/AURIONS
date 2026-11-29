@@ -31,10 +31,10 @@ class DecoderConfig:
             raise ValueError("vocab_size must be between 259 and 4096")
         if self.context_length < 2 or self.context_length > 2048:
             raise ValueError("context_length must be between 2 and 2048")
-        if self.width < 8 or self.width > 256 or self.width % self.heads:
-            raise ValueError("width must be between 8 and 256 and divisible by heads")
         if self.heads < 1 or self.heads > 32:
             raise ValueError("heads must be between 1 and 32")
+        if self.width < 8 or self.width > 256 or self.width % self.heads:
+            raise ValueError("width must be between 8 and 256 and divisible by heads")
         if self.layers < 1 or self.layers > 8:
             raise ValueError("layers must be between 1 and 8")
         if self.feed_forward_width < self.width or self.feed_forward_width > 1024:
