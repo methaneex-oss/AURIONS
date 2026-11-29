@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+import torch
 
 from aurions_ml.admission import AdmissionDenied, _connect_read_only, admit_dataset
 from aurions_ml.artifact_store import ArtifactStore
