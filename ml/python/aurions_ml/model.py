@@ -94,7 +94,12 @@ class ByteBPETokenizer:
             new_id = self.BASE_VOCAB_SIZE + index
             if not (self.BYTE_OFFSET <= left < new_id and self.BYTE_OFFSET <= right < new_id):
                 raise ValueError("BPE merge references a token that is not already defined")
-            pieces.append(pieces[left] + pieces[right])
+            merged_piece = pieces[left] + pieces[right]
+            if len(merged_piece) > self.MAX_TOKEN_BYTES:
+                raise ValueError("BPE token expansion exceeds the per-token byte limit")
+            if sum(map(len, pieces)) + len(merged_piece) > self.MAX_TOTAL_TOKEN_BYTES:
+                raise ValueError("BPE token expansion exceeds the total byte limit")
+            pieces.append(merged_piece)
         self._token_bytes = tuple(pieces)
 
     @property
