@@ -114,6 +114,15 @@ def main() -> int:
         ))
         assert ranked_default[0]["content"] == strongest
 
+        # Reject excessive distinct terms before generating dynamic SQL.
+        too_many_terms = subprocess.run(
+            [executable, "experience", "search", database,
+             " ".join(f"term{i:03d}" for i in range(65))],
+            capture_output=True, text=True,
+        )
+        assert too_many_terms.returncode != 0
+        assert "64 unique terms" in too_many_terms.stderr
+
         # UTF-8 lexical search should retain Chinese and Cyrillic query terms.
         chinese_content = "机器人正在学习新的环境。"
         chinese = parse_json(run(
