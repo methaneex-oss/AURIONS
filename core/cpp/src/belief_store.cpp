@@ -166,6 +166,9 @@ std::vector<std::string> belief_query_terms(std::string_view query) {
     if (current.size() >= 2) terms.push_back(std::move(current));
     std::sort(terms.begin(), terms.end());
     terms.erase(std::unique(terms.begin(), terms.end()), terms.end());
+    if (terms.size() > 64) {
+        throw std::invalid_argument("search query must not contain more than 64 unique terms");
+    }
     return terms;
 }
 
