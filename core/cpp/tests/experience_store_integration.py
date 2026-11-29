@@ -114,6 +114,31 @@ def main() -> int:
         ))
         assert ranked_default[0]["content"] == strongest
 
+        # UTF-8 lexical search should retain Chinese and Cyrillic query terms.
+        chinese_content = "机器人正在学习新的环境。"
+        chinese = parse_json(run(
+            executable, "experience", "record", database,
+            "multilingual_test", "chinese-001", "0", chinese_content,
+        ))
+        chinese_search = parse_json(run(
+            executable, "experience", "search", database, "机器人 环境", "10",
+        ))
+        assert chinese["experience_id"] in {
+            item["experience_id"] for item in chinese_search
+        }
+
+        cyrillic_content = "Робот изучает новую среду."
+        cyrillic = parse_json(run(
+            executable, "experience", "record", database,
+            "multilingual_test", "cyrillic-001", "0", cyrillic_content,
+        ))
+        cyrillic_search = parse_json(run(
+            executable, "experience", "search", database, "робот среда", "10",
+        ))
+        assert cyrillic["experience_id"] in {
+            item["experience_id"] for item in cyrillic_search
+        }
+
         # Queries without lexical tokens are rejected before SQL execution.
         empty = subprocess.run(
             [executable, "experience", "search", database, "%%"],
