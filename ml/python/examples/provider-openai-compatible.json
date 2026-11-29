@@ -3,5 +3,7 @@
   "model": "your-model-id",
   "api_key_env": "AURIONS_PROVIDER_API_KEY",
   "timeout_seconds": 45,
-  "max_tokens": 512
+  "max_tokens": 512,
+  "max_retries": 2,
+  "retry_backoff_seconds": 0.5
 }
