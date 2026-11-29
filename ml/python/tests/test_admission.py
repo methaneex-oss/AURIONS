@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import sqlite3
 import uuid
