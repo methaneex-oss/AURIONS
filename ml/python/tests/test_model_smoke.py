@@ -153,3 +153,22 @@ def test_bpe_metadata_rejects_boolean_token_ids():
         assert "integer token IDs" in str(error)
     else:
         raise AssertionError("boolean token ID was accepted")
+
+def test_bpe_metadata_rejects_excessive_token_expansion():
+    merges = [[3, 3]]
+    for index in range(1, 21):
+        prior_token = ByteBPETokenizer.BASE_VOCAB_SIZE + index - 1
+        merges.append([prior_token, prior_token])
+    metadata = {
+        "name": ByteBPETokenizer.VERSION,
+        "vocab_size": ByteBPETokenizer.BASE_VOCAB_SIZE + len(merges),
+        "special_tokens": {"pad": 0, "bos": 1, "eos": 2},
+        "merges": merges,
+        "training_corpus_sha256": "0" * 64,
+    }
+    try:
+        ByteBPETokenizer.from_dict(metadata)
+    except ValueError as error:
+        assert "per-token byte limit" in str(error)
+    else:
+        raise AssertionError("excessive BPE token expansion was accepted")
