@@ -114,6 +114,31 @@ def main() -> int:
         ))
         assert ranked_default[0]["content"] == strongest
 
+        # UTF-8 queries must retain non-ASCII bytes instead of dropping them.
+        chinese = parse_json(run(
+            executable, "experience", "record", database,
+            "multilingual", "utf8-chinese", "0",
+            "机器人正在学习新的环境并适应任务。",
+        ))
+        chinese_matches = parse_json(run(
+            executable, "experience", "search", database, "机器人 环境", "10",
+        ))
+        assert chinese["experience_id"] in {
+            item["experience_id"] for item in chinese_matches
+        }
+
+        cyrillic = parse_json(run(
+            executable, "experience", "record", database,
+            "multilingual", "utf8-cyrillic", "0",
+            "Робот изучает новую среду и адаптируется.",
+        ))
+        cyrillic_matches = parse_json(run(
+            executable, "experience", "search", database, "робот среду", "10",
+        ))
+        assert cyrillic["experience_id"] in {
+            item["experience_id"] for item in cyrillic_matches
+        }
+
         # Queries without lexical tokens are rejected before SQL execution.
         empty = subprocess.run(
             [executable, "experience", "search", database, "%%"],
