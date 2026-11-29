@@ -154,7 +154,9 @@ private:
     std::vector<std::string> terms;
     std::string current;
     for (const unsigned char c : query) {
-        if (std::isalnum(c)) {
+        // Preserve UTF-8 bytes as token content. This remains byte-oriented:
+        // Unicode normalization and linguistic tokenization are out of scope.
+        if (c >= 0x80U || std::isalnum(c)) {
             current.push_back(static_cast<char>(c < 128 ? std::tolower(c) : c));
         } else if (!current.empty()) {
             if (current.size() >= 2) terms.push_back(std::move(current));
