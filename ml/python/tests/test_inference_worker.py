@@ -129,3 +129,15 @@ def test_worker_rejects_checkpoint_over_preview_byte_limit(tmp_path, monkeypatch
     )
     assert response["status"] == "failed"
     assert response["error_code"] == "artifact_unavailable"
+
+
+def test_candidate_loader_rejects_checkpoint_bytes_over_limit(monkeypatch):
+    from aurions_ml import inference
+
+    monkeypatch.setattr(inference, "MAX_CHECKPOINT_BYTES", 8)
+    try:
+        inference.load_candidate_model_from_bytes(b"0123456789")
+    except ValueError as error:
+        assert "64 MiB preview limit" in str(error)
+    else:
+        raise AssertionError("oversized checkpoint bytes were accepted")
