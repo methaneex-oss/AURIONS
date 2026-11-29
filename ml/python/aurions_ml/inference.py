@@ -33,6 +33,11 @@ def _validate_dataset_lineage(lineage: Any) -> None:
         raise ValueError("candidate manifest digest is invalid")
     sources = lineage.get("sources")
     splits = lineage.get("splits")
+    derived_refs = lineage.get("derived_artifact_refs")
+    if not isinstance(derived_refs, list) or not derived_refs or any(
+        not isinstance(ref, str) or not ref for ref in derived_refs
+    ):
+        raise ValueError("candidate derived-artifact lineage is malformed")
     if not isinstance(sources, list) or not sources:
         raise ValueError("candidate dataset lineage has no admitted sources")
     if not isinstance(splits, list) or {item.get("split_type") for item in splits if isinstance(item, dict)} != {
@@ -46,6 +51,14 @@ def _validate_dataset_lineage(lineage: Any) -> None:
                           "authorization_id", "authorization_record_digest")
         ):
             raise ValueError("candidate source lineage is incomplete")
+        for field in ("source_content_sha256", "authorization_record_digest"):
+            if re.fullmatch(r"[0-9a-f]{64}", source[field]) is None:
+                raise ValueError(f"candidate source {field} is invalid")
+        transformation_refs = source.get("transformation_lineage_refs")
+        if not isinstance(transformation_refs, list) or not transformation_refs or any(
+            not isinstance(ref, str) or not ref for ref in transformation_refs
+        ):
+            raise ValueError("candidate source transformation lineage is incomplete")
     for split in splits:
         if not isinstance(split, dict) or not all(
             isinstance(split.get(field), str) and split[field]
@@ -54,6 +67,14 @@ def _validate_dataset_lineage(lineage: Any) -> None:
             raise ValueError("candidate split lineage is incomplete")
         if re.fullmatch(r"[0-9a-f]{64}", split["content_sha256"]) is None:
             raise ValueError("candidate split digest is invalid")
+    split_refs = {split["artifact_ref"] for split in splits}
+    if len(split_refs) != 3 or not split_refs.issubset(set(derived_refs)):
+        raise ValueError("candidate split artifacts are not bound to derived lineage")
+    source_transform_refs = {
+        ref for source in sources for ref in source["transformation_lineage_refs"]
+    }
+    if not split_refs.issubset(source_transform_refs):
+        raise ValueError("candidate split artifacts are not bound to source transformation lineage")
 
 
 def load_candidate_model_from_bytes(
@@ -80,7 +101,7 @@ def load_candidate_model_from_bytes(
         for field in ("initial_validation_loss", "final_validation_loss",
                       "initial_held_out_loss", "held_out_loss"):
             value = training.get(field)
-            if not isinstance(value, (int, float)) or not math.isfinite(value):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ValueError(f"candidate training evidence has invalid {field}")
         if not training["final_validation_loss"] < training["initial_validation_loss"]:
             raise ValueError("candidate has no demonstrated validation-loss improvement")
