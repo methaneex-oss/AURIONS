@@ -197,6 +197,56 @@ class ProviderRuntimeTests(unittest.TestCase):
             self.assertEqual(main(), 1)
             mocked_chat.assert_not_called()
 
+    def test_transient_http_retries_honor_retry_after_and_limit(self):
+        config = load_config(self.path)
+        config["api_key_env"] = ""
+        config["max_retries"] = 2
+        config["retry_backoff_seconds"] = 0.25
+        attempts = []
+        sleeps = []
+
+        def opener(request, timeout):
+            attempts.append(request.full_url)
+            if len(attempts) < 3:
+                error = __import__("urllib.error").error.HTTPError(
+                    request.full_url, 429, "busy", {"Retry-After": "1.5"}, None
+                )
+                raise error
+            return FakeResponse(json.dumps({
+                "choices": [{"message": {"content": "recovered"}}]
+            }).encode())
+
+        self.assertEqual(
+            chat(config, "hello", opener=opener, sleep=sleeps.append),
+            "recovered",
+        )
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(sleeps, [1.5, 1.5])
+
+    def test_non_transient_http_error_is_not_retried(self):
+        config = load_config(self.path)
+        config["api_key_env"] = ""
+        config["max_retries"] = 3
+        attempts = []
+
+        def opener(request, timeout):
+            attempts.append(1)
+            raise __import__("urllib.error").error.HTTPError(
+                request.full_url, 401, "bad", None, None
+            )
+
+        with self.assertRaisesRegex(RuntimeError, "HTTP 401"):
+            chat(config, "hello", opener=opener, sleep=lambda _: self.fail())
+        self.assertEqual(attempts, [1])
+
+    def test_retry_configuration_bounds(self):
+        for key, value in (("max_retries", -1), ("max_retries", 4), ("retry_backoff_seconds", -0.1), ("retry_backoff_seconds", 10.1)):
+            self.path.write_text(json.dumps({
+                "base_url": "https://example.test", "model": "m", key: value
+            }), encoding="utf-8")
+            with self.subTest(key=key, value=value), self.assertRaises(ProviderConfigurationError):
+                load_config(self.path)
+
 
 if __name__ == "__main__":
     unittest.main()
