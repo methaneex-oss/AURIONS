@@ -74,6 +74,8 @@ class ByteBPETokenizer:
     BYTE_OFFSET = 3
     BASE_VOCAB_SIZE = 259
     MAX_VOCAB_SIZE = 4096
+    MAX_TOKEN_BYTES = 1_048_576
+    MAX_TOTAL_TOKEN_BYTES = 16_777_216
 
     def __init__(self, merges: list[tuple[int, int]], training_corpus_sha256: str) -> None:
         if re.fullmatch(r"[0-9a-f]{64}", training_corpus_sha256 or "") is None:
@@ -89,7 +91,7 @@ class ByteBPETokenizer:
         self.merges = tuple(normalized)
         self.training_corpus_sha256 = training_corpus_sha256
         pieces: list[bytes] = [b"", b"", b""]
-        pieces.extend(bytes([value]) for value in range(256)
+        pieces.extend(bytes([value]) for value in range(256))
         for index, (left, right) in enumerate(self.merges):
             new_id = self.BASE_VOCAB_SIZE + index
             if not (self.BYTE_OFFSET <= left < new_id and self.BYTE_OFFSET <= right < new_id):
