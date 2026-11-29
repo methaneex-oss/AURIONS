@@ -32,6 +32,7 @@ _REQUIRED_FIELDS = {
     "max_new_tokens",
 }
 MAX_PROMPT_BYTES = 8192
+MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024
 MAX_OUTPUT_BYTES = 65536
 
 
@@ -109,7 +110,9 @@ def _handle_line(line: bytes, artifact_store: ArtifactStore) -> dict[str, object
     assert match is not None
     digest = match.group(1)
     try:
-        checkpoint = artifact_store.get_bytes(artifact_ref, expected_sha256=digest)
+        checkpoint = artifact_store.get_bytes(
+            artifact_ref, expected_sha256=digest, max_bytes=MAX_CHECKPOINT_BYTES
+        )
     except ArtifactIntegrityError:
         return _error(job_id, "artifact_unavailable")
 
