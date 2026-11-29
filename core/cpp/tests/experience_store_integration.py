@@ -139,6 +139,15 @@ def main() -> int:
             item["experience_id"] for item in cyrillic_matches
         }
 
+        # Excessive unique terms are rejected before generating dynamic SQL.
+        too_many_terms = subprocess.run(
+            [executable, "experience", "search", database,
+             " ".join(f"term{i:03d}" for i in range(65))],
+            capture_output=True, text=True,
+        )
+        assert too_many_terms.returncode != 0
+        assert "64 unique terms" in too_many_terms.stderr
+
         # Queries without lexical tokens are rejected before SQL execution.
         empty = subprocess.run(
             [executable, "experience", "search", database, "%%"],
