@@ -121,3 +121,35 @@ def test_smoke_checkpoint_supports_bounded_local_inference(tmp_path: Path):
     second = generate(checkpoint, "AURIONS", max_new_tokens=12)
     assert first == second
     assert first.startswith("AURIONS")
+
+
+def test_bpe_metadata_rejects_merge_table_over_vocab_limit_before_expansion():
+    metadata = {
+        "name": ByteBPETokenizer.VERSION,
+        "vocab_size": ByteBPETokenizer.BASE_VOCAB_SIZE + 1,
+        "special_tokens": {"pad": 0, "bos": 1, "eos": 2},
+        "merges": [[3, 3]] * (ByteBPETokenizer.MAX_VOCAB_SIZE - ByteBPETokenizer.BASE_VOCAB_SIZE + 1),
+        "training_corpus_sha256": "0" * 64,
+    }
+    try:
+        ByteBPETokenizer.from_dict(metadata)
+    except ValueError as error:
+        assert "vocabulary limit" in str(error)
+    else:
+        raise AssertionError("oversized merge table was accepted")
+
+
+def test_bpe_metadata_rejects_boolean_token_ids():
+    metadata = {
+        "name": ByteBPETokenizer.VERSION,
+        "vocab_size": ByteBPETokenizer.BASE_VOCAB_SIZE + 1,
+        "special_tokens": {"pad": 0, "bos": 1, "eos": 2},
+        "merges": [[True, 3]],
+        "training_corpus_sha256": "0" * 64,
+    }
+    try:
+        ByteBPETokenizer.from_dict(metadata)
+    except ValueError as error:
+        assert "integer token IDs" in str(error)
+    else:
+        raise AssertionError("boolean token ID was accepted")
