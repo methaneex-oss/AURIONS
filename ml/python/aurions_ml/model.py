@@ -27,6 +27,10 @@ class DecoderConfig:
     dropout: float = 0.0
 
     def validate(self) -> None:
+        integer_fields = ("vocab_size", "context_length", "width", "heads", "layers",
+                          "feed_forward_width")
+        if any(type(getattr(self, field)) is not int for field in integer_fields):
+            raise ValueError("model dimensions must be integers")
         if self.vocab_size < 259 or self.vocab_size > 4096:
             raise ValueError("vocab_size must be between 259 and 4096")
         if self.context_length < 2 or self.context_length > 2048:
