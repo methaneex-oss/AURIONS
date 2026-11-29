@@ -101,6 +101,29 @@ def main() -> int:
         assert returned[belief_id]["confidence"] == counter_revision["confidence"]
         assert returned[belief_id]["revision"] == 3
 
+        # UTF-8 belief retrieval must not discard non-ASCII search terms.
+        chinese_belief = json.loads(run(
+            executable, "belief", "create", db, "语言测试", "0.5",
+            "机器人正在学习新的环境。",
+        ))
+        chinese_context = json.loads(run(
+            executable, "cognition", "context", db, "机器人 环境", "10",
+        ))
+        assert chinese_belief["belief_id"] in {
+            item["belief_id"] for item in chinese_context["beliefs"]
+        }
+
+        cyrillic_belief = json.loads(run(
+            executable, "belief", "create", db, "языковой-тест", "0.5",
+            "Робот изучает новую среду.",
+        ))
+        cyrillic_context = json.loads(run(
+            executable, "cognition", "context", db, "робот среда", "10",
+        ))
+        assert cyrillic_belief["belief_id"] in {
+            item["belief_id"] for item in cyrillic_context["beliefs"]
+        }
+
         # A separate CLI process reads the complete revision history.
         reopened = json.loads(run(executable, "belief", "show", db, belief_id))
         assert [revision["revision"] for revision in reopened["revisions"]] == [1, 2, 3]
