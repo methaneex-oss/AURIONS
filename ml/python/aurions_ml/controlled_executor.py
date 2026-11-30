@@ -74,7 +74,8 @@ class ControlledExecutor:
                 if cursor.is_symlink():
                     raise ActionDenied("symlink components are not allowed")
             parent = lexical.parent
-            parent.mkdir(parents=True, exist_ok=True)
+            if not dry_run:
+                parent.mkdir(parents=True, exist_ok=True)
             destination = lexical.resolve()
             if destination == self._root or self._root not in destination.parents:
                 raise ActionDenied("target escapes workspace")
