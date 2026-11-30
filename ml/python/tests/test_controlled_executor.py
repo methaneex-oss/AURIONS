@@ -28,15 +28,19 @@ def test_executor_denies_unknown_actions_path_escape_and_symlink(tmp_path):
     root.mkdir()
     outside = tmp_path / "outside.txt"
     outside.write_text("keep")
+    inside = root / "inside.txt"
+    inside.write_text("internal")
     (root / "link").symlink_to(outside)
+    (root / "inlink").symlink_to(inside)
     e = ControlledExecutor(root, tmp_path / "audit.db", allowed_actions=("append_note",))
     unknown = e.execute("shell", target="x", text="cmd", idempotency_key="unknown", authorized=True)
     assert not unknown["ok"] and e.audit("unknown")["status"] == "denied"
     escape = e.execute("append_note", target="../outside.txt", text="bad", idempotency_key="escape", authorized=True)
     assert not escape["ok"]
     link = e.execute("append_note", target="link", text="bad", idempotency_key="link", authorized=True)
-    assert not link["ok"]
-    assert outside.read_text() == "keep"
+    inlink = e.execute("append_note", target="inlink", text="bad", idempotency_key="inlink", authorized=True)
+    assert not link["ok"] and not inlink["ok"]
+    assert outside.read_text() == "keep" and inside.read_text() == "internal"
     e.close()
 
 def test_executor_payload_and_file_size_limits(tmp_path):
