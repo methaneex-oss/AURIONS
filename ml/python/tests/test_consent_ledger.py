@@ -1,4 +1,4 @@
-from aurions_ml.consent_ledger import ConsentLedger
+from aurions_ml.consent_ledger import ConsentLedger, PersonalContextGate
 
 
 def test_consent_is_explicit_scoped_and_revocable(tmp_path):
