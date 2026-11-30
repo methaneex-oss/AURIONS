@@ -1,10 +1,9 @@
 """Explicit, revocable consent ledger for scoped personal-context use.
 
-This ledger is a gate: callers must check it before ingest/retrieval. It does
-not itself erase content from other stores; erasure is a separate operation.
+This ledger gates capture and retrieval. Content erasure is not implemented by
+this component; revocation blocks future operations but does not erase records.
 """
 from __future__ import annotations
-
 import sqlite3
 import time
 import uuid
@@ -21,114 +20,103 @@ class ConsentLedger:
         self._db.execute("PRAGMA busy_timeout=10000")
         self._db.executescript("""
             CREATE TABLE IF NOT EXISTS context_consent (
-                consent_id TEXT PRIMARY KEY,
-                subject_ref TEXT NOT NULL,
-                scope_ref TEXT NOT NULL,
-                purpose TEXT NOT NULL,
+                consent_id TEXT PRIMARY KEY, subject_ref TEXT NOT NULL,
+                scope_ref TEXT NOT NULL, purpose TEXT NOT NULL,
                 status TEXT NOT NULL CHECK(status IN ('granted','revoked')),
                 revision INTEGER NOT NULL CHECK(revision > 0),
-                created_at_ms INTEGER NOT NULL,
-                updated_at_ms INTEGER NOT NULL,
+                created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL,
                 UNIQUE(subject_ref, scope_ref, purpose)
             );
             CREATE TABLE IF NOT EXISTS consent_audit (
                 event_id TEXT PRIMARY KEY,
                 consent_id TEXT NOT NULL REFERENCES context_consent(consent_id),
                 event TEXT NOT NULL CHECK(event IN ('grant','revoke')),
-                revision INTEGER NOT NULL,
-                actor_ref TEXT NOT NULL,
+                revision INTEGER NOT NULL, actor_ref TEXT NOT NULL,
                 occurred_at_ms INTEGER NOT NULL
             );
         """)
 
-    def close(self) -> None:
+    def close(self):
         self._db.close()
 
     @staticmethod
-    def _validate(subject: str, scope: str, purpose: str, actor: str) -> None:
+    def _validate(subject, scope, purpose, actor):
         if not all(isinstance(v, str) and v.strip() for v in (subject, scope, actor)):
             raise ValueError("subject, scope and actor refs must be non-empty")
         if purpose not in _ALLOWED_PURPOSES:
-            raise ValueError("purpose is not an allowed personal-context operation")
+            raise ValueError("unsupported consent purpose")
 
-    def grant(self, subject_ref: str, scope_ref: str, purpose: str, actor_ref: str) -> int:
+    def grant(self, subject_ref, scope_ref, purpose, actor_ref):
         self._validate(subject_ref, scope_ref, purpose, actor_ref)
         now = int(time.time() * 1000)
         self._db.execute("BEGIN IMMEDIATE")
         try:
-            row = self._db.execute(
-                "SELECT consent_id,revision FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
-                (subject_ref, scope_ref, purpose)).fetchone()
+            row = self._db.execute("SELECT consent_id,revision FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
+                                   (subject_ref, scope_ref, purpose)).fetchone()
             if row:
-                cid, revision = row["consent_id"], row["revision"] + 1
-                self._db.execute("UPDATE context_consent SET status='granted',revision=?,updated_at_ms=? WHERE consent_id=?",
-                                 (revision, now, cid))
+                cid, rev = row["consent_id"], row["revision"] + 1
+                self._db.execute("UPDATE context_consent SET status='granted',revision=?,updated_at_ms=? WHERE consent_id=?", (rev,now,cid))
             else:
-                cid, revision = str(uuid.uuid4()), 1
-                self._db.execute("INSERT INTO context_consent VALUES(?,?,?,?,?,?,?,?)",
-                                 (cid, subject_ref, scope_ref, purpose, "granted", revision, now, now))
-            self._db.execute("INSERT INTO consent_audit VALUES(?,?,?,?,?,?)",
-                             (str(uuid.uuid4()), cid, "grant", revision, actor_ref, now))
+                cid, rev = str(uuid.uuid4()), 1
+                self._db.execute("INSERT INTO context_consent VALUES(?,?,?,?,?,?,?,?)", (cid,subject_ref,scope_ref,purpose,"granted",rev,now,now))
+            self._db.execute("INSERT INTO consent_audit VALUES(?,?,?,?,?,?)", (str(uuid.uuid4()),cid,"grant",rev,actor_ref,now))
             self._db.execute("COMMIT")
-            return revision
+            return rev
         except Exception:
             self._db.execute("ROLLBACK")
             raise
 
-    def revoke(self, subject_ref: str, scope_ref: str, purpose: str, actor_ref: str) -> int:
+    def revoke(self, subject_ref, scope_ref, purpose, actor_ref):
         self._validate(subject_ref, scope_ref, purpose, actor_ref)
         now = int(time.time() * 1000)
         self._db.execute("BEGIN IMMEDIATE")
         try:
-            row = self._db.execute(
-                "SELECT consent_id,revision,status FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
-                (subject_ref, scope_ref, purpose)).fetchone()
-            if row is None:
+            row = self._db.execute("SELECT consent_id,revision,status FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
+                                   (subject_ref,scope_ref,purpose)).fetchone()
+            if row is None or row["status"] == "revoked":
                 self._db.execute("COMMIT")
-                return 0
-            if row["status"] == "revoked":
-                self._db.execute("COMMIT")
-                return row["revision"]
-            revision = row["revision"] + 1
-            self._db.execute("UPDATE context_consent SET status='revoked',revision=?,updated_at_ms=? WHERE consent_id=?",
-                             (revision, now, row["consent_id"]))
-            self._db.execute("INSERT INTO consent_audit VALUES(?,?,?,?,?,?)",
-                             (str(uuid.uuid4()), row["consent_id"], "revoke", revision, actor_ref, now))
+                return 0 if row is None else row["revision"]
+            rev = row["revision"] + 1
+            self._db.execute("UPDATE context_consent SET status='revoked',revision=?,updated_at_ms=? WHERE consent_id=?", (rev,now,row["consent_id"]))
+            self._db.execute("INSERT INTO consent_audit VALUES(?,?,?,?,?,?)", (str(uuid.uuid4()),row["consent_id"],"revoke",rev,actor_ref,now))
             self._db.execute("COMMIT")
-            return revision
+            return rev
         except Exception:
             self._db.execute("ROLLBACK")
             raise
 
-    def allowed(self, subject_ref: str, scope_ref: str, purpose: str) -> bool:
+    def allowed(self, subject_ref, scope_ref, purpose):
         if purpose not in _ALLOWED_PURPOSES:
             return False
         row = self._db.execute("SELECT status FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
-                               (subject_ref, scope_ref, purpose)).fetchone()
+                               (subject_ref,scope_ref,purpose)).fetchone()
         return bool(row and row["status"] == "granted")
 
-    def audit(self, subject_ref: str, scope_ref: str, purpose: str) -> list[dict]:
+    def audit(self, subject_ref, scope_ref, purpose):
         row = self._db.execute("SELECT consent_id FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
-                               (subject_ref, scope_ref, purpose)).fetchone()
+                               (subject_ref,scope_ref,purpose)).fetchone()
         if not row:
             return []
-        return [dict(r) for r in self._db.execute(
-            "SELECT event,revision,actor_ref,occurred_at_ms FROM consent_audit WHERE consent_id=? ORDER BY revision",
-            (row["consent_id"],))]
+        return [dict(r) for r in self._db.execute("SELECT event,revision,actor_ref,occurred_at_ms FROM consent_audit WHERE consent_id=? ORDER BY revision",
+                                                  (row["consent_id"],))]
 
 
 class PersonalContextGate:
-    """Consent-enforcing adapter for the existing experience store."""
+    """Consent-enforcing adapter with scope-filtered retrieval."""
+    _SEPARATOR = "::aurions-scope::"
+
     def __init__(self, ledger: ConsentLedger, experience_store):
-        self._ledger = ledger
-        self._store = experience_store
+        self._ledger, self._store = ledger, experience_store
 
-    def record(self, subject_ref: str, scope_ref: str, content: str, provenance_ref: str, sensitivity: int = 0):
+    def record(self, subject_ref, scope_ref, content, provenance_ref, sensitivity=0):
         if not self._ledger.allowed(subject_ref, scope_ref, "memory_capture"):
-            raise PermissionError("memory capture consent is absent or revoked")
-        return self._store.record("personal_context", content, provenance_ref, sensitivity)
+            raise PermissionError("memory capture consent absent or revoked")
+        scoped_provenance = scope_ref + self._SEPARATOR + provenance_ref
+        return self._store.record("personal_context", content, scoped_provenance, sensitivity)
 
-    def search(self, subject_ref: str, scope_ref: str, query: str, limit: int = 10):
+    def search(self, subject_ref, scope_ref, query, limit=10):
         if not self._ledger.allowed(subject_ref, scope_ref, "memory_retrieval"):
-            raise PermissionError("memory retrieval consent is absent or revoked")
-        return self._store.search(query, limit)
+            raise PermissionError("memory retrieval consent absent or revoked")
+        matches = self._store.search(query, limit * 10)
+        prefix = scope_ref + self._SEPARATOR
+        return [m for m in matches if m.experience.provenance_ref.startswith(prefix)][:limit]
