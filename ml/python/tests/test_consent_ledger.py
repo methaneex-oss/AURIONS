@@ -33,7 +33,10 @@ def test_regrant_revisions_and_unknown_purpose_fails_closed(tmp_path):
 
 def test_gate_rejects_bad_inputs_and_bounds_search(tmp_path):
     ledger = ConsentLedger(tmp_path / "ledger.sqlite")
-    store = FakeStore()
+    class Store:
+        def record(self, *args): return args
+        def search(self, *args): return args
+    store = Store()
     gate = PersonalContextGate(ledger, store)
     ledger.grant("u", "s", "memory_capture", "u")
     ledger.grant("u", "s", "memory_retrieval", "u")
@@ -48,6 +51,6 @@ def test_gate_rejects_bad_inputs_and_bounds_search(tmp_path):
     for bad_limit in (0, 101, True, "2"):
         with pytest.raises(ValueError):
             gate.search("u", "s", "term", bad_limit)
-    assert gate.record("u", "s", "valid", "p", 0)
-    assert gate.search("u", "s", "valid", 1)
+    assert gate.record("u", "s", "valid", "p", 0) == ("personal_context", "valid", "p", 0)
+    assert gate.search("u", "s", "valid", 1) == ("valid", 1)
     ledger.close()
