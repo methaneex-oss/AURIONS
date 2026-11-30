@@ -49,8 +49,6 @@ class ControlledExecutor:
 
         if not all(isinstance(x, str) and x.strip() for x in (action, target, text, idempotency_key)):
             raise ValueError("action, target, text, and idempotency key must be non-empty strings")
-        if action != _ACTION:
-            raise ActionDenied("action is not registered")
         if len(text.encode("utf-8")) > _MAX_ACTION_BYTES:
             raise ValueError("payload exceeds 64 KiB action limit")
         digest = hashlib.sha256((action + "\0" + target + "\0" + text).encode()).hexdigest()
@@ -63,8 +61,8 @@ class ControlledExecutor:
 
         status, result = "denied", {"ok": False, "reason": "authorization or policy denied"}
         try:
-            if not authorized or action not in self._allowed:
-                raise ActionDenied(status)
+            if action != _ACTION or not authorized or action not in self._allowed:
+                raise ActionDenied("action is unregistered, unauthorized, or not allowlisted")
             rel = Path(target)
             if rel.is_absolute() or any(part in ("..", "") for part in rel.parts):
                 raise ActionDenied("target must be a safe relative path")
