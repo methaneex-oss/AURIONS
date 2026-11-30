@@ -36,7 +36,9 @@ def test_gate_rejects_bad_inputs_and_bounds_search(tmp_path):
     ledger = ConsentLedger(tmp_path / "ledger.sqlite")
     class Store:
         def record(self, *args): return args
-        def search(self, *args): return args
+        def search(self, *args):
+            self.search_args = args
+            return []
     store = Store()
     gate = PersonalContextGate(ledger, store)
     ledger.grant("u", "s", "memory_capture", "u")
@@ -55,7 +57,8 @@ def test_gate_rejects_bad_inputs_and_bounds_search(tmp_path):
     recorded = gate.record("u", "s", "valid", "p", 0)
     assert recorded[:2] == ("personal_context", "valid")
     assert recorded[2].startswith(gate._scope_prefix("u", "s")) and recorded[3] == 0
-    assert gate.search("u", "s", "valid", 1) == ("valid", 1)
+    assert gate.search("u", "s", "valid", 1) == []
+    assert store.search_args == ("valid", 20)
     ledger.close()
 
 
