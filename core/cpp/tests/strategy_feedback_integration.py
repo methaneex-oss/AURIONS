@@ -75,6 +75,19 @@ def main() -> int:
         assert failure["outcome"] == "failure"
         assert failure["evaluation_result"] == "incorrect"
 
+        # A later decision over the same alternatives must use both recorded
+        # outcomes, not merely report that the records were persisted. Each CLI
+        # invocation is a fresh process, so this also exercises restart reuse.
+        adapted = json.loads(run(
+            executable, "strategy", "choose", db, "context:test",
+            "strategy:alpha", "strategy:beta",
+        ))
+        assert adapted["strategy_ref"] == "strategy:alpha"
+        assert adapted["selection_basis"] == "ucb1"
+        assert adapted["trials"] == 1
+        assert adapted["successes"] == 1
+        assert abs(adapted["posterior_success_probability"] - (2.0 / 3.0)) < 1e-12
+
         reject(
             executable, "strategy", "outcome", db, first["prediction_id"], exp1, "success",
             expected="prediction is not open for outcome evaluation",
