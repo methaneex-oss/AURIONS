@@ -76,6 +76,7 @@ class ByteBPETokenizer:
     MAX_VOCAB_SIZE = 4096
     MAX_TOKEN_BYTES = 1_048_576
     MAX_TOTAL_TOKEN_BYTES = 16_777_216
+    MAX_INPUT_BYTES = 16_777_216
 
     def __init__(self, merges: list[tuple[int, int]], training_corpus_sha256: str) -> None:
         if re.fullmatch(r"[0-9a-f]{64}", training_corpus_sha256 or "") is None:
@@ -123,6 +124,8 @@ class ByteBPETokenizer:
             raise ValueError("min_tokens cannot be negative")
 
         corpus_bytes = text.encode("utf-8")
+        if len(corpus_bytes) > cls.MAX_INPUT_BYTES:
+            raise ValueError("tokenizer training text exceeds the input byte limit")
         sequences = [[cls.BYTE_OFFSET + value for value in corpus_bytes]]
         merges: list[tuple[int, int]] = []
         while cls.BASE_VOCAB_SIZE + len(merges) < vocab_size:
@@ -158,7 +161,10 @@ class ByteBPETokenizer:
     def encode(self, text: str, *, add_boundaries: bool = True) -> list[int]:
         if not isinstance(text, str):
             raise TypeError("text must be a string")
-        tokens = [self.BYTE_OFFSET + value for value in text.encode("utf-8")]
+        text_bytes = text.encode("utf-8")
+        if len(text_bytes) > self.MAX_INPUT_BYTES:
+            raise ValueError("tokenizer input exceeds the input byte limit")
+        tokens = [self.BYTE_OFFSET + value for value in text_bytes]
         for new_id, pair in enumerate(self.merges, start=self.BASE_VOCAB_SIZE):
             merged: list[int] = []
             index = 0
