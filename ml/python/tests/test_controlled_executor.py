@@ -30,8 +30,8 @@ def test_executor_denies_unknown_actions_path_escape_and_symlink(tmp_path):
     outside.write_text("keep")
     (root / "link").symlink_to(outside)
     e = ControlledExecutor(root, tmp_path / "audit.db", allowed_actions=("append_note",))
-    with pytest.raises(ActionDenied):
-        e.execute("shell", target="x", text="cmd", idempotency_key="unknown", authorized=True)
+    unknown = e.execute("shell", target="x", text="cmd", idempotency_key="unknown", authorized=True)
+    assert not unknown["ok"] and e.audit("unknown")["status"] == "denied"
     escape = e.execute("append_note", target="../outside.txt", text="bad", idempotency_key="escape", authorized=True)
     assert not escape["ok"]
     link = e.execute("append_note", target="link", text="bad", idempotency_key="link", authorized=True)
