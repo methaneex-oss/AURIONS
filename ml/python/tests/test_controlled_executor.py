@@ -67,5 +67,5 @@ def test_idempotency_is_serialized_between_executor_instances(tmp_path):
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(lambda e: e.execute(**args), (first, second)))
     assert outcomes[0] == outcomes[1]
-    assert (workspace / "once.txt").read_text() == "once\\n"
+    assert (workspace / "once.txt").read_text() == "once\n"
     first.close(); second.close()
