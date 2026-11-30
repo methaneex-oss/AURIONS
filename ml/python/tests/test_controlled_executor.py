@@ -85,12 +85,12 @@ def test_filesystem_effect_has_durable_intent_if_audit_finalize_fails(tmp_path):
                 authorized=True, dry_run=False)
     with pytest.raises(sqlite3.IntegrityError):
         e.execute(**args)
-    assert (workspace / "crash.txt").read_text() == "written\\n"
+    assert (workspace / "crash.txt").read_text() == "written\n"
     audit_record = e.audit("crash-key")
     assert audit_record["status"] == "pending"
     assert audit_record["result"]["reason"].startswith("side effect started")
     # Idempotent retry returns the durable pending record and does not append twice.
     retry = e.execute(**args)
     assert retry == audit_record["result"]
-    assert (workspace / "crash.txt").read_text() == "written\\n"
+    assert (workspace / "crash.txt").read_text() == "written\n"
     e.close()
