@@ -55,9 +55,8 @@ class OfflineSyncLedger:
                 "payload": payload, "created_at_ms": int(time.time()*1000)}
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
-                try:
-                    # Allocate the sequence while holding SQLite's writer lock. This
-                # prevents concurrent publishers from observing the same sequence.
+            try:
+                # Allocate the sequence while holding SQLite's writer lock.
                 row = self._db.execute("SELECT last_sequence FROM sync_sequence WHERE node_id=?", (self.node_id,)).fetchone()
                 sequence = (row[0] if row else 0) + 1
                 body["sequence"] = sequence
@@ -110,8 +109,8 @@ class OfflineSyncLedger:
         # concurrent ingest calls cannot race between the checks and insert.
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
-                try:
-                    prior = self._db.execute("SELECT digest FROM sync_events WHERE event_id=?", (message["event_id"],)).fetchone()
+            try:
+                prior = self._db.execute("SELECT digest FROM sync_events WHERE event_id=?", (message["event_id"],)).fetchone()
                 if prior:
                     if prior[0] != digest:
                         raise SyncProtocolError("event ID collision")
