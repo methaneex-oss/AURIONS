@@ -1,0 +1,52 @@
+import pytest
+from aurions_ml.controlled_executor import ActionDenied, ControlledExecutor
+
+def test_executor_requires_explicit_permission_and_dry_run_by_default(tmp_path):
+    e = ControlledExecutor(tmp_path / "workspace", tmp_path / "audit.db", allowed_actions=("append_note",))
+    denied = e.execute("append_note", target="notes.txt", text="hello", idempotency_key="denied-1", authorized=False)
+    assert denied["ok"] is False
+    preview = e.execute("append_note", target="notes.txt", text="hello", idempotency_key="preview-1", authorized=True)
+    assert preview["ok"] and preview["bytes"] == 6
+    assert not (tmp_path / "workspace" / "notes.txt").exists()
+    assert e.audit("preview-1")["status"] == "dry_run"
+    e.close()
+
+def test_executor_executes_allowlisted_action_and_idempotency(tmp_path):
+    e = ControlledExecutor(tmp_path / "workspace", tmp_path / "audit.db", allowed_actions=("append_note",))
+    args = dict(action="append_note", target="notes/today.txt", text="safe", idempotency_key="once", authorized=True, dry_run=False)
+    first = e.execute(**args)
+    second = e.execute(**args)
+    assert first == second and first["ok"]
+    assert (tmp_path / "workspace" / "notes" / "today.txt").read_text() == "safe\n"
+    assert e.audit("once")["status"] == "completed"
+    with pytest.raises(ValueError):
+        e.execute(**{**args, "text":"changed"})
+    e.close()
+
+def test_executor_denies_unknown_actions_path_escape_and_symlink(tmp_path):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep")
+    (root / "link").symlink_to(outside)
+    e = ControlledExecutor(root, tmp_path / "audit.db", allowed_actions=("append_note",))
+    with pytest.raises(ActionDenied):
+        e.execute("shell", target="x", text="cmd", idempotency_key="unknown", authorized=True)
+    escape = e.execute("append_note", target="../outside.txt", text="bad", idempotency_key="escape", authorized=True)
+    assert not escape["ok"]
+    link = e.execute("append_note", target="link", text="bad", idempotency_key="link", authorized=True)
+    assert not link["ok"]
+    assert outside.read_text() == "keep"
+    e.close()
+
+def test_executor_payload_and_file_size_limits(tmp_path):
+    e = ControlledExecutor(tmp_path / "workspace", tmp_path / "audit.db", allowed_actions=("append_note",))
+    with pytest.raises(ValueError):
+        e.execute("append_note", target="a", text="x" * (64 * 1024 + 1), idempotency_key="big", authorized=True)
+    target = tmp_path / "workspace" / "large.txt"
+    target.write_bytes(b"x" * (1024 * 1024))
+    result = e.execute("append_note", target="large.txt", text="a", idempotency_key="full", authorized=True, dry_run=False)
+    assert not result["ok"]
+    assert target.stat().st_size == 1024 * 1024
+    e.close()
+
