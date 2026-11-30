@@ -14,6 +14,8 @@
 | 4 — Distributed continuity | `45c569b97f83feb8ef89b85be8f6a497fdf058c8` | #37 | Python suite: 61 passed, 10 subtests passed. | Builder tests clear for simulated offline event exchange |
 | 5 — Personal context | `c3336acc44c5c94af40cfd813eb0ff16506e0d1a` | #35 | Python suite: 62 passed, 10 subtests passed. | Builder tests clear for scoped consent gate |
 
+GitHub Actions run status on the PR heads at checkpoint: PR #33 run 46430989891 SUCCESS; PR #35 run 46517772050 SUCCESS; PR #37 run 46517381681 SUCCESS; PR #38 run 46517474448 SUCCESS; PR #36 latest run 46519291263 IN PROGRESS (latest Track 3 patch). The #36 CI result is not yet known. PR #39 documentation-only branch has no run.
+
 All full-suite runs used `PYTHONPATH=ml/python python3 -m pytest ml/python/tests -q`. Environment emitted a non-blocking PyTorch warning that NumPy is unavailable.
 
 ## Implemented bounded slices
