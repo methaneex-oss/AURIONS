@@ -55,55 +55,57 @@ class ConsentLedger:
             raise ValueError("purpose is not an allowed personal-context operation")
 
     def grant(self, subject_ref: str, scope_ref: str, purpose: str, actor_ref: str) -> int:
-        self._validate(subject_ref, scope_ref, purpose, actor_ref)
-        now = int(time.time() * 1000)
-        self._db.execute("BEGIN IMMEDIATE")
-        try:
-            row = self._db.execute(
-                "SELECT consent_id,revision FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
-                (subject_ref, scope_ref, purpose)).fetchone()
-            if row:
-                cid, revision = row["consent_id"], row["revision"] + 1
-                self._db.execute("UPDATE context_consent SET status='granted',revision=?,updated_at_ms=? WHERE consent_id=?",
-                                 (revision, now, cid))
-            else:
-                cid, revision = str(uuid.uuid4()), 1
-                self._db.execute("INSERT INTO context_consent VALUES(?,?,?,?,?,?,?,?)",
-                                 (cid, subject_ref, scope_ref, purpose, "granted", revision, now, now))
-            self._db.execute("INSERT INTO consent_audit VALUES(?,?,?,?,?,?)",
-                             (str(uuid.uuid4()), cid, "grant", revision, actor_ref, now))
-            self._db.execute("COMMIT")
-            return revision
-        except Exception:
-            self._db.execute("ROLLBACK")
-            raise
+        with self._lock:
+            self._validate(subject_ref, scope_ref, purpose, actor_ref)
+            now = int(time.time() * 1000)
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT consent_id,revision FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
+                    (subject_ref, scope_ref, purpose)).fetchone()
+                if row:
+                    cid, revision = row["consent_id"], row["revision"] + 1
+                    self._db.execute("UPDATE context_consent SET status='granted',revision=?,updated_at_ms=? WHERE consent_id=?",
+                                     (revision, now, cid))
+                else:
+                    cid, revision = str(uuid.uuid4()), 1
+                    self._db.execute("INSERT INTO context_consent VALUES(?,?,?,?,?,?,?,?)",
+                                     (cid, subject_ref, scope_ref, purpose, "granted", revision, now, now))
+                self._db.execute("INSERT INTO consent_audit VALUES(?,?,?,?,?,?)",
+                                 (str(uuid.uuid4()), cid, "grant", revision, actor_ref, now))
+                self._db.execute("COMMIT")
+                return revision
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
 
     def revoke(self, subject_ref: str, scope_ref: str, purpose: str, actor_ref: str) -> int:
-        self._validate(subject_ref, scope_ref, purpose, actor_ref)
-        now = int(time.time() * 1000)
-        self._db.execute("BEGIN IMMEDIATE")
-        try:
-            row = self._db.execute(
-                "SELECT consent_id,revision,status FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
-                (subject_ref, scope_ref, purpose)).fetchone()
-            if row is None:
+        with self._lock:
+            self._validate(subject_ref, scope_ref, purpose, actor_ref)
+            now = int(time.time() * 1000)
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT consent_id,revision,status FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
+                    (subject_ref, scope_ref, purpose)).fetchone()
+                if row is None:
+                    self._db.execute("COMMIT")
+                    return 0
+                if row["status"] == "revoked":
+                    self._db.execute("COMMIT")
+                    return row["revision"]
+                revision = row["revision"] + 1
+                self._db.execute("UPDATE context_consent SET status='revoked',revision=?,updated_at_ms=? WHERE consent_id=?",
+                                 (revision, now, row["consent_id"]))
+                self._db.execute("INSERT INTO consent_audit VALUES(?,?,?,?,?,?)",
+                                 (str(uuid.uuid4()), row["consent_id"], "revoke", revision, actor_ref, now))
                 self._db.execute("COMMIT")
-                return 0
-            if row["status"] == "revoked":
-                self._db.execute("COMMIT")
-                return row["revision"]
-            revision = row["revision"] + 1
-            self._db.execute("UPDATE context_consent SET status='revoked',revision=?,updated_at_ms=? WHERE consent_id=?",
-                             (revision, now, row["consent_id"]))
-            self._db.execute("INSERT INTO consent_audit VALUES(?,?,?,?,?,?)",
-                             (str(uuid.uuid4()), row["consent_id"], "revoke", revision, actor_ref, now))
-            self._db.execute("COMMIT")
-            return revision
-        except Exception:
-            self._db.execute("ROLLBACK")
-            raise
+                return revision
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
 
-    @contextmanager
+        @contextmanager
     def operation_guard(self, subject_ref: str, scope_ref: str, purpose: str):
         """Serialize consent decision and gated operation against revocation.
 
@@ -159,7 +161,7 @@ class PersonalContextGate:
     @classmethod
     def _scope_prefix(cls, subject_ref: str, scope_ref: str) -> str:
         import hashlib
-        token = hashlib.sha256((subject_ref + "\\0" + scope_ref).encode("utf-8")).hexdigest()
+        token = hashlib.sha256((subject_ref + "\0" + scope_ref).encode("utf-8")).hexdigest()
         return cls._PREFIX + token + cls._SEPARATOR
 
     def record(self, subject_ref: str, scope_ref: str, content: str, provenance_ref: str, sensitivity: int = 0):
