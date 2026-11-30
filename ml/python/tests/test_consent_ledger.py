@@ -55,3 +55,29 @@ def test_gate_rejects_bad_inputs_and_bounds_search(tmp_path):
     assert gate.record("u", "s", "valid", "p", 0) == ("personal_context", "valid", "p", 0)
     assert gate.search("u", "s", "valid", 1) == ("valid", 1)
     ledger.close()
+
+
+def test_personal_context_isolated_by_subject_and_scope(tmp_path):
+    from types import SimpleNamespace
+    class Store:
+        def __init__(self): self.rows=[]
+        def record(self, source, content, provenance, sensitivity):
+            row=SimpleNamespace(experience=SimpleNamespace(content=content,provenance_ref=provenance))
+            self.rows.append(row)
+            return row
+        def search(self, query, limit):
+            return [r for r in self.rows if query.casefold() in r.experience.content.casefold()][:limit]
+    ledger=ConsentLedger(tmp_path/"isolation.db")
+    store=Store()
+    gate=PersonalContextGate(ledger,store)
+    for subject,scope in (("user1","private"),("user1","shared"),("user2","private")):
+        ledger.grant(subject,scope,"memory_capture","actor")
+        ledger.grant(subject,scope,"memory_retrieval","actor")
+    gate.record("user1","private","secret needle","src")
+    gate.record("user1","shared","shared needle","src")
+    gate.record("user2","private","other person needle","src")
+    result=gate.search("user1","private","needle",10)
+    assert [r.experience.content for r in result]==["secret needle"]
+    assert gate.search("user1","shared","needle",10)[0].experience.content=="shared needle"
+    assert gate.search("user2","private","needle",10)[0].experience.content=="other person needle"
+    ledger.close()
