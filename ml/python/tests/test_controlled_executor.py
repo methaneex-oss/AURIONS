@@ -94,3 +94,32 @@ def test_filesystem_effect_has_durable_intent_if_audit_finalize_fails(tmp_path):
     assert retry == audit_record["result"]
     assert (workspace / "crash.txt").read_text() == "written\n"
     e.close()
+
+
+def test_audit_schema_migrates_existing_rows_to_pending_capability(tmp_path):
+    import sqlite3
+
+    audit = tmp_path / "legacy-audit.db"
+    db = sqlite3.connect(audit)
+    db.execute("""
+        CREATE TABLE execution_audit(
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            action TEXT NOT NULL,
+            target_ref TEXT NOT NULL,
+            request_digest TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('dry_run','completed','denied','failed')),
+            result_json TEXT NOT NULL,
+            created_at_ms INTEGER NOT NULL
+        )
+    """)
+    db.execute("INSERT INTO execution_audit VALUES(1,'old-key','append_note','old.txt','digest','completed','{}',1)")
+    db.commit()
+    db.close()
+
+    executor = ControlledExecutor(tmp_path / "workspace", audit, allowed_actions=("append_note",))
+    assert executor.audit("old-key")["status"] == "completed"
+    executor._db.execute("INSERT INTO execution_audit(idempotency_key,action,target_ref,request_digest,status,result_json,created_at_ms) VALUES(?,?,?,?,?,?,?)",
+                         ("pending-key", "append_note", "new.txt", "d", "pending", '{"ok":false}', 2))
+    assert executor.audit("pending-key")["status"] == "pending"
+    executor.close()
