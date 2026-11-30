@@ -6,7 +6,9 @@ not itself erase content from other stores; erasure is a separate operation.
 from __future__ import annotations
 
 import sqlite3
+import threading
 import time
+from contextlib import contextmanager
 import uuid
 from pathlib import Path
 
@@ -15,7 +17,8 @@ _ALLOWED_PURPOSES = {"memory_capture", "memory_retrieval", "personalization"}
 
 class ConsentLedger:
     def __init__(self, database: str | Path):
-        self._db = sqlite3.connect(str(database), timeout=10, isolation_level=None)
+        self._db = sqlite3.connect(str(database), timeout=10, isolation_level=None, check_same_thread=False)
+        self._lock = threading.RLock()
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.execute("PRAGMA busy_timeout=10000")
@@ -100,21 +103,48 @@ class ConsentLedger:
             self._db.execute("ROLLBACK")
             raise
 
-    def allowed(self, subject_ref: str, scope_ref: str, purpose: str) -> bool:
+    @contextmanager
+    def operation_guard(self, subject_ref: str, scope_ref: str, purpose: str):
+        """Serialize consent decision and gated operation against revocation.
+
+        The SQLite write lock is held for the duration of the caller's store
+        operation. A concurrent revoke therefore linearizes before or after
+        this operation, rather than between authorization and use.
+        """
         if purpose not in _ALLOWED_PURPOSES:
-            return False
-        row = self._db.execute("SELECT status FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
-                               (subject_ref, scope_ref, purpose)).fetchone()
-        return bool(row and row["status"] == "granted")
+            yield False
+            return
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT status FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
+                    (subject_ref, scope_ref, purpose)).fetchone()
+                permitted = bool(row and row["status"] == "granted")
+                yield permitted
+                self._db.execute("COMMIT")
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def allowed(self, subject_ref: str, scope_ref: str, purpose: str) -> bool:
+        with self._lock:
+            if purpose not in _ALLOWED_PURPOSES:
+                return False
+            row = self._db.execute("SELECT status FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
+                                   (subject_ref, scope_ref, purpose)).fetchone()
+            return bool(row and row["status"] == "granted")
 
     def audit(self, subject_ref: str, scope_ref: str, purpose: str) -> list[dict]:
-        row = self._db.execute("SELECT consent_id FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
-                               (subject_ref, scope_ref, purpose)).fetchone()
-        if not row:
-            return []
-        return [dict(r) for r in self._db.execute(
-            "SELECT event,revision,actor_ref,occurred_at_ms FROM consent_audit WHERE consent_id=? ORDER BY revision",
-            (row["consent_id"],))]
+        with self._lock:
+            row = self._db.execute("SELECT consent_id FROM context_consent WHERE subject_ref=? AND scope_ref=? AND purpose=?",
+                                   (subject_ref, scope_ref, purpose)).fetchone()
+            if not row:
+                return []
+            return [dict(r) for r in self._db.execute(
+                "SELECT event,revision,actor_ref,occurred_at_ms FROM consent_audit WHERE consent_id=? ORDER BY revision",
+                (row["consent_id"],))]
 
 
 class PersonalContextGate:
@@ -139,21 +169,33 @@ class PersonalContextGate:
             raise ValueError("provenance reference must be non-empty")
         if not isinstance(sensitivity, int) or isinstance(sensitivity, bool) or sensitivity < 0:
             raise ValueError("sensitivity must be a non-negative integer")
-        if not self._ledger.allowed(subject_ref, scope_ref, "memory_capture"):
-            raise PermissionError("memory capture consent is absent or revoked")
         scoped_ref = self._scope_prefix(subject_ref, scope_ref) + provenance_ref
-        return self._store.record("personal_context", content, scoped_ref, sensitivity)
+        with self._ledger.operation_guard(subject_ref, scope_ref, "memory_capture") as permitted:
+            if not permitted:
+                raise PermissionError("memory capture consent is absent or revoked")
+            return self._store.record("personal_context", content, scoped_ref, sensitivity)
 
     def search(self, subject_ref: str, scope_ref: str, query: str, limit: int = 10):
         if not isinstance(query, str) or not query.strip():
             raise ValueError("query must be non-empty")
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
             raise ValueError("limit must be between 1 and 100")
-        if not self._ledger.allowed(subject_ref, scope_ref, "memory_retrieval"):
-            raise PermissionError("memory retrieval consent is absent or revoked")
         prefix = self._scope_prefix(subject_ref, scope_ref)
-        # Filter after broad retrieval so unrelated scopes cannot consume the
-        # result budget. The store is local; this remains bounded to 2,000 hits.
-        candidates = self._store.search(query, limit * 20)
-        return [match for match in candidates
-                if getattr(getattr(match, "experience", None), "provenance_ref", "").startswith(prefix)][:limit]
+        scope_token = prefix.split(self._SEPARATOR)[1][:24]
+        # Retrieve candidates using the unique scope token, not the user's
+        # broad query. This prevents unrelated scopes from exhausting the
+        # store's candidate budget before scope filtering. The underlying
+        # store is still bounded (at most 100 returned candidates).
+        query_terms = [term.casefold() for term in query.split() if len(term) >= 2]
+        with self._ledger.operation_guard(subject_ref, scope_ref, "memory_retrieval") as permitted:
+            if not permitted:
+                raise PermissionError("memory retrieval consent is absent or revoked")
+            candidates = self._store.search(scope_token, 100)
+            scoped = [match for match in candidates
+                      if getattr(getattr(match, "experience", None), "provenance_ref", "").startswith(prefix)]
+            if not query_terms:
+                return scoped[:limit]
+            relevant = [match for match in scoped
+                        if any(term in getattr(getattr(match, "experience", None), "content", "").casefold()
+                               for term in query_terms)]
+            return relevant[:limit]
