@@ -29,3 +29,25 @@ def test_regrant_revisions_and_unknown_purpose_fails_closed(tmp_path):
     else:
         raise AssertionError("unsupported purpose accepted")
     ledger.close()
+
+
+def test_gate_rejects_bad_inputs_and_bounds_search(tmp_path):
+    ledger = ConsentLedger(tmp_path / "ledger.sqlite")
+    store = FakeStore()
+    gate = PersonalContextGate(ledger, store)
+    ledger.grant("u", "s", "memory_capture", "u")
+    ledger.grant("u", "s", "memory_retrieval", "u")
+    with pytest.raises(ValueError):
+        gate.record("u", "s", "  ", "p")
+    with pytest.raises(ValueError):
+        gate.record("u", "s", "content", "  ")
+    with pytest.raises(ValueError):
+        gate.record("u", "s", "content", "p", -1)
+    with pytest.raises(ValueError):
+        gate.search("u", "s", "")
+    for bad_limit in (0, 101, True, "2"):
+        with pytest.raises(ValueError):
+            gate.search("u", "s", "term", bad_limit)
+    assert gate.record("u", "s", "valid", "p", 0)
+    assert gate.search("u", "s", "valid", 1)
+    ledger.close()
