@@ -1,0 +1,74 @@
+name: Blind Fresh Test — PR #21 checkpoint resource bounds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blind-fresh-pr21-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  blind-fresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out exact target SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 432bb15c9c4e2e0383b594a20f8f51cf6e768eae
+
+      - name: Verify exact checkout SHA and clean tree
+        run: |
+          echo "=== Environment ==="
+          uname -a
+          python3 --version || true
+          cmake --version || true
+          echo "=== Git verification ==="
+          git rev-parse HEAD
+          git log -1 --oneline
+          git status --porcelain
+          test "$(git rev-parse HEAD)" = "432bb15c9c4e2e0383b594a20f8f51cf6e768eae"
+          test -z "$(git status --porcelain)"
+          echo "CLEAN_CHECKOUT_OK"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU PyTorch and test runner
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install numpy==2.2.6 pytest==9.0.2
+
+      - name: Run full Python model / tokenizer / training / inference / checkpoint / admission suite
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m pytest -q ml/python/tests --tb=short -v
+
+      - name: Install SQLite development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev
+
+      - name: Build C++ core with tests
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure
+
+      - name: Produce synthetic baseline checkpoint and exercise local inference
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          mkdir -p artifacts
+          python -m aurions_ml.smoke_train --output artifacts/aurions-synthetic-baseline.pt --steps 60
+          python -m aurions_ml.inference --checkpoint artifacts/aurions-synthetic-baseline.pt --prompt "AURIONS" --max-new-tokens 16
+
+      - name: Report success marker
+        run: echo "BLIND_FRESH_TEST_COMPLETED"
