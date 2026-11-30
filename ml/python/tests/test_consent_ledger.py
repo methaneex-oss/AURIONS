@@ -1,3 +1,4 @@
+import pytest
 from aurions_ml.consent_ledger import ConsentLedger, PersonalContextGate
 
 
