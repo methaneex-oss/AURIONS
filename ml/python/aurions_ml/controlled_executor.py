@@ -120,7 +120,7 @@ class ControlledExecutor:
                     if destination.exists() and not destination.is_file():
                         raise ActionDenied("target must be a regular file")
                     old_size = destination.stat().st_size if destination.exists() else 0
-                    payload = (text + "\\n").encode("utf-8")
+                    payload = (text + "\n").encode("utf-8")
                     if old_size + len(payload) > _MAX_TARGET_BYTES:
                         raise ValueError("target exceeds 1 MiB file limit")
                     if dry_run:
