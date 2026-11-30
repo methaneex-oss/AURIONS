@@ -124,11 +124,21 @@ class PersonalContextGate:
         self._store = experience_store
 
     def record(self, subject_ref: str, scope_ref: str, content: str, provenance_ref: str, sensitivity: int = 0):
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("personal-context content must be non-empty")
+        if not isinstance(provenance_ref, str) or not provenance_ref.strip():
+            raise ValueError("provenance reference must be non-empty")
+        if not isinstance(sensitivity, int) or isinstance(sensitivity, bool) or sensitivity < 0:
+            raise ValueError("sensitivity must be a non-negative integer")
         if not self._ledger.allowed(subject_ref, scope_ref, "memory_capture"):
             raise PermissionError("memory capture consent is absent or revoked")
         return self._store.record("personal_context", content, provenance_ref, sensitivity)
 
     def search(self, subject_ref: str, scope_ref: str, query: str, limit: int = 10):
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be non-empty")
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
         if not self._ledger.allowed(subject_ref, scope_ref, "memory_retrieval"):
             raise PermissionError("memory retrieval consent is absent or revoked")
         return self._store.search(query, limit)
