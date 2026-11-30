@@ -66,17 +66,20 @@ class ControlledExecutor:
             rel = Path(target)
             if rel.is_absolute() or any(part in ("..", "") for part in rel.parts):
                 raise ActionDenied("target must be a safe relative path")
-            destination = (self._root / rel).resolve()
+            lexical = self._root / rel
+            # Reject symlinks in every existing path component before resolving.
+            cursor = self._root
+            for part in rel.parts:
+                cursor = cursor / part
+                if cursor.is_symlink():
+                    raise ActionDenied("symlink components are not allowed")
+            parent = lexical.parent
+            parent.mkdir(parents=True, exist_ok=True)
+            destination = lexical.resolve()
             if destination == self._root or self._root not in destination.parents:
                 raise ActionDenied("target escapes workspace")
-            parent = destination.parent
-            parent.mkdir(parents=True, exist_ok=True)
-            # Re-resolve after mkdir; reject symlink traversal and non-regular targets.
-            destination = (parent.resolve() / destination.name).resolve()
-            if self._root not in destination.parents:
-                raise ActionDenied("resolved target escapes workspace")
-            if destination.exists() and (destination.is_symlink() or not destination.is_file()):
-                raise ActionDenied("target must be a regular non-symlink file")
+            if destination.exists() and not destination.is_file():
+                raise ActionDenied("target must be a regular file")
             old_size = destination.stat().st_size if destination.exists() else 0
             payload = (text + "\n").encode("utf-8")
             if old_size + len(payload) > _MAX_TARGET_BYTES:
