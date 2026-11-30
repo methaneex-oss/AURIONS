@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | 1 — Model foundation | `17b9d8ec181ad56c1c5ef0d2454627b81a989f01` | #38 | Python suite: 60 passed, 10 subtests passed. New invalid-control test: 1 passed. | Partial |
 | 2 — Cognitive strategy feedback | `dc9c21a79a47b8689b928f349bb0ff558f5d047f` | #33 | Python suite: 59 passed, 10 subtests passed. | Bounded slice previously independently CLEAR; tester execution limitation remains documented |
-| 3 — Controlled execution | `db535a8be336e82ad622ddcd8c67d88b625b3445` | #36 | Python suite: 63 passed, 10 subtests passed at prior head `42374c9aaf5293577ce5b5b32d883ca2828d0df8`; latest dry-run no-directory regression is **not rerun** due sandbox billing limit. | Partial pending rerun |
+| 3 — Controlled execution | `13564f3f979c1cddabfcdda38b4a139f8f6d545b` | #36 | Python suite: 63 passed, 10 subtests passed at prior head `42374c9aaf5293577ce5b5b32d883ca2828d0df8`; latest changes add dry-run no-directory regression and cross-instance idempotency serialization; cloud sandbox is blocked by 402 snapshot-storage quota. CI run 46519580238 is PENDING for latest head. | Partial pending rerun |
 | 4 — Distributed continuity | `45c569b97f83feb8ef89b85be8f6a497fdf058c8` | #37 | Python suite: 61 passed, 10 subtests passed. | Builder tests clear for simulated offline event exchange |
 | 5 — Personal context | `c3336acc44c5c94af40cfd813eb0ff16506e0d1a` | #35 | Python suite: 62 passed, 10 subtests passed. | Builder tests clear for scoped consent gate |
 
