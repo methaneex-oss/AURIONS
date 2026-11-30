@@ -44,3 +44,34 @@ Track 2 prior report is retained as bounded evidence, not expanded into a whole-
 ## Project Director decisions
 
 No new Director decision is requested yet. The final gate is blocked on independent evidence. No baseline selection, donor adoption/retirement/deletion, runtime acceptance, merge, or wider foundation acceptance is implied by this checkpoint.
+
+
+---
+
+## Builder remediation update — post Independent Reviewer findings (2026-12-01)
+
+Independent Reviewer report returned **PARTIALLY CLEAR overall**. Track 1 PARTIALLY CLEAR, Track 2 CLEAR (bounded selector only), Tracks 3–5 PARTIALLY CLEAR. Confirmed findings IR-T3-01, IR-T4-01/02, IR-T5-01/02 were assigned to Builder correction.
+
+### Corrected exact heads and verification
+
+| Track | Corrected head | CI run | Python tests | C++ |
+|---|---|---|---|---|
+| 3 — Controlled executor | `e43f83fc772f2cd46bc2bc67cab271ff6f51781a` | 46535174488 | 66 passed, 10 subtests passed | Build + CTest success |
+| 4 — Offline sync | `4a09e322b826d1ea7209377ca9a05ff56ab6a4e7` | 46535067498 | 63 passed, 10 subtests passed | Build + CTest success |
+| 5 — Consent / scoped context | `94bdec61034663d6ed5b3053b80d8c9c6c1cab52` | 46534977143 | 65 passed, 10 subtests passed | Build + CTest success |
+
+All above exact-head Actions runs concluded SUCCESS.
+
+### Builder corrections
+
+**Track 3:** Durable `pending` intent is committed before authorized filesystem action; audit finalization records completed/failed. Crash/finalization failure leaves a durable pending record, and idempotent retry does not repeat the uncertain effect. Added audit-table migration preserving existing records and failure-injection/schema migration tests. This is a two-phase intent/confirm pattern, not atomic filesystem+SQLite commit. Path/symlink TOCTOU remains residual.
+
+**Track 4:** Sequence allocation is inside `BEGIN IMMEDIATE`; ingest duplicate/collision checks and insertion share a transaction; connection access and critical sections support concurrent calls. Added multi-connection concurrent publisher and same-envelope ingest tests. A first run exposed SQLite thread-affinity errors; correction was applied and latest exact-head CI is green.
+
+**Track 5:** Consent decision and gated store operation are held inside a ledger transaction, serializing revocation against capture/retrieval. Grant/revoke/guard are locally locked. Retrieval candidate search uses a hashed scope token before user-query filtering, avoiding unrelated-scope candidate starvation. Added mixed-scope and revoke-vs-in-flight capture tests. Retrieval remains bounded to 100 candidates/results and the underlying store candidate cap; it is not paginated or exhaustive. Revocation still does not erase stored content.
+
+### Builder self-review status and independent gate
+
+Builder re-review of the corrected source found no additional Builder-resolvable defect within the bounded PR scope. The limitations above remain explicit; they are not claimed solved.
+
+Independent Reviewer re-review and Blind Fresh Tester requests were posted to PRs #35, #36, and #37 against the exact SHAs above. Their evidence is **pending**. No acceptance, merge, baseline selection, donor adoption/retirement, or runtime/foundation acceptance is authorized or implied.
