@@ -56,7 +56,7 @@ class ControlledExecutor:
             raise ValueError("authorized and dry_run must be booleans")
         if len(text.encode("utf-8")) > _MAX_ACTION_BYTES:
             raise ValueError("payload exceeds 64 KiB action limit")
-        digest = hashlib.sha256((action + "\\0" + target + "\\0" + text + "\\0" + str(dry_run)).encode()).hexdigest()
+        digest = hashlib.sha256((action + "\0" + target + "\0" + text + "\0" + str(dry_run)).encode()).hexdigest()
 
         # Serialize idempotency check, side effect and audit insertion across
         # independent executor instances/processes using SQLite's write lock.
@@ -93,7 +93,7 @@ class ControlledExecutor:
                     if destination.exists() and not destination.is_file():
                         raise ActionDenied("target must be a regular file")
                     old_size = destination.stat().st_size if destination.exists() else 0
-                    payload = (text + "\\n").encode("utf-8")
+                    payload = (text + "\n").encode("utf-8")
                     if old_size + len(payload) > _MAX_TARGET_BYTES:
                         raise ValueError("target exceeds 1 MiB file limit")
                     if dry_run:
