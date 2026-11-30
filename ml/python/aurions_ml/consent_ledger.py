@@ -105,7 +105,7 @@ class ConsentLedger:
                 self._db.execute("ROLLBACK")
                 raise
 
-        @contextmanager
+    @contextmanager
     def operation_guard(self, subject_ref: str, scope_ref: str, purpose: str):
         """Serialize consent decision and gated operation against revocation.
 
