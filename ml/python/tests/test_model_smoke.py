@@ -64,6 +64,24 @@ def test_bpe_merge_budget_preserves_minimum_training_context():
     ).hexdigest()
 
 
+
+def test_bpe_rejects_oversized_training_and_encoding_input():
+    tokenizer = ByteBPETokenizer.train("repeated phrase " * 4, vocab_size=300)
+    oversized = "x" * (ByteBPETokenizer.MAX_INPUT_BYTES + 1)
+    try:
+        ByteBPETokenizer.train(oversized)
+    except ValueError as error:
+        assert "input byte limit" in str(error)
+    else:
+        raise AssertionError("oversized training input was accepted")
+
+    try:
+        tokenizer.encode(oversized)
+    except ValueError as error:
+        assert "input byte limit" in str(error)
+    else:
+        raise AssertionError("oversized encoding input was accepted")
+
 def test_transformer_is_causal():
     torch.manual_seed(7)
     model = DecoderOnlyTransformer(
