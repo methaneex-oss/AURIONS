@@ -1,5 +1,5 @@
 import pytest
-from aurions_ml.controlled_executor import ActionDenied, ControlledExecutor
+from aurions_ml.controlled_executor import ControlledExecutor
 
 def test_executor_requires_explicit_permission_and_dry_run_by_default(tmp_path):
     e = ControlledExecutor(tmp_path / "workspace", tmp_path / "audit.db", allowed_actions=("append_note",))
