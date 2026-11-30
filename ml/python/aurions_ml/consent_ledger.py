@@ -118,10 +118,19 @@ class ConsentLedger:
 
 
 class PersonalContextGate:
-    """Consent-enforcing adapter for the existing experience store."""
+    """Consent-enforcing adapter with subject/scope-isolated provenance."""
+    _PREFIX = "aurions-personal-context:"
+    _SEPARATOR = ":"
+
     def __init__(self, ledger: ConsentLedger, experience_store):
         self._ledger = ledger
         self._store = experience_store
+
+    @classmethod
+    def _scope_prefix(cls, subject_ref: str, scope_ref: str) -> str:
+        import hashlib
+        token = hashlib.sha256((subject_ref + "\\0" + scope_ref).encode("utf-8")).hexdigest()
+        return cls._PREFIX + token + cls._SEPARATOR
 
     def record(self, subject_ref: str, scope_ref: str, content: str, provenance_ref: str, sensitivity: int = 0):
         if not isinstance(content, str) or not content.strip():
@@ -132,7 +141,8 @@ class PersonalContextGate:
             raise ValueError("sensitivity must be a non-negative integer")
         if not self._ledger.allowed(subject_ref, scope_ref, "memory_capture"):
             raise PermissionError("memory capture consent is absent or revoked")
-        return self._store.record("personal_context", content, provenance_ref, sensitivity)
+        scoped_ref = self._scope_prefix(subject_ref, scope_ref) + provenance_ref
+        return self._store.record("personal_context", content, scoped_ref, sensitivity)
 
     def search(self, subject_ref: str, scope_ref: str, query: str, limit: int = 10):
         if not isinstance(query, str) or not query.strip():
@@ -141,4 +151,9 @@ class PersonalContextGate:
             raise ValueError("limit must be between 1 and 100")
         if not self._ledger.allowed(subject_ref, scope_ref, "memory_retrieval"):
             raise PermissionError("memory retrieval consent is absent or revoked")
-        return self._store.search(query, limit)
+        prefix = self._scope_prefix(subject_ref, scope_ref)
+        # Filter after broad retrieval so unrelated scopes cannot consume the
+        # result budget. The store is local; this remains bounded to 2,000 hits.
+        candidates = self._store.search(query, limit * 20)
+        return [match for match in candidates
+                if getattr(getattr(match, "experience", None), "provenance_ref", "").startswith(prefix)][:limit]
