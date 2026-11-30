@@ -69,3 +69,28 @@ def test_idempotency_is_serialized_between_executor_instances(tmp_path):
     assert outcomes[0] == outcomes[1]
     assert (workspace / "once.txt").read_text() == "once\n"
     first.close(); second.close()
+
+
+def test_filesystem_effect_has_durable_intent_if_audit_finalize_fails(tmp_path):
+    import sqlite3
+
+    workspace, audit = tmp_path / "workspace", tmp_path / "audit.db"
+    e = ControlledExecutor(workspace, audit, allowed_actions=("append_note",))
+    e._db.execute("""
+        CREATE TRIGGER reject_completion BEFORE UPDATE OF status ON execution_audit
+        WHEN NEW.status='completed'
+        BEGIN SELECT RAISE(ABORT, 'injected audit finalization failure'); END
+    """)
+    args = dict(action="append_note", target="crash.txt", text="written", idempotency_key="crash-key",
+                authorized=True, dry_run=False)
+    with pytest.raises(sqlite3.IntegrityError):
+        e.execute(**args)
+    assert (workspace / "crash.txt").read_text() == "written\\n"
+    audit_record = e.audit("crash-key")
+    assert audit_record["status"] == "pending"
+    assert audit_record["result"]["reason"].startswith("side effect started")
+    # Idempotent retry returns the durable pending record and does not append twice.
+    retry = e.execute(**args)
+    assert retry == audit_record["result"]
+    assert (workspace / "crash.txt").read_text() == "written\\n"
+    e.close()
