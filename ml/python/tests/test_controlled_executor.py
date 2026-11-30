@@ -56,3 +56,16 @@ def test_executor_payload_and_file_size_limits(tmp_path):
     assert target.stat().st_size == 1024 * 1024
     e.close()
 
+
+
+def test_idempotency_is_serialized_between_executor_instances(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    workspace, audit = tmp_path / "workspace", tmp_path / "audit.db"
+    first = ControlledExecutor(workspace, audit, allowed_actions=("append_note",))
+    second = ControlledExecutor(workspace, audit, allowed_actions=("append_note",))
+    args = dict(action="append_note", target="once.txt", text="once", idempotency_key="same-key", authorized=True, dry_run=False)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda e: e.execute(**args), (first, second)))
+    assert outcomes[0] == outcomes[1]
+    assert (workspace / "once.txt").read_text() == "once\\n"
+    first.close(); second.close()
