@@ -35,11 +35,39 @@ class ControlledExecutor:
                 action TEXT NOT NULL,
                 target_ref TEXT NOT NULL,
                 request_digest TEXT NOT NULL,
-                status TEXT NOT NULL CHECK(status IN ('dry_run','completed','denied','failed')),
+                status TEXT NOT NULL CHECK(status IN ('pending','dry_run','completed','denied','failed')),
                 result_json TEXT NOT NULL,
                 created_at_ms INTEGER NOT NULL
             )
         """)
+        # Migrate the original audit constraint to permit a durable intent
+        # record before an authorized filesystem effect.
+        table_sql = self._db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='execution_audit'"
+        ).fetchone()[0]
+        if "'pending'" not in table_sql:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute("ALTER TABLE execution_audit RENAME TO execution_audit_legacy")
+                self._db.execute("""
+                    CREATE TABLE execution_audit(
+                        event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        idempotency_key TEXT NOT NULL UNIQUE,
+                        action TEXT NOT NULL,
+                        target_ref TEXT NOT NULL,
+                        request_digest TEXT NOT NULL,
+                        status TEXT NOT NULL CHECK(status IN ('pending','dry_run','completed','denied','failed')),
+                        result_json TEXT NOT NULL,
+                        created_at_ms INTEGER NOT NULL
+                    )
+                """)
+                self._db.execute("INSERT INTO execution_audit SELECT * FROM execution_audit_legacy")
+                self._db.execute("DROP TABLE execution_audit_legacy")
+                self._db.execute("COMMIT")
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     def close(self):
         with self._lock:
@@ -58,8 +86,10 @@ class ControlledExecutor:
             raise ValueError("payload exceeds 64 KiB action limit")
         digest = hashlib.sha256((action + "\0" + target + "\0" + text + "\0" + str(dry_run)).encode()).hexdigest()
 
-        # Serialize idempotency check, side effect and audit insertion across
-        # independent executor instances/processes using SQLite's write lock.
+        # The durable intent is committed before the filesystem effect. If
+        # the process dies after writing but before finalization, the audit
+        # record remains "pending" and identifies the idempotency key for
+        # reconciliation. Retrying never repeats an uncertain side effect.
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
@@ -84,38 +114,76 @@ class ControlledExecutor:
                         cursor = cursor / part
                         if cursor.is_symlink():
                             raise ActionDenied("symlink components are not allowed")
-                    parent = lexical.parent
-                    if not dry_run:
-                        parent.mkdir(parents=True, exist_ok=True)
                     destination = lexical.resolve()
                     if destination == self._root or self._root not in destination.parents:
                         raise ActionDenied("target escapes workspace")
                     if destination.exists() and not destination.is_file():
                         raise ActionDenied("target must be a regular file")
                     old_size = destination.stat().st_size if destination.exists() else 0
-                    payload = (text + "\n").encode("utf-8")
+                    payload = (text + "\\n").encode("utf-8")
                     if old_size + len(payload) > _MAX_TARGET_BYTES:
                         raise ValueError("target exceeds 1 MiB file limit")
                     if dry_run:
                         status, result = "dry_run", {"ok": True, "action": action, "target": rel.as_posix(), "bytes": len(payload)}
                     else:
-                        with destination.open("ab") as stream:
-                            stream.write(payload)
-                            stream.flush()
-                        status, result = "completed", {"ok": True, "action": action, "target": rel.as_posix(), "bytes": len(payload)}
+                        status, result = "pending", {"ok": False, "reason": "side effect started; completion requires reconciliation", "target": rel.as_posix(), "bytes": len(payload)}
                 except ActionDenied as exc:
                     status, result = "denied", {"ok": False, "reason": str(exc)}
                 except Exception as exc:
                     status, result = "failed", {"ok": False, "reason": type(exc).__name__}
 
+                created_at = int(time.time()*1000)
                 self._db.execute("INSERT INTO execution_audit(idempotency_key,action,target_ref,request_digest,status,result_json,created_at_ms) VALUES(?,?,?,?,?,?,?)",
-                                 (idempotency_key, action, target, digest, status, json.dumps(result, sort_keys=True), int(time.time()*1000)))
+                                 (idempotency_key, action, target, digest, status, json.dumps(result, sort_keys=True), created_at))
                 self._db.execute("COMMIT")
-                return result
+
             except Exception:
                 if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
+
+            if status != "pending":
+                return result
+
+            # Intent is already durable. Re-check path components after
+            # creating parent directories to reduce (not eliminate) TOCTOU risk.
+            try:
+                parent = lexical.parent
+                parent.mkdir(parents=True, exist_ok=True)
+                cursor = self._root
+                for part in rel.parts:
+                    cursor = cursor / part
+                    if cursor.is_symlink():
+                        raise ActionDenied("symlink components are not allowed")
+                destination = lexical.resolve()
+                if destination == self._root or self._root not in destination.parents:
+                    raise ActionDenied("target escapes workspace")
+                if destination.exists() and not destination.is_file():
+                    raise ActionDenied("target must be a regular file")
+                old_size = destination.stat().st_size if destination.exists() else 0
+                if old_size + len(payload) > _MAX_TARGET_BYTES:
+                    raise ValueError("target exceeds 1 MiB file limit")
+                with destination.open("ab") as stream:
+                    stream.write(payload)
+                    stream.flush()
+                result = {"ok": True, "action": action, "target": rel.as_posix(), "bytes": len(payload)}
+                status = "completed"
+            except Exception as exc:
+                result = {"ok": False, "reason": type(exc).__name__}
+                status = "failed"
+
+            # Finalization is a separate transaction. Failure leaves the
+            # committed intent intact rather than erasing audit evidence.
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute("UPDATE execution_audit SET status=?,result_json=? WHERE idempotency_key=?",
+                                 (status, json.dumps(result, sort_keys=True), idempotency_key))
+                self._db.execute("COMMIT")
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+            return result
 
     def audit(self, idempotency_key: str) -> dict[str, Any] | None:
         with self._lock:
