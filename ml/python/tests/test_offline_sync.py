@@ -15,7 +15,11 @@ def test_two_peer_offline_exchange_duplicate_and_reorder(tmp_path):
     assert [e["sequence"] for e in b.events("A")] == [1,2]
     b_event=b.publish("memory_event",{"value":"from B"})
     assert a.ingest(b_event)=="accepted"
-    assert len(a.events())==1
+    assert len(a.events("B"))==1
+    assert len(a.events("A"))==2
+    assert len(a.pending())==2
+    a.mark_delivered(one["event_id"])
+    assert len(a.pending())==1
     a.close(); b.close()
 
 
