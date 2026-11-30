@@ -34,3 +34,40 @@ def test_peer_sync_authentication_and_envelope_validation(tmp_path):
     with pytest.raises(SyncProtocolError): wrong_key.ingest(m)
     with pytest.raises(SyncProtocolError): b.ingest({**m,"origin_node":"B"})
     a.close(); b.close(); wrong_key.close()
+
+
+def test_concurrent_publish_allocates_unique_monotonic_sequences(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    database = str(tmp_path / "shared.db")
+    key = b"p" * 32
+    ledgers = [OfflineSyncLedger("node", database, key) for _ in range(8)]
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            messages = list(pool.map(lambda i: ledgers[i].publish("event", {"i": i}), range(8)))
+        sequences = sorted(message["sequence"] for message in messages)
+        assert sequences == list(range(1, 9))
+        assert len({message["event_id"] for message in messages}) == 8
+        assert len(ledgers[0].pending()) == 8
+    finally:
+        for ledger in ledgers:
+            ledger.close()
+
+
+def test_concurrent_ingest_same_envelope_is_single_accept(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    source = OfflineSyncLedger("source", str(tmp_path / "source.db"), b"i" * 32)
+    message = source.publish("event", {"value": "unique"})
+    database = str(tmp_path / "target.db")
+    receivers = [OfflineSyncLedger("target", database, b"i" * 32) for _ in range(8)]
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(lambda receiver: receiver.ingest(message), receivers))
+        assert outcomes.count("accepted") == 1
+        assert outcomes.count("duplicate") == 7
+        assert len(receivers[0].events("source")) == 1
+    finally:
+        source.close()
+        for receiver in receivers:
+            receiver.close()
