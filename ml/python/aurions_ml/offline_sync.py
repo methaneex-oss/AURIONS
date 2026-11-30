@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import sqlite3
+import threading
 import time
 import uuid
 from typing import Any
@@ -29,7 +30,8 @@ class OfflineSyncLedger:
         if not node_id or not isinstance(shared_key, bytes) or len(shared_key) < 32:
             raise ValueError("node ID and >=32-byte HMAC key are required")
         self.node_id, self._key = node_id, shared_key
-        self._db = sqlite3.connect(database, timeout=10, isolation_level=None)
+        self._db = sqlite3.connect(database, timeout=10, isolation_level=None, check_same_thread=False)
+        self._lock = threading.RLock()
         self._db.execute("PRAGMA busy_timeout=10000")
         self._db.executescript("""
           CREATE TABLE IF NOT EXISTS sync_events(
@@ -51,26 +53,27 @@ class OfflineSyncLedger:
         body = {"version": PROTOCOL_VERSION, "event_id": str(uuid.uuid4()),
                 "origin_node": self.node_id, "event_type": event_type,
                 "payload": payload, "created_at_ms": int(time.time()*1000)}
-        self._db.execute("BEGIN IMMEDIATE")
-        try:
-            # Allocate the sequence while holding SQLite's writer lock. This
-            # prevents concurrent publishers from observing the same sequence.
-            row = self._db.execute("SELECT last_sequence FROM sync_sequence WHERE node_id=?", (self.node_id,)).fetchone()
-            sequence = (row[0] if row else 0) + 1
-            body["sequence"] = sequence
-            if len(_canonical(body)) > MAX_EVENT_BYTES:
-                raise ValueError("event exceeds size limit")
-            digest = hashlib.sha256(_canonical(body)).hexdigest()
-            signature = hmac.new(self._key, digest.encode(), hashlib.sha256).hexdigest()
-            self._db.execute("INSERT INTO sync_sequence VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET last_sequence=excluded.last_sequence", (self.node_id, sequence))
-            self._db.execute("INSERT INTO sync_events VALUES(?,?,?,?,?,?,?,?)", (body["event_id"],self.node_id,sequence,event_type,json.dumps(payload,sort_keys=True),digest,signature,body["created_at_ms"]))
-            self._db.execute("INSERT INTO sync_outbox(event_id) VALUES(?)", (body["event_id"],))
-            self._db.execute("COMMIT")
-        except Exception:
-            if self._db.in_transaction:
-                self._db.execute("ROLLBACK")
-            raise
-        return {**body, "digest":digest, "signature":signature}
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    # Allocate the sequence while holding SQLite's writer lock. This
+                # prevents concurrent publishers from observing the same sequence.
+                row = self._db.execute("SELECT last_sequence FROM sync_sequence WHERE node_id=?", (self.node_id,)).fetchone()
+                sequence = (row[0] if row else 0) + 1
+                body["sequence"] = sequence
+                if len(_canonical(body)) > MAX_EVENT_BYTES:
+                    raise ValueError("event exceeds size limit")
+                digest = hashlib.sha256(_canonical(body)).hexdigest()
+                signature = hmac.new(self._key, digest.encode(), hashlib.sha256).hexdigest()
+                self._db.execute("INSERT INTO sync_sequence VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET last_sequence=excluded.last_sequence", (self.node_id, sequence))
+                self._db.execute("INSERT INTO sync_events VALUES(?,?,?,?,?,?,?,?)", (body["event_id"],self.node_id,sequence,event_type,json.dumps(payload,sort_keys=True),digest,signature,body["created_at_ms"]))
+                self._db.execute("INSERT INTO sync_outbox(event_id) VALUES(?)", (body["event_id"],))
+                self._db.execute("COMMIT")
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+            return {**body, "digest":digest, "signature":signature}
 
     def pending(self) -> list[dict[str, Any]]:
         rows = self._db.execute("""SELECT e.event_id,e.origin_node,e.sequence,e.event_type,e.payload_json,e.digest,e.signature,e.received_at_ms
@@ -105,27 +108,28 @@ class OfflineSyncLedger:
             raise SyncProtocolError("signature mismatch")
         # Duplicate/collision checks and insertion must be one transaction so
         # concurrent ingest calls cannot race between the checks and insert.
-        self._db.execute("BEGIN IMMEDIATE")
-        try:
-            prior = self._db.execute("SELECT digest FROM sync_events WHERE event_id=?", (message["event_id"],)).fetchone()
-            if prior:
-                if prior[0] != digest:
-                    raise SyncProtocolError("event ID collision")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+                try:
+                    prior = self._db.execute("SELECT digest FROM sync_events WHERE event_id=?", (message["event_id"],)).fetchone()
+                if prior:
+                    if prior[0] != digest:
+                        raise SyncProtocolError("event ID collision")
+                    self._db.execute("COMMIT")
+                    return "duplicate"
+                seq_prior = self._db.execute("SELECT event_id,digest FROM sync_events WHERE origin_node=? AND sequence=?", (message["origin_node"],message["sequence"])).fetchone()
+                if seq_prior:
+                    if seq_prior[1] != digest:
+                        raise SyncProtocolError("origin sequence collision")
+                    self._db.execute("COMMIT")
+                    return "duplicate"
+                self._db.execute("INSERT INTO sync_events VALUES(?,?,?,?,?,?,?,?)", (message["event_id"],message["origin_node"],message["sequence"],message["event_type"],json.dumps(message["payload"],sort_keys=True),digest,message["signature"],message["created_at_ms"]))
                 self._db.execute("COMMIT")
-                return "duplicate"
-            seq_prior = self._db.execute("SELECT event_id,digest FROM sync_events WHERE origin_node=? AND sequence=?", (message["origin_node"],message["sequence"])).fetchone()
-            if seq_prior:
-                if seq_prior[1] != digest:
-                    raise SyncProtocolError("origin sequence collision")
-                self._db.execute("COMMIT")
-                return "duplicate"
-            self._db.execute("INSERT INTO sync_events VALUES(?,?,?,?,?,?,?,?)", (message["event_id"],message["origin_node"],message["sequence"],message["event_type"],json.dumps(message["payload"],sort_keys=True),digest,message["signature"],message["created_at_ms"]))
-            self._db.execute("COMMIT")
-            return "accepted"
-        except Exception:
-            if self._db.in_transaction:
-                self._db.execute("ROLLBACK")
-            raise
+                return "accepted"
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     def events(self, origin_node: str | None = None) -> list[dict[str, Any]]:
         query = "SELECT event_id,origin_node,sequence,event_type,payload_json,digest FROM sync_events"
