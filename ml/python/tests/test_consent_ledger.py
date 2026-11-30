@@ -52,7 +52,9 @@ def test_gate_rejects_bad_inputs_and_bounds_search(tmp_path):
     for bad_limit in (0, 101, True, "2"):
         with pytest.raises(ValueError):
             gate.search("u", "s", "term", bad_limit)
-    assert gate.record("u", "s", "valid", "p", 0) == ("personal_context", "valid", "p", 0)
+    recorded = gate.record("u", "s", "valid", "p", 0)
+    assert recorded[:2] == ("personal_context", "valid")
+    assert recorded[2].startswith(gate._scope_prefix("u", "s")) and recorded[3] == 0
     assert gate.search("u", "s", "valid", 1) == ("valid", 1)
     ledger.close()
 
