@@ -8,6 +8,8 @@ def test_executor_requires_explicit_permission_and_dry_run_by_default(tmp_path):
     preview = e.execute("append_note", target="notes.txt", text="hello", idempotency_key="preview-1", authorized=True)
     assert preview["ok"] and preview["bytes"] == 6
     assert not (tmp_path / "workspace" / "notes.txt").exists()
+    nested_preview = e.execute("append_note", target="nested/preview.txt", text="preview", idempotency_key="nested-preview", authorized=True)
+    assert nested_preview["ok"] and not (tmp_path / "workspace" / "nested").exists()
     assert e.audit("preview-1")["status"] == "dry_run"
     e.close()
 
