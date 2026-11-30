@@ -49,57 +49,69 @@ class ControlledExecutor:
 
         if not all(isinstance(x, str) and x.strip() for x in (action, target, text, idempotency_key)):
             raise ValueError("action, target, text, and idempotency key must be non-empty strings")
+        if not isinstance(authorized, bool) or not isinstance(dry_run, bool):
+            raise ValueError("authorized and dry_run must be booleans")
         if len(text.encode("utf-8")) > _MAX_ACTION_BYTES:
             raise ValueError("payload exceeds 64 KiB action limit")
-        digest = hashlib.sha256((action + "\0" + target + "\0" + text).encode()).hexdigest()
-        prior = self._db.execute("SELECT request_digest,result_json FROM execution_audit WHERE idempotency_key=?",
-                                 (idempotency_key,)).fetchone()
-        if prior:
-            if prior[0] != digest:
-                raise ValueError("idempotency key was reused for a different request")
-            return json.loads(prior[1])
+        digest = hashlib.sha256((action + "\\0" + target + "\\0" + text + "\\0" + str(dry_run)).encode()).hexdigest()
 
-        status, result = "denied", {"ok": False, "reason": "authorization or policy denied"}
+        # Serialize idempotency check, side effect and audit insertion across
+        # independent executor instances/processes using SQLite's write lock.
+        self._db.execute("BEGIN IMMEDIATE")
         try:
-            if action != _ACTION or not authorized or action not in self._allowed:
-                raise ActionDenied("action is unregistered, unauthorized, or not allowlisted")
-            rel = Path(target)
-            if rel.is_absolute() or any(part in ("..", "") for part in rel.parts):
-                raise ActionDenied("target must be a safe relative path")
-            lexical = self._root / rel
-            # Reject symlinks in every existing path component before resolving.
-            cursor = self._root
-            for part in rel.parts:
-                cursor = cursor / part
-                if cursor.is_symlink():
-                    raise ActionDenied("symlink components are not allowed")
-            parent = lexical.parent
-            if not dry_run:
-                parent.mkdir(parents=True, exist_ok=True)
-            destination = lexical.resolve()
-            if destination == self._root or self._root not in destination.parents:
-                raise ActionDenied("target escapes workspace")
-            if destination.exists() and not destination.is_file():
-                raise ActionDenied("target must be a regular file")
-            old_size = destination.stat().st_size if destination.exists() else 0
-            payload = (text + "\n").encode("utf-8")
-            if old_size + len(payload) > _MAX_TARGET_BYTES:
-                raise ValueError("target exceeds 1 MiB file limit")
-            if dry_run:
-                status, result = "dry_run", {"ok": True, "action": action, "target": rel.as_posix(), "bytes": len(payload)}
-            else:
-                with destination.open("ab") as stream:
-                    stream.write(payload)
-                    stream.flush()
-                status, result = "completed", {"ok": True, "action": action, "target": rel.as_posix(), "bytes": len(payload)}
-        except ActionDenied as exc:
-            status, result = "denied", {"ok": False, "reason": str(exc)}
-        except Exception as exc:
-            status, result = "failed", {"ok": False, "reason": type(exc).__name__}
+            prior = self._db.execute("SELECT request_digest,result_json FROM execution_audit WHERE idempotency_key=?",
+                                     (idempotency_key,)).fetchone()
+            if prior:
+                if prior[0] != digest:
+                    raise ValueError("idempotency key was reused for a different request")
+                self._db.execute("COMMIT")
+                return json.loads(prior[1])
 
-        self._db.execute("INSERT INTO execution_audit(idempotency_key,action,target_ref,request_digest,status,result_json,created_at_ms) VALUES(?,?,?,?,?,?,?)",
-                         (idempotency_key, action, target, digest, status, json.dumps(result, sort_keys=True), int(time.time()*1000)))
-        return result
+            status, result = "denied", {"ok": False, "reason": "authorization or policy denied"}
+            try:
+                if action != _ACTION or not authorized or action not in self._allowed:
+                    raise ActionDenied("action is unregistered, unauthorized, or not allowlisted")
+                rel = Path(target)
+                if rel.is_absolute() or any(part in ("..", "") for part in rel.parts):
+                    raise ActionDenied("target must be a safe relative path")
+                lexical = self._root / rel
+                cursor = self._root
+                for part in rel.parts:
+                    cursor = cursor / part
+                    if cursor.is_symlink():
+                        raise ActionDenied("symlink components are not allowed")
+                parent = lexical.parent
+                if not dry_run:
+                    parent.mkdir(parents=True, exist_ok=True)
+                destination = lexical.resolve()
+                if destination == self._root or self._root not in destination.parents:
+                    raise ActionDenied("target escapes workspace")
+                if destination.exists() and not destination.is_file():
+                    raise ActionDenied("target must be a regular file")
+                old_size = destination.stat().st_size if destination.exists() else 0
+                payload = (text + "\\n").encode("utf-8")
+                if old_size + len(payload) > _MAX_TARGET_BYTES:
+                    raise ValueError("target exceeds 1 MiB file limit")
+                if dry_run:
+                    status, result = "dry_run", {"ok": True, "action": action, "target": rel.as_posix(), "bytes": len(payload)}
+                else:
+                    with destination.open("ab") as stream:
+                        stream.write(payload)
+                        stream.flush()
+                    status, result = "completed", {"ok": True, "action": action, "target": rel.as_posix(), "bytes": len(payload)}
+            except ActionDenied as exc:
+                status, result = "denied", {"ok": False, "reason": str(exc)}
+            except Exception as exc:
+                status, result = "failed", {"ok": False, "reason": type(exc).__name__}
+
+            self._db.execute("INSERT INTO execution_audit(idempotency_key,action,target_ref,request_digest,status,result_json,created_at_ms) VALUES(?,?,?,?,?,?,?)",
+                             (idempotency_key, action, target, digest, status, json.dumps(result, sort_keys=True), int(time.time()*1000)))
+            self._db.execute("COMMIT")
+            return result
+        except Exception:
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
+            raise
 
     def audit(self, idempotency_key: str) -> dict[str, Any] | None:
         row = self._db.execute("SELECT action,target_ref,status,result_json,created_at_ms FROM execution_audit WHERE idempotency_key=?",
