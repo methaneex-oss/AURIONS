@@ -28,7 +28,7 @@ def test_held_out_split_is_not_read_until_checkpoint_is_frozen():
         index for index, node in enumerate(statements)
         if any(isinstance(child, ast.Subscript)
                and isinstance(child.value, ast.Name)
-               and child.value.id == "split_text"
+               and child.value.id in {"split_text", "split_map"}
                and isinstance(child.slice, ast.Constant)
                and child.slice.value == "held_out"
                for child in ast.walk(node))
