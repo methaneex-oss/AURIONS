@@ -23,7 +23,7 @@ class TrainingResult:
     steps: int
     initial_validation_loss: float
     final_validation_loss: float
-    initial_held_out_loss: float
+    initial_held_out_loss: float | None
     held_out_loss: float
     admission_manifest_id: str
     admission_id: str
@@ -160,14 +160,9 @@ def train_admitted_dataset(
     validation_x, validation_y = _make_windows(
         split_text["validation"], tokenizer, config.context_length
     )
-    held_out_x, held_out_y = _make_windows(
-        split_text["held_out"], tokenizer, config.context_length
-    )
-
     model = DecoderOnlyTransformer(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003, weight_decay=0.01)
     initial_validation_loss = _evaluate(model, validation_x, validation_y)
-    initial_held_out_loss = _evaluate(model, held_out_x, held_out_y)
 
     model.train()
     sample_count = len(train_x)
@@ -186,18 +181,11 @@ def train_admitted_dataset(
         optimizer.step()
 
     final_validation_loss = _evaluate(model, validation_x, validation_y)
-    held_out_loss = _evaluate(model, held_out_x, held_out_y)
     if not final_validation_loss < initial_validation_loss:
         raise RuntimeError(
             "training failed to improve validation loss: "
             f"{initial_validation_loss:.6f} -> {final_validation_loss:.6f}"
         )
-    if not held_out_loss < initial_held_out_loss:
-        raise RuntimeError(
-            "training failed to improve held-out loss: "
-            f"{initial_held_out_loss:.6f} -> {held_out_loss:.6f}"
-        )
-
     payload = {
         "format": "aurions-model-checkpoint-v1",
         "artifact_kind": "dataset-trained-candidate",
@@ -225,8 +213,6 @@ def train_admitted_dataset(
             "steps": steps,
             "initial_validation_loss": initial_validation_loss,
             "final_validation_loss": final_validation_loss,
-            "initial_held_out_loss": initial_held_out_loss,
-            "held_out_loss": held_out_loss,
             "corpus_kind": "admitted-manifest-artifacts",
             "data_scope": "manifest-authorized-splits-only",
         },
@@ -243,6 +229,16 @@ def train_admitted_dataset(
             loaded.get("activation_eligible") is not False):
         raise RuntimeError("stored checkpoint failed lineage/quarantine verification")
 
+    # The candidate is now frozen and durably stored. Only now materialize and
+    # evaluate the held-out split, exactly once; it never gates training or
+    # checkpoint creation and its metrics are not written back into the artifact.
+    frozen_model = DecoderOnlyTransformer(config)
+    frozen_model.load_state_dict(loaded["state_dict"])
+    held_out_x, held_out_y = _make_windows(
+        split_text["held_out"], tokenizer, config.context_length
+    )
+    held_out_loss = _evaluate(frozen_model, held_out_x, held_out_y)
+
     return TrainingResult(
         checkpoint=checkpoint,
         candidate_status="quarantined",
@@ -251,7 +247,7 @@ def train_admitted_dataset(
         steps=steps,
         initial_validation_loss=initial_validation_loss,
         final_validation_loss=final_validation_loss,
-        initial_held_out_loss=initial_held_out_loss,
+        initial_held_out_loss=None,
         held_out_loss=held_out_loss,
         admission_manifest_id=admission.manifest_id,
         admission_id=admission_id,
