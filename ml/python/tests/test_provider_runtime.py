@@ -104,6 +104,7 @@ class ProviderRuntimeTests(unittest.TestCase):
         invalid_configs = [
             {"base_url": "https://example.test", "model": "m", "max_tokens": True},
             {"base_url": "https://example.test", "model": "m", "timeout_seconds": 0},
+            {"base_url": "https://example.test", "model": "m", "timeout_seconds": 20, "total_timeout_seconds": 19},
             {"base_url": "https://example.test", "model": "m", "api_key_env": "BAD-NAME"},
             {"base_url": "https://user:pass@example.test", "model": "m"},
             {"base_url": "https://example.test/v1?token=x", "model": "m"},
@@ -258,6 +259,46 @@ class ProviderRuntimeTests(unittest.TestCase):
             self.assertIn('"status": "ready"', rendered)
             self.assertIn('"credential_configured": true', rendered)
             self.assertNotIn("secret-value", rendered)
+
+
+    def test_total_timeout_caps_attempts_and_backoff(self):
+        config = load_config(self.path)
+        config["api_key_env"] = ""
+        config["timeout_seconds"] = 10
+        config["total_timeout_seconds"] = 10
+        config["max_retries"] = 3
+        config["retry_backoff_seconds"] = 8
+        clock = [0.0]
+        sleeps = []
+        attempts = []
+
+        def fake_monotonic():
+            return clock[0]
+
+        def fake_sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+
+        def opener(request, timeout):
+            attempts.append(timeout)
+            clock[0] += 4
+            raise __import__("urllib.error").error.URLError("temporary")
+
+        with patch("aurions_ml.provider_runtime.time.monotonic", side_effect=fake_monotonic), \
+             self.assertRaisesRegex(RuntimeError, "total timeout"):
+            chat(config, "hello", opener=opener, sleep=fake_sleep)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(attempts[0], 10)
+        self.assertEqual(attempts[1], 6)
+        self.assertEqual(sleeps, [2])
+
+    def test_total_timeout_is_reported_in_check_output(self):
+        with patch("sys.argv", ["aurions-provider", "--config", str(self.path), "--route", "cloud", "--check"]), \
+             patch.dict(os.environ, {"AURIONS_TEST_PROVIDER_KEY": "secret-value"}), \
+             patch("sys.stdout") as stdout:
+            self.assertEqual(main(), 0)
+            rendered = "".join(call.args[0] for call in stdout.write.call_args_list if call.args)
+            self.assertIn('"total_timeout_seconds": 180', rendered)
 
     def test_cli_check_reports_missing_credential_without_network(self):
         with patch("sys.argv", ["aurions-provider", "--config", str(self.path), "--route", "cloud", "--check"]), \
