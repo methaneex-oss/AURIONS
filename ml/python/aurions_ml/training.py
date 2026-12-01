@@ -119,8 +119,7 @@ def train_admitted_dataset(
         })
 
     split_text: dict[str, str] = {}
-    split_lineage = []
-    for split_type in ("train", "validation", "held_out"):
+    for split_type in ("train", "validation"):
         split = split_map[split_type]
         content = artifact_store.get_bytes(split.artifact_ref, expected_sha256=split.content_sha256)
         try:
@@ -130,12 +129,16 @@ def train_admitted_dataset(
         if not decoded.strip():
             raise ValueError(f"{split_type} split is empty")
         split_text[split_type] = decoded
-        split_lineage.append({
+
+    # Record declared split lineage without opening held-out bytes.
+    split_lineage = [
+        {
             "split_type": split_type,
             "artifact_ref": split.artifact_ref,
             "content_sha256": split.content_sha256,
-        })
-
+        }
+        for split_type, split in split_map.items()
+    ]
     torch.manual_seed(seed)
     torch.use_deterministic_algorithms(True)
     torch.set_num_threads(1)
@@ -234,8 +237,18 @@ def train_admitted_dataset(
     # checkpoint creation and its metrics are not written back into the artifact.
     frozen_model = DecoderOnlyTransformer(config)
     frozen_model.load_state_dict(loaded["state_dict"])
+    held_out_split = split_map["held_out"]
+    held_out_content = artifact_store.get_bytes(
+        held_out_split.artifact_ref, expected_sha256=held_out_split.content_sha256
+    )
+    try:
+        held_out_text = held_out_content.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ArtifactIntegrityError("held_out split is not valid UTF-8 text") from error
+    if not held_out_text.strip():
+        raise ValueError("held_out split is empty")
     held_out_x, held_out_y = _make_windows(
-        split_text["held_out"], tokenizer, config.context_length
+        held_out_text, tokenizer, config.context_length
     )
     held_out_loss = _evaluate(frozen_model, held_out_x, held_out_y)
 
