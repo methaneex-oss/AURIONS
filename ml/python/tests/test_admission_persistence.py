@@ -286,6 +286,8 @@ def test_training_worker_process_admits_trains_and_persists_quarantined_checkpoi
         )
     response = json.loads(completed.stdout)
     training = response["training_result"]
+    assert training["initial_held_out_loss"] is None
+    assert isinstance(training["held_out_loss"], float)
     assert training["candidate_status"] == "quarantined"
     assert training["activation_eligible"] is False
     assert training["final_validation_loss"] < training["initial_validation_loss"]
@@ -298,6 +300,8 @@ def test_training_worker_process_admits_trains_and_persists_quarantined_checkpoi
     checkpoint = torch.load(io.BytesIO(checkpoint_bytes), map_location="cpu", weights_only=True)
     assert checkpoint["dataset_lineage"]["manifest_id"] == str(MANIFEST_ID)
     assert checkpoint["dataset_lineage"]["admission_id"] == response["admission_id"]
+    assert "held_out_loss" not in checkpoint["training"]
+    assert "initial_held_out_loss" not in checkpoint["training"]
     assert len(checkpoint["dataset_lineage"]["sources"]) == 1
     assert {item["split_type"] for item in checkpoint["dataset_lineage"]["splits"]} == {
         "train", "validation", "held_out"
