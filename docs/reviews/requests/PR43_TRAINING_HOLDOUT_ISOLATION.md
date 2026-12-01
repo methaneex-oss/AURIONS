@@ -1,7 +1,7 @@
 # Independent Review and Blind Fresh Test Request — Training Holdout Isolation
 
 **Project Builder target:** `work/training-holdout-isolation-20261201`  
-**Current source commit at request creation:** `ce172e446d9ba124b54f71500b16ceda216b16a4`  
+**Review target:** fetch the live PR head SHA and changed-file list immediately before review; this request does not freeze a historical source revision.  
 **Pull request:** https://github.com/methaneex-oss/AURIONS/pull/43  
 **Base:** `work/track1-model-foundation-closure-20261130`
 
