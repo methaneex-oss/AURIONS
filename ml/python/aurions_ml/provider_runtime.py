@@ -125,6 +125,7 @@ def main():
                 "model": config["model"],
                 "credential_configured": bool(config["api_key_env"]),
                 "max_retries": config["max_retries"],
+                "total_timeout_seconds": config["total_timeout_seconds"],
             }, sort_keys=True))
             return 0
         except (ProviderConfigurationError, ValueError) as error:
