@@ -75,3 +75,30 @@ All above exact-head Actions runs concluded SUCCESS.
 Builder re-review of the corrected source found no additional Builder-resolvable defect within the bounded PR scope. The limitations above remain explicit; they are not claimed solved.
 
 Independent Reviewer re-review and Blind Fresh Tester requests were posted to PRs #35, #36, and #37 against the exact SHAs above. Their evidence is **pending**. No acceptance, merge, baseline selection, donor adoption/retirement, or runtime/foundation acceptance is authorized or implied.
+
+
+## Project Director final-gate decisions — 2026-12-01
+
+The Project Director selected the recommended decisions:
+
+- **D1-A:** Track 1 accepted as PARTIALLY CLEAR; remains open for future model-foundation competence work.
+- **D2-A:** Track 2 accepted and closed within its independently verified bounded strategy-feedback scope.
+- **D3-A:** Track 3 accepted with documented non-blocking residuals.
+- **D4-A:** Track 4 accepted as a bounded demo protocol, not production multi-device sync.
+- **D5-A:** Track 5 accepted with documented non-blocking residuals.
+- **D6-A:** Accept the capability sprint with documented limitations.
+
+Independent Reviewer + Blind Fresh Tester re-review (2026-12-01) confirmed Tracks 3–5 **CLEAR WITH NON-BLOCKING RESIDUALS** on the corrected exact heads listed above. Track 1 remains PARTIALLY CLEAR; Track 2 remains CLEAR within bounded scope. No Critical or High defects were identified in corrected Tracks 3–5. Full process-kill testing, heavier concurrency stress, and broader independent execution were not performed; those residuals remain documented.
+
+### Deferred upgrade preservation
+
+Future upgrades are explicitly **not abandoned or forgotten**. Tracking issue #40, “Capability Sprint — Preserve Deferred Upgrades and Residuals Backlog,” preserves the deferred work for future Project Director prioritization:
+- Track 1: meaningful corpus/training pipeline, worker-dispatched training, competence benchmarks, target-device feasibility.
+- Track 3: genuine process-kill crash recovery tests; any executor expansion remains separately authorized.
+- Track 4: production transport/device integration, peer identity and key management/rotation, stronger concurrency/recovery stress.
+- Track 5: authorized deletion/erasure lifecycle and stronger retrieval completeness/pagination guarantees.
+- Track 2: any expansion beyond bounded UCB selection must be separately scoped and evaluated.
+
+Issue #40 is a backlog record only; it does not authorize implementation or scope expansion. No merge, baseline adoption, donor adoption/retirement, or wider system acceptance is authorized by these decisions.
+
+**Final Gate decision recorded: ACCEPT WITH DOCUMENTED LIMITATIONS.** This is sprint-level acceptance only, not a claim that AURIONS as a whole is complete or that all future capabilities are implemented.
