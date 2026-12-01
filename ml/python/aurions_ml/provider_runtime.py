@@ -8,7 +8,7 @@ class ProviderConfigurationError(ValueError): pass
 def load_config(path: Path, *, route: str | None = None):
     try: raw=json.loads(path.read_text(encoding="utf-8"))
     except (OSError,json.JSONDecodeError) as e: raise ProviderConfigurationError("cannot read provider config JSON") from e
-    allowed={"base_url","model","api_key_env","timeout_seconds","max_tokens","max_retries","retry_backoff_seconds"}
+    allowed={"base_url","model","api_key_env","timeout_seconds","total_timeout_seconds","max_tokens","max_retries","retry_backoff_seconds"}
     if not isinstance(raw,dict): raise ProviderConfigurationError("provider config must be a JSON object")
     if raw.keys()-allowed: raise ProviderConfigurationError("provider config contains unknown fields")
     if not {"base_url","model"}<=raw.keys(): raise ProviderConfigurationError("config requires base_url and model")
@@ -25,12 +25,14 @@ def load_config(path: Path, *, route: str | None = None):
     if route == "cloud" and (parsed.scheme != "https" or loopback): raise ProviderConfigurationError("cloud route requires a non-loopback HTTPS provider endpoint")
     key_env=raw.get("api_key_env","")
     if not isinstance(key_env,str) or (key_env and not key_env.isidentifier()): raise ProviderConfigurationError("api_key_env must be an environment variable name")
-    timeout=raw.get("timeout_seconds",45); tokens=raw.get("max_tokens",512); retries=raw.get("max_retries",0); backoff=raw.get("retry_backoff_seconds",0.5)
+    timeout=raw.get("timeout_seconds",45); total_timeout=raw.get("total_timeout_seconds",180); tokens=raw.get("max_tokens",512); retries=raw.get("max_retries",0); backoff=raw.get("retry_backoff_seconds",0.5)
     if isinstance(timeout,bool) or not isinstance(timeout,(int,float)) or not math.isfinite(timeout) or not 1<=timeout<=180: raise ProviderConfigurationError("timeout_seconds must be finite and between 1 and 180")
+    if isinstance(total_timeout,bool) or not isinstance(total_timeout,(int,float)) or not math.isfinite(total_timeout) or not 1<=total_timeout<=180: raise ProviderConfigurationError("total_timeout_seconds must be finite and between 1 and 180")
+    if total_timeout < timeout: raise ProviderConfigurationError("total_timeout_seconds must be at least timeout_seconds")
     if isinstance(tokens,bool) or not isinstance(tokens,int) or not 1<=tokens<=8192: raise ProviderConfigurationError("max_tokens must be an integer from 1 to 8192")
     if isinstance(retries,bool) or not isinstance(retries,int) or not 0<=retries<=3: raise ProviderConfigurationError("max_retries must be an integer from 0 to 3")
     if isinstance(backoff,bool) or not isinstance(backoff,(int,float)) or not math.isfinite(backoff) or not 0<=backoff<=10: raise ProviderConfigurationError("retry_backoff_seconds must be finite and between 0 and 10")
-    return {"base_url":url.rstrip("/"),"model":model.strip(),"api_key_env":key_env,"timeout_seconds":timeout,"max_tokens":tokens,"max_retries":retries,"retry_backoff_seconds":backoff}
+    return {"base_url":url.rstrip("/"),"model":model.strip(),"api_key_env":key_env,"timeout_seconds":timeout,"total_timeout_seconds":total_timeout,"max_tokens":tokens,"max_retries":retries,"retry_backoff_seconds":backoff}
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Refuse redirects so bearer credentials cannot be forwarded to another origin."""
@@ -66,18 +68,30 @@ def chat(config,prompt,*,opener=None,sleep=time.sleep):
     req=urllib.request.Request(config["base_url"]+"/chat/completions",data=payload,headers={"Content-Type":"application/json","Accept":"application/json",**({"Authorization":"Bearer "+key} if key else {})},method="POST")
     max_retries = config.get("max_retries", 0)
     backoff = config.get("retry_backoff_seconds", 0.5)
+    total_timeout = config.get("total_timeout_seconds", config["timeout_seconds"])
+    deadline = time.monotonic() + total_timeout
     for attempt in range(max_retries + 1):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError("provider inference exceeded total timeout")
+        attempt_timeout = min(config["timeout_seconds"], remaining)
         try:
-            with (opener or _open_without_redirects)(req,timeout=config["timeout_seconds"]) as response: raw=response.read(1048577)
+            with (opener or _open_without_redirects)(req,timeout=attempt_timeout) as response: raw=response.read(1048577)
             break
         except urllib.error.HTTPError as e:
             if attempt < max_retries and _is_retryable_http(e.code):
-                sleep(_retry_after_seconds(e, backoff * (2 ** attempt)))
+                delay = min(_retry_after_seconds(e, backoff * (2 ** attempt)), max(0.0, deadline - time.monotonic()))
+                if delay <= 0:
+                    raise RuntimeError("provider inference exceeded total timeout") from None
+                sleep(delay)
                 continue
             raise RuntimeError(f"provider returned HTTP {e.code}") from None
         except (urllib.error.URLError,TimeoutError,OSError) as e:
             if attempt < max_retries:
-                sleep(backoff * (2 ** attempt))
+                delay = min(backoff * (2 ** attempt), max(0.0, deadline - time.monotonic()))
+                if delay <= 0:
+                    raise RuntimeError("provider inference exceeded total timeout") from None
+                sleep(delay)
                 continue
             raise RuntimeError(f"provider request failed: {type(e).__name__}") from None
     if len(raw)>1048576: raise RuntimeError("provider response exceeded 1 MiB")
