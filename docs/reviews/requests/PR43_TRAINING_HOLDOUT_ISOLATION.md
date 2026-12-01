@@ -27,11 +27,12 @@ Review the admitted-dataset training path in:
 From a fresh checkout of the exact PR head:
 
 ```bash
-python -m pip install -r ml/python/requirements-test.txt
+python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+python -m pip install numpy==2.2.6 pytest==9.0.2
 PYTHONPATH=ml/python python -m pytest -q ml/python/tests
 ```
 
-If the repository's pinned test dependency installation differs, use the exact pinned dependencies from `.github/workflows/workstream-validation.yml` and record the commands actually run.
+Use the exact pinned CPU dependencies and Python version from `.github/workflows/workstream-validation.yml`; record the Python version and commands actually run.
 
 Report exact commit SHA, environment, commands, test counts, failures, and logs. Do not rely on Project Builder's test assumptions or this request as a substitute for independent execution.
 
