@@ -27,8 +27,10 @@ Review the admitted-dataset training path in:
 From a fresh checkout of the exact PR head:
 
 ```bash
+python -m pip install --upgrade pip
 python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
 python -m pip install numpy==2.2.6 pytest==9.0.2
+PYTHONPATH=ml/python python -m pytest -q ml/python/tests/test_provider_runtime.py
 PYTHONPATH=ml/python python -m pytest -q ml/python/tests
 ```
 
