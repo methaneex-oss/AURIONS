@@ -281,7 +281,7 @@ class ProviderRuntimeTests(unittest.TestCase):
 
         def opener(request, timeout):
             attempts.append(timeout)
-            clock[0] += 4
+            clock[0] += 1
             raise __import__("urllib.error").error.URLError("temporary")
 
         with patch("aurions_ml.provider_runtime.time.monotonic", side_effect=fake_monotonic), \
@@ -289,8 +289,8 @@ class ProviderRuntimeTests(unittest.TestCase):
             chat(config, "hello", opener=opener, sleep=fake_sleep)
         self.assertEqual(len(attempts), 2)
         self.assertEqual(attempts[0], 10)
-        self.assertEqual(attempts[1], 6)
-        self.assertEqual(sleeps, [2])
+        self.assertEqual(attempts[1], 1)
+        self.assertEqual(sleeps, [8])
 
     def test_total_timeout_is_reported_in_check_output(self):
         with patch("sys.argv", ["aurions-provider", "--config", str(self.path), "--route", "cloud", "--check"]), \
