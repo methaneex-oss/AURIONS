@@ -10,6 +10,12 @@ import sys
 prompt = sys.stdin.read()
 if len(prompt.encode("utf-8")) > 8192:
     raise SystemExit(9)
+if "simulate auth failure" in prompt.lower():
+    print("AURIONS_PROVIDER_ERROR:authentication")
+    raise SystemExit(1)
+if "simulate timeout" in prompt.lower():
+    print("AURIONS_PROVIDER_ERROR:timeout")
+    raise SystemExit(1)
 if "simulate provider failure" in prompt.lower():
     raise SystemExit(7)
 marker = "cobalt river"
@@ -88,6 +94,22 @@ def main():
             "simulate provider failure now",
         )
         assert failed.returncode != 0
+        assert "provider inference process failed" in failed.stderr
+
+        auth_failed = invoke(
+            executable, database, fake_python, module_root, config,
+            "simulate auth failure now",
+        )
+        assert auth_failed.returncode != 0
+        assert "provider authentication failed" in auth_failed.stderr
+        assert "secret" not in auth_failed.stderr.lower()
+
+        timeout_failed = invoke(
+            executable, database, fake_python, module_root, config,
+            "simulate timeout now",
+        )
+        assert timeout_failed.returncode != 0
+        assert "provider request timed out" in timeout_failed.stderr
         no_partial_turn = subprocess.run(
             [executable, "experience", "search", str(database),
              "simulate provider failure"],
