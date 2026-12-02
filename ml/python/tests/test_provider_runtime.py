@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aurions_ml.provider_runtime import ProviderConfigurationError, chat, load_config, main
+from aurions_ml.provider_runtime import ProviderConfigurationError, chat, load_config, main, provider_error_code
 
 
 class FakeResponse:
@@ -247,6 +247,20 @@ class ProviderRuntimeTests(unittest.TestCase):
             }), encoding="utf-8")
             with self.subTest(key=key, value=value), self.assertRaises(ProviderConfigurationError):
                 load_config(self.path)
+
+    def test_provider_error_codes_are_stable_and_non_secret(self):
+        cases = [
+            (ProviderConfigurationError("credential environment variable is unset: SECRET"), "credential"),
+            (ProviderConfigurationError("cloud route requires HTTPS"), "route"),
+            (RuntimeError("provider inference exceeded total timeout"), "timeout"),
+            (RuntimeError("provider returned HTTP 401"), "authentication"),
+            (RuntimeError("provider request failed: URLError"), "transport"),
+            (RuntimeError("provider response did not match chat-completions format"), "response"),
+            (ValueError("prompt exceeds 65536 UTF-8 bytes"), "input"),
+        ]
+        for error, expected in cases:
+            with self.subTest(error=str(error)):
+                self.assertEqual(provider_error_code(error), expected)
 
     def test_cli_check_validates_without_network_and_redacts_credentials(self):
         with patch("sys.argv", ["aurions-provider", "--config", str(self.path), "--route", "cloud", "--check"]), \
