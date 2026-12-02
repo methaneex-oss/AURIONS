@@ -275,10 +275,31 @@ void usage();
     while (waitpid(child, &status, 0) < 0) {
         if (errno != EINTR) throw std::runtime_error("could not collect provider process");
     }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-        throw std::runtime_error("provider inference process failed");
     while (!output.empty() && (output.back() == '\n' || output.back() == '\r'))
         output.pop_back();
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        constexpr std::string_view prefix = "AURIONS_PROVIDER_ERROR:";
+        if (output.rfind(prefix, 0) == 0) {
+            const std::string code = output.substr(prefix.size());
+            if (code == "credential" || code == "authentication")
+                throw std::runtime_error("provider authentication failed; check the configured credential");
+            if (code == "configuration")
+                throw std::runtime_error("provider configuration is invalid; run the provider --check diagnostic");
+            if (code == "route")
+                throw std::runtime_error("provider route is not permitted by the configured endpoint");
+            if (code == "timeout")
+                throw std::runtime_error("provider request timed out");
+            if (code == "transient_exhausted")
+                throw std::runtime_error("provider remained unavailable after bounded retries");
+            if (code == "transport")
+                throw std::runtime_error("provider network transport failed");
+            if (code == "response")
+                throw std::runtime_error("provider returned an invalid or oversized response");
+            if (code == "input")
+                throw std::runtime_error("provider input was invalid or exceeded its limit");
+        }
+        throw std::runtime_error("provider inference process failed");
+    }
     if (output.empty()) throw std::runtime_error("provider returned an empty response");
     return output;
 }
