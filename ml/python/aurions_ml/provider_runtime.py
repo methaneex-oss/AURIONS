@@ -100,6 +100,28 @@ def chat(config,prompt,*,opener=None,sleep=time.sleep):
     if not isinstance(text,str): raise RuntimeError("provider response content was not text")
     return text
 
+def provider_error_code(error: Exception) -> str:
+    message = str(error).lower()
+    if isinstance(error, ProviderConfigurationError):
+        if "credential" in message:
+            return "credential"
+        if "route" in message or "loopback" in message or "https" in message:
+            return "route"
+        return "configuration"
+    if "total timeout" in message or "timed out" in message:
+        return "timeout"
+    if "http 401" in message or "http 403" in message:
+        return "authentication"
+    if "http 408" in message or "http 425" in message or "http 429" in message or "http 5" in message:
+        return "transient_exhausted"
+    if "request failed" in message:
+        return "transport"
+    if "response did not match" in message or "response exceeded" in message or "empty response" in message:
+        return "response"
+    if "prompt" in message or "stdin" in message:
+        return "input"
+    return "provider"
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config",type=Path,required=True)
@@ -129,6 +151,7 @@ def main():
             }, sort_keys=True))
             return 0
         except (ProviderConfigurationError, ValueError) as error:
+            print("AURIONS_PROVIDER_ERROR:" + provider_error_code(error), flush=True)
             print("aurions-provider: " + str(error), file=sys.stderr)
             return 1
     if a.stdin or a.prompt is None:
@@ -141,6 +164,9 @@ def main():
     else:
         prompt=a.prompt
     try: output=chat(load_config(a.config, route=a.route),prompt)
-    except (ProviderConfigurationError,RuntimeError,ValueError) as e: print("aurions-provider: "+str(e),file=sys.stderr); return 1
+    except (ProviderConfigurationError,RuntimeError,ValueError) as e:
+        print("AURIONS_PROVIDER_ERROR:" + provider_error_code(e), flush=True)
+        print("aurions-provider: " + str(e), file=sys.stderr)
+        return 1
     print(output); return 0
 if __name__=="__main__": raise SystemExit(main())
