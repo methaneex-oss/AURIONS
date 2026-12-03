@@ -334,6 +334,11 @@ void usage();
     int output_pipe[2]{-1, -1};
     if (pipe(output_pipe) != 0)
         throw std::runtime_error("could not create provider diagnostic pipe");
+    std::string credential;
+    if (credential_env != "-") {
+        const char* value = std::getenv(credential_env.c_str());
+        if (value) credential = value;
+    }
     const char* inherited_path = std::getenv("PATH");
     const std::string path = inherited_path ? inherited_path : "/usr/bin:/bin";
     const char* inherited_home = std::getenv("HOME");
@@ -354,10 +359,8 @@ void usage();
         setenv("PYTHONPATH", module_path.c_str(), 1);
         if (!home.empty()) setenv("HOME", home.c_str(), 1);
         setenv("LANG", "C.UTF-8", 1);
-        if (credential_env != "-") {
-            const char* value = std::getenv(credential_env.c_str());
-            if (value) setenv(credential_env.c_str(), value, 1);
-        }
+        if (credential_env != "-" && !credential.empty())
+            setenv(credential_env.c_str(), credential.c_str(), 1);
         execlp(python.c_str(), python.c_str(), "-m", "aurions_ml.provider_runtime",
                "--config", config_path.c_str(), "--route", route.c_str(), "--check",
                static_cast<char*>(nullptr));
