@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-03
 **Branch:** `impl/experience-continuity`
-**Implementation HEAD:** `b18eb9a9a53a7a7a3325e7051046869598d1cf36`
+**Implementation HEAD:** `c0b0275e5c75f3180fb8152abb860599da43ac6d`
 **Base inspected:** `cea24ae6eff6684dd5b4ecf238f8ff31060b0b5c`
 
 ## Objective
@@ -47,6 +47,8 @@ Option 2 was selected. The wrapper does not implement a second provider validato
 - Integration test is registered in CTest.
 
 ## Validation
+
+A source review caught and corrected a credential handoff defect in the first implementation: the child process cleared its environment before reading the selected credential. The corrected version snapshots the selected value before `clearenv()` and passes only that value into the child.
 
 - Exact diff inspected against base: 4 commits, 4 changed files.
 - No local compiler/test environment available in this automation run.
