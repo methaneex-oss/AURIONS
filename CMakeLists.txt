@@ -123,4 +123,10 @@ if(BUILD_TESTING)
             ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/cognition_chat_integration.py
             $<TARGET_FILE:aurions>
     )
+    add_test(
+        NAME aurions.cognition.provider_check
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/provider_check_integration.py
+            $<TARGET_FILE:aurions>
+    )
 endif()
