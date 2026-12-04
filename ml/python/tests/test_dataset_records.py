@@ -195,3 +195,17 @@ def test_admitted_export_binds_exact_origin_and_license_digest(tmp_path: Path):
     records[0]["source"]["license_or_terms_sha256"] = "f" * 64
     with pytest.raises(DatasetRecordError, match="does not match"):
         write_admitted_jsonl(records, tmp_path / "licence-mismatch.jsonl", admission)
+
+
+
+def test_published_json_schema_matches_runtime_record_contract():
+    schema_path = Path(__file__).parents[1] / "aurions_ml" / "schemas" / "dataset-record-v1.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    example = _record(99, "train")
+    assert set(schema["properties"]) == set(example)
+    assert set(schema["properties"]["source"]["properties"]) == set(example["source"])
+    assert set(schema["properties"]["quality"]["properties"]) == set(example["quality"])
+    assert set(schema["required"]) == {
+        "schema_version", "record_id", "record_type", "language", "text",
+        "source", "sensitivity", "synthetic_status", "quality",
+    }
