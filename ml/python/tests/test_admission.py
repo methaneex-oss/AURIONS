@@ -86,7 +86,11 @@ def build_databases(tmp_path: Path, *, status="active", expires_at=None, trainin
     if include_auth:
         g.execute("""INSERT INTO dataset_source_authorizations VALUES
             (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
-            AUTHORIZATION.bytes, 1, OWNER, "source:one", source_digest, json.dumps({"origin_uri": "https://example.org/source-one"}), "license",
+            AUTHORIZATION.bytes, 1, OWNER, "source:one", source_digest, json.dumps({
+                "acquisition_method": "https_fetch",
+                "origin_ref": "https://example.org/source-one",
+                "acquired_at": "2026-12-04T00:00:00Z",
+            }), "license",
             "license:permissive", terms_digest, json.dumps([PURPOSE]), training, "deny",
             private_classification, private_auth, PROJECT, MODEL, DATASET_SCOPE, POLICY_REF,
             1, expires_at, status, None, DIGEST, APPROVAL.bytes, "decision:dataset-approval",
