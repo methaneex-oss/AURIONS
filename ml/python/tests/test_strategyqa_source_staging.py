@@ -77,9 +77,11 @@ class StrategyQASourceStagingTests(unittest.TestCase):
 
             row = _row("train-1", "Does A imply B?")
             row["decomposition"] = ["Only one step"]
-            data.write_text(json.dumps([row]), encoding="utf-8")
-            with self.assertRaisesRegex(StrategyQAStagingError, "at least two"):
-                stage_strategyqa(source, Path(directory) / "output")
+            valid = _row("train-2", "Does E imply F?")
+            data.write_text(json.dumps([row, valid]), encoding="utf-8")
+            manifest = stage_strategyqa(source, Path(directory) / "output")
+            self.assertEqual(manifest["splits"]["train"]["record_count"], 1)
+            self.assertEqual(manifest["splits"]["train"]["excluded_short_decomposition_count"], 1)
 
     def test_rejects_unpinned_source_commit(self):
         with tempfile.TemporaryDirectory() as directory:
