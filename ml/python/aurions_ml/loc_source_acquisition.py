@@ -125,7 +125,7 @@ def clean_ocr_text(data: bytes) -> tuple[bytes, dict[str, Any]]:
     start = text.find(start_marker)
     if start < 0:
         raise LOCSourceAcquisitionError("expected first-chapter marker is missing; refusing an unreviewed transform")
-    index_match = re.search(r"(?im)^\\s*INDEX\\b", text[start:])
+    index_match = re.search(r"(?im)^\s*INDEX\b", text[start:])
     index_start = start + index_match.start() if index_match else len(text)
     index_removed = bool(index_match and index_start >= int(len(text) * 0.75))
     if not index_removed:
