@@ -392,6 +392,9 @@ def _iter_admitted_records(records: Iterable[Mapping[str, Any]], admission: Any)
             raise DatasetRecordError("record source is absent from the sealed-manifest admission result")
         comparisons = (
             (source["source_content_sha256"], admitted.source_content_sha256),
+            (source["origin_uri"], admitted.source_origin_uri),
+            (source["license_or_terms_ref"], admitted.license_or_terms_ref),
+            (source["license_or_terms_sha256"], admitted.license_or_terms_digest),
             (source["source_artifact_ref"], admitted.source_artifact_ref),
             (source["authorization_id"], admitted.authorization_id),
             (source["authorization_record_digest"], admitted.authorization_record_digest),
