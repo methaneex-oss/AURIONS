@@ -249,6 +249,25 @@ class BuildCandidateCorpusTests(unittest.TestCase):
             manifest_bytes = (output / "candidate-package-manifest.json").read_bytes()
             self.assertEqual(receipt["candidate_package_manifest_sha256"], _sha(manifest_bytes))
 
+    def test_rejects_licence_evidence_digest_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = list(self._make_inputs(root))
+            with zipfile.ZipFile(inputs[1], "r") as original:
+                files = {name: original.read(name) for name in original.namelist()}
+            files["LICENSE"] = b"tampered licence evidence"
+            _zip(inputs[1], files)
+            with self.assertRaisesRegex(CandidateBuildError, "GSM8K LICENSE: evidence digest mismatch"):
+                build_candidate_package(
+                    loc_zip=inputs[0],
+                    gsm8k_zip=inputs[1],
+                    strategyqa_zip=inputs[2],
+                    wikidata_zip=inputs[3],
+                    openalex_zip=inputs[4],
+                    oasst_zip=inputs[5],
+                    output_dir=root / "output",
+                )
+
     def test_rejects_source_artifact_digest_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
