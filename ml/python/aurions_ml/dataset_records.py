@@ -41,8 +41,8 @@ _OPTIONAL = {
     "feedback", "domain_tags", "split",
 }
 _SOURCE_FIELDS = {
-    "source_ref", "source_content_sha256", "source_artifact_ref", "origin_uri",
-    "acquired_at_utc", "license_or_terms_ref", "license_or_terms_sha256",
+    "source_ref", "source_content_sha256", "source_artifact_ref", "source_origin",
+    "license_or_terms_ref", "license_or_terms_sha256",
     "authorization_id", "authorization_record_digest", "approval_decision_ref",
     "transformation_refs",
 }
@@ -85,8 +85,8 @@ def _digest(value: Any, field: str) -> str:
     return value
 
 
-def _utc_timestamp(value: Any) -> str:
-    raw = _string(value, "source.acquired_at_utc", maximum=64)
+def _utc_timestamp(value: Any, field: str = "source.source_origin.acquired_at") -> str:
+    raw = _string(value, field, maximum=64)
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError as error:
@@ -136,10 +136,16 @@ def validate_record(record: Mapping[str, Any]) -> dict[str, Any]:
     artifact_match = _ARTIFACT.fullmatch(artifact_ref)
     if artifact_match is None or artifact_match.group(1) != source_digest:
         raise DatasetRecordError("source artifact URI must bind to source_content_sha256")
-    origin_uri = _string(source["origin_uri"], "source.origin_uri", maximum=2048)
-    if not (origin_uri.startswith("https://") or origin_uri.startswith("http://") or origin_uri.startswith("urn:")):
-        raise DatasetRecordError("source.origin_uri must be an HTTP(S) URL or URN")
-    source["acquired_at_utc"] = _utc_timestamp(source["acquired_at_utc"])
+    source_origin = source["source_origin"]
+    if not isinstance(source_origin, Mapping) or set(source_origin) != {
+        "acquisition_method", "origin_ref", "acquired_at"
+    }:
+        raise DatasetRecordError("source.source_origin must match the MD-16 acquisition provenance contract")
+    source_origin = dict(source_origin)
+    _string(source_origin["acquisition_method"], "source.source_origin.acquisition_method", maximum=128)
+    _string(source_origin["origin_ref"], "source.source_origin.origin_ref", maximum=2048)
+    source_origin["acquired_at"] = _utc_timestamp(source_origin["acquired_at"])
+    source["source_origin"] = source_origin
     _string(source["license_or_terms_ref"], "source.license_or_terms_ref", maximum=1024)
     _digest(source["license_or_terms_sha256"], "source.license_or_terms_sha256")
     auth_id = _string(source["authorization_id"], "source.authorization_id", maximum=36)
@@ -393,7 +399,7 @@ def _iter_admitted_records(records: Iterable[Mapping[str, Any]], admission: Any)
             raise DatasetRecordError("record source is absent from the sealed-manifest admission result")
         comparisons = (
             (source["source_content_sha256"], admitted.source_content_sha256),
-            (source["origin_uri"], admitted.source_origin_uri),
+            (json.dumps(source["source_origin"], sort_keys=True, separators=(",", ":")), admitted.source_origin_json),
             (source["license_or_terms_ref"], admitted.license_or_terms_ref),
             (source["license_or_terms_sha256"], admitted.license_or_terms_digest),
             (source["source_artifact_ref"], admitted.source_artifact_ref),
