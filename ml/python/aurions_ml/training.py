@@ -111,7 +111,7 @@ def train_admitted_dataset(
         source_lineage.append({
             "source_ref": source.source_ref,
             "source_content_sha256": source.source_content_sha256,
-            "source_origin_uri": source.source_origin_uri,
+            "source_origin_json": source.source_origin_json,
             "license_or_terms_ref": source.license_or_terms_ref,
             "license_or_terms_digest": source.license_or_terms_digest,
             "source_artifact_ref": source.source_artifact_ref,
