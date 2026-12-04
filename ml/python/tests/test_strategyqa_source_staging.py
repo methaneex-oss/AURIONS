@@ -64,14 +64,21 @@ class StrategyQASourceStagingTests(unittest.TestCase):
             _fixture(source)
             archive_path = Path(directory) / "official.zip"
             with zipfile.ZipFile(archive_path, "w") as archive:
-                archive.writestr("strategyqa_test.json", json.dumps([_row("test-1", "Does G imply H?")]))
+                archive.writestr("strategyqa_test.json", json.dumps([{
+                    "qid": "test-1",
+                    "question": "Does G imply H?",
+                    "answer": None,
+                    "facts": ["excluded source fact"],
+                }]))
                 archive.writestr("strategyqa_train_paragraphs.json", "Wikipedia paragraph text must not be staged")
             output = Path(directory) / "output"
             manifest = stage_strategyqa(source, output, test_archive=archive_path)
             test_row = json.loads((output / "test-allowed.jsonl").read_text().splitlines()[0])
             self.assertEqual(set(test_row), {"qid", "question", "answer", "decomposition"})
             self.assertEqual(manifest["splits"]["test"]["record_count"], 1)
-            self.assertEqual(manifest["splits"]["test"]["usage"], "frozen_heldout_evaluation_only_never_training")
+            self.assertEqual(manifest["splits"]["test"]["usage"], "frozen_blind_evaluation_only_never_training")
+            self.assertEqual(manifest["splits"]["test"]["unlabeled_answer_count"], 1)
+            self.assertEqual(manifest["splits"]["test"]["decomposition_missing_or_omitted_count"], 1)
             self.assertEqual(manifest["source"]["official_test_member"], "strategyqa_test.json")
             self.assertTrue(manifest["source"]["official_test_archive_sha256"])
             self.assertNotIn("Wikipedia paragraph text", (output / "test-allowed.jsonl").read_text())
