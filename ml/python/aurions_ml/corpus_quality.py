@@ -34,7 +34,7 @@ _SSN = re.compile(r"(?<!\d)(?!000|666|9\d\d)\d{3}[- ](?!00)\d{2}[- ](?!0000)\d{4
 # treating every 8-12 digit sequence as a phone number creates systematic
 # false positives in mathematical reasoning corpora.
 _PHONE = re.compile(
-    r"(?<!\w)(?:\+\d{1,3}[ .()-]?)?\(?\d{3}\)?[ .()-]\d{3}[ .-]\d{4}(?!\w)"
+    r"(?<![\w-])(?:\+\d{1,3}[ .()-]?)?\(?\d{3}\)?[ .()-]\d{3}[ .-]\d{4}(?!\w)"
 )
 _SECRET_ASSIGNMENT = re.compile(
     r"""(?i)\b(?:api[_ -]?key|access[_ -]?token|secret|password|client[_ -]?secret)\b\s*[:=]\s*["']?[A-Za-z0-9_./+=-]{12,}"""
