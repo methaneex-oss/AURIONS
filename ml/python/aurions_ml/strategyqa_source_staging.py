@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import sys
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -23,11 +24,7 @@ class StrategyQAStagingError(RuntimeError):
     """StrategyQA source files failed the field-allowlist staging checks."""
 
 
-def _load_array(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]]]:
-    try:
-        raw = path.read_bytes()
-    except OSError as error:
-        raise StrategyQAStagingError(f"cannot read {split} source file: {error}") from error
+def _parse_array_bytes(raw: bytes, split: str) -> list[dict[str, Any]]:
     if len(raw) > MAX_FILE_BYTES:
         raise StrategyQAStagingError(f"{split} source file exceeds 16 MiB limit")
     try:
@@ -38,7 +35,40 @@ def _load_array(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]]]:
         raise StrategyQAStagingError(f"{split} source must be a non-empty JSON array")
     if not all(isinstance(row, dict) for row in rows):
         raise StrategyQAStagingError(f"{split} source contains a non-object record")
-    return raw, rows
+    return rows
+
+
+def _load_array(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]]]:
+    try:
+        raw = path.read_bytes()
+    except OSError as error:
+        raise StrategyQAStagingError(f"cannot read {split} source file: {error}") from error
+    return raw, _parse_array_bytes(raw, split)
+
+
+def _extract_official_test_archive(path: Path) -> tuple[bytes, str, list[dict[str, Any]], str]:
+    try:
+        archive_digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                archive_digest.update(chunk)
+        with zipfile.ZipFile(path) as archive:
+            members = [
+                name for name in archive.namelist()
+                if name.rsplit("/", 1)[-1] == "strategyqa_test.json"
+            ]
+            if len(members) != 1:
+                raise StrategyQAStagingError(
+                    f"official archive must contain exactly one strategyqa_test.json; found {len(members)}"
+                )
+            info = archive.getinfo(members[0])
+            if info.file_size > MAX_FILE_BYTES:
+                raise StrategyQAStagingError("official test member exceeds 16 MiB limit")
+            raw = archive.read(members[0])
+    except (OSError, zipfile.BadZipFile) as error:
+        raise StrategyQAStagingError(f"cannot read official StrategyQA test archive: {error}") from error
+    rows = _parse_array_bytes(raw, "official test")
+    return raw, members[0], rows, archive_digest.hexdigest()
 
 
 def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
@@ -144,7 +174,13 @@ def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str
     }, duplicate_review
 
 
-def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECTED_COMMIT) -> dict[str, Any]:
+def stage_strategyqa(
+    source_dir: Path,
+    output_dir: Path,
+    *,
+    commit: str = EXPECTED_COMMIT,
+    test_archive: Path | None = None,
+) -> dict[str, Any]:
     if commit != EXPECTED_COMMIT:
         raise StrategyQAStagingError("source commit does not match the pinned upstream revision")
     try:
@@ -162,19 +198,40 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
     dev_raw, dev_source = _load_array(source_dir / "data/strategyqa/dev.json", "dev")
     train, train_metrics, train_duplicates = _project_rows(train_source, "train")
     dev, dev_metrics, dev_duplicates = _project_rows(dev_source, "dev")
-    train_qids = {row["qid"] for row in train}
-    dev_qids = {row["qid"] for row in dev}
-    train_questions = {" ".join(row["question"].casefold().split()) for row in train}
-    dev_questions = {" ".join(row["question"].casefold().split()) for row in dev}
-    if train_qids & dev_qids:
-        raise StrategyQAStagingError("train/dev qid leakage detected")
-    if train_questions & dev_questions:
-        raise StrategyQAStagingError("train/dev normalized question leakage detected")
+    test_raw = None
+    test_member = None
+    test_archive_sha256 = None
+    test = None
+    test_metrics = None
+    test_duplicates = []
+    if test_archive is not None:
+        test_raw, test_member, test_source, test_archive_sha256 = _extract_official_test_archive(test_archive)
+        test, test_metrics, test_duplicates = _project_rows(test_source, "test")
+
+    split_records = {"train": train, "dev": dev}
+    if test is not None:
+        split_records["test"] = test
+    split_qids = {}
+    split_questions = {}
+    for split_name, records in split_records.items():
+        split_qids[split_name] = {row["qid"] for row in records}
+        split_questions[split_name] = {" ".join(row["question"].casefold().split()) for row in records}
+    split_names = list(split_records)
+    for index, left_name in enumerate(split_names):
+        for right_name in split_names[index + 1:]:
+            if split_qids[left_name] & split_qids[right_name]:
+                raise StrategyQAStagingError(f"{left_name}/{right_name} qid leakage detected")
+            if split_questions[left_name] & split_questions[right_name]:
+                raise StrategyQAStagingError(f"{left_name}/{right_name} normalized question leakage detected")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     train_jsonl = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in train).encode("utf-8")
     dev_jsonl = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in dev).encode("utf-8")
-    duplicate_report = {"train": train_duplicates, "dev": dev_duplicates}
+    test_jsonl = (
+        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in test).encode("utf-8")
+        if test is not None else None
+    )
+    duplicate_report = {"train": train_duplicates, "dev": dev_duplicates, "test": test_duplicates}
     duplicate_report_bytes = json.dumps(
         duplicate_report, ensure_ascii=False, sort_keys=True, indent=2
     ).encode("utf-8") + b"\n"
@@ -183,6 +240,7 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
         ("README.md", readme_bytes),
         ("train-allowed.jsonl", train_jsonl),
         ("dev-allowed.jsonl", dev_jsonl),
+        *([("test-allowed.jsonl", test_jsonl)] if test_jsonl is not None else []),
         ("duplicate-review.json", duplicate_report_bytes),
     ):
         target = output_dir / name
@@ -202,6 +260,9 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
             "readme_sha256": hashlib.sha256(readme_bytes).hexdigest(),
             "paper_url": "https://arxiv.org/abs/2101.02235",
             "dataset_page": "https://allenai.org/data/strategyqa",
+            "official_test_archive_url": "https://storage.googleapis.com/ai2i/strategyqa/data/strategyqa_dataset.zip" if test_archive else None,
+            "official_test_archive_sha256": test_archive_sha256,
+            "official_test_member": test_member,
         },
         "field_policy": {
             "retained": list(ALLOWED_FIELDS),
@@ -221,8 +282,17 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
                 "source_file_sha256": hashlib.sha256(dev_raw).hexdigest(),
                 "staged_jsonl_sha256": hashlib.sha256(dev_jsonl).hexdigest(),
                 "staged_jsonl_bytes": len(dev_jsonl),
-                "usage": "frozen_validation_evaluation_only_never_training",
+                "usage": "frozen_validation_only_never_training",
             },
+            **({
+                "test": {
+                    **test_metrics,
+                    "source_file_sha256": hashlib.sha256(test_raw).hexdigest(),
+                    "staged_jsonl_sha256": hashlib.sha256(test_jsonl).hexdigest(),
+                    "staged_jsonl_bytes": len(test_jsonl),
+                    "usage": "frozen_heldout_evaluation_only_never_training",
+                }
+            } if test is not None else {}),
         },
         "duplicates": {
             "train": {
@@ -235,11 +305,16 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
                 "exact_duplicate_removed_count": dev_metrics["excluded_exact_duplicate_count"],
                 "conflicting_duplicate_excluded_count": dev_metrics["excluded_conflicting_duplicate_record_count"],
             },
+            "test": {
+                "duplicate_group_count": test_metrics["duplicate_group_count"],
+                "exact_duplicate_removed_count": test_metrics["excluded_exact_duplicate_count"],
+                "conflicting_duplicate_excluded_count": test_metrics["excluded_conflicting_duplicate_record_count"],
+            } if test is not None else None,
             "review_report_sha256": hashlib.sha256(duplicate_report_bytes).hexdigest(),
         },
         "leakage_checks": {
             "qid_overlap_train_dev": 0,
-            "normalized_question_overlap_train_dev": 0,
+            "normalized_question_overlap_between_all_staged_splits": 0,
             "near_duplicate_audit": "pending",
         },
         "quality_checks": {
@@ -272,15 +347,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-dir", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--commit", default=EXPECTED_COMMIT)
+    parser.add_argument("--test-archive", type=Path, help="Official ZIP; only strategyqa_test.json is read")
     args = parser.parse_args(argv)
     try:
-        manifest = stage_strategyqa(args.source_dir, args.output_dir, commit=args.commit)
+        manifest = stage_strategyqa(
+            args.source_dir, args.output_dir, commit=args.commit, test_archive=args.test_archive
+        )
     except (StrategyQAStagingError, OSError, UnicodeDecodeError) as error:
         print(f"StrategyQA staging failed: {error}", file=sys.stderr)
         return 2
     print(json.dumps({
         "train_records": manifest["splits"]["train"]["record_count"],
         "dev_records": manifest["splits"]["dev"]["record_count"],
+        "test_records": manifest["splits"].get("test", {}).get("record_count", 0),
         "train_steps": manifest["splits"]["train"]["decomposition_step_count"],
         "dev_steps": manifest["splits"]["dev"]["decomposition_step_count"],
         "excluded_fields": list(EXCLUDED_FIELDS),
