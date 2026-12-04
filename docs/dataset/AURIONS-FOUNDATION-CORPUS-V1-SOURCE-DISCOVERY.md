@@ -118,3 +118,37 @@ The first corpus batch should be deliberately small and inspectable: a limited s
 - PII/sensitive-content and OCR quality screening: **not implemented for source ingestion**.
 - Real records admitted: **zero**.
 - Real-corpus training: **not started**.
+
+
+## 10. First item-level screening candidate
+
+### Library of Congress item: *Thomas Jefferson* (1884), John Torrey Morse
+
+**Item:** https://www.loc.gov/item/unk83015035/  
+**LCCN:** `unk83015035`  
+**Creator:** John Torrey Morse (1840–1937)  
+**Publication:** Boston and New York, Houghton, Mifflin and Company, 1884  
+**Language:** English  
+**Format:** Book/printed material; Library of Congress page exposes complete online text, image and PDF formats.  
+**Collection membership:** Selected Digitized Books.  
+**Item rights statement:** Library of Congress states that books in this collection are public domain and free to use and reuse.
+
+**Creator identity/death evidence:** Johns Hopkins University Libraries' archival authority record identifies John T. Morse, Jr. (John Torrey) as 1840–1937: https://aspace.library.jhu.edu/agents/people/2745. The Library of Congress item record independently gives the same creator name and dates.
+
+**Preliminary Nigerian term screen:** The Nigerian Copyright Act 2022, section 8, provides copyright by reference to qualifying international agreements; section 19(1)(a) sets the literary-work term at 70 years after the end of the author's death year, and section 19(3) uses the last surviving author for joint works. For this single named author who died in 1937, the ordinary life-plus-70 term ended on 31 December 2007, subject to verification that no separate later contribution or other right is included in the exact digitized text. This is a preliminary statutory screen, not legal advice or final clearance.
+
+**Disposition: HIGH-CONFIDENCE SCREENING CANDIDATE — NOT YET ACQUIRED OR AUTHORIZED.**
+
+Before any ingestion:
+1. Retrieve the exact OCR text associated with this LCCN from the Library of Congress package/manifest; verify its item/file identifiers and digest.
+2. Inspect the title page, contents, preface, editorial notes, illustrations/captions and end matter for separately authored contributions or later material. Exclude or separately clear any later contribution.
+3. Confirm that the package manifest contains the item and record its manifest-provided MD5 plus our own SHA-256 after download.
+4. Run OCR quality, language, privacy/sensitive-content, historical-bias and duplication checks.
+5. Store the official item page, Johns Hopkins authority record, Nigerian Act sections and collection README as rights evidence with captured digests.
+6. Complete the existing AURIONS source authorization, owner decision and sealed-manifest lifecycle before any admitted export or training.
+
+This candidate demonstrates a plausible path to the first small source batch; it does not establish that any source bytes have been acquired, that the whole book is legally cleared, or that AURIONS has permission to train on it.
+
+## 11. Acquisition execution constraint
+
+The current connected execution environment can read public web pages and repository text but does not expose a working binary-download path to the Library of Congress sample package or item OCR. A direct attempt to retrieve the sample metadata failed. No binary source file was obtained, hashed, or placed in the AURIONS artifact store. The next implementation step can build and test the item-ledger/preprocessing code against controlled fixtures, but a real-source acquisition claim must wait until the exact LOC text bytes and manifest entry are available in an execution environment with outbound download access.
