@@ -26,6 +26,13 @@ class CorpusQualityTests(unittest.TestCase):
         self.assertNotIn("sk_test_secret_value_12345", serialized)
         self.assertEqual(report["approval_state"], "blocked_pending_review")
 
+    def test_plain_numeric_runs_in_math_are_not_phone_flags(self):
+        report = screen_corpus([{
+            "record_id": "math-1",
+            "text": "A calculation gives 252000000 and 10440000 as intermediate values.",
+        }])
+        self.assertEqual(report["privacy_flagged_record_count"], 0)
+
     def test_exact_duplicates_are_detected_after_normalization(self):
         report = screen_corpus([
             {"record_id": "a", "text": "A short source passage with enough words to make a useful record."},
