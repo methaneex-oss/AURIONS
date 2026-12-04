@@ -111,7 +111,7 @@ def build_canonical_stores(tmp_path: Path, *, authorization_expiry=4_000_000_000
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (AUTHORIZATION_ID.bytes, 1, OWNER, "source:one", source_digest,
          json.dumps({"acquisition_method": "synthetic_generation", "origin_ref": "test-fixture:source-one",
-                     "acquired_at": "2026-11-21T00:00:00Z", "synthetic_test_fixture": True}),
+                     "acquired_at": "2026-11-21T00:00:00Z"}),
          "rights-holder:aurions-test", "explicit_owner_authorization", "synthetic-test-terms", TERMS_DIGEST,
          json.dumps([PURPOSE]), training_permission, "deny", "public", None,
          PROJECT, MODEL, DATASET_SCOPE, POLICY_REF, 1, authorization_expiry,
