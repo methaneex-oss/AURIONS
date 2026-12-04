@@ -43,7 +43,7 @@ The runtime validator and serializers are:
 The contract requires:
 
 - Stable record ID, record type, English language tag and text.
-- Source identity, source-content digest, SHA-addressed source artifact, origin URI and UTC acquisition timestamp.
+- Source identity, source-content digest, SHA-addressed source artifact, and the exact MD-16 source-origin object (acquisition method, origin reference and timezone-qualified acquisition timestamp).
 - Licence/terms reference and digest.
 - Authorization ID, authorization-record digest and owner-approval decision reference.
 - Transformation lineage references.
@@ -82,7 +82,7 @@ The admission result is produced from a sealed manifest and read-only governance
 
 ## 5. Rights and privacy policy
 
-Foundation Corpus v1 accepts only public source material. A source must have an explicit, verified training permission in the existing governance record; public accessibility or a free download is not sufficient. The licence/terms evidence must be versioned and digest-bound.
+Foundation Corpus v1 currently uses a conservative public-source-only admission profile. A source must have an explicit, verified training permission in the existing governance record; public accessibility or a free download is not sufficient. The licence/terms evidence must be versioned and digest-bound. This is a narrower v1 policy than MD-16's general capability to authorize certain private sources; it deliberately avoids private-source ingestion until a separate source-category policy can enforce the user's exclusion of private conversations without weakening the existing owner-approval controls.
 
 Private conversations, personal files, credentials, secrets and non-public user data are excluded. The foundation-pretraining admission gate rejects non-public source classifications even when they have separate private-data authorization. The record validator independently requires sensitivity zero.
 
