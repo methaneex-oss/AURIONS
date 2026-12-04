@@ -35,10 +35,17 @@ jobs:
         run: |
           test "$(git -C _sources/strategyqa rev-parse HEAD)" = "1ba1e97452e189569357876f2854b01357ffbe37"
 
+      - name: Download official dataset archive for the held-out test file
+        run: |
+          curl --fail --location --retry 2 --max-time 180 \
+            https://storage.googleapis.com/ai2i/strategyqa/data/strategyqa_dataset.zip \
+            --output _sources/strategyqa/official-dataset.zip
+
       - name: Stage only the reviewed field allowlist
         run: |
           python ml/python/aurions_ml/strategyqa_source_staging.py \
             --source-dir _sources/strategyqa \
+            --test-archive _sources/strategyqa/official-dataset.zip \
             --output-dir artifacts/strategyqa
 
       - name: Publish quarantined StrategyQA artifact
