@@ -125,9 +125,11 @@ def clean_ocr_text(data: bytes) -> tuple[bytes, dict[str, Any]]:
     start = text.find(start_marker)
     if start < 0:
         raise LOCSourceAcquisitionError("expected first-chapter marker is missing; refusing an unreviewed transform")
-    index_start = text.find("\nINDEX.", start)
-    if index_start < 0:
-        raise LOCSourceAcquisitionError("expected back-of-book index marker is missing")
+    index_match = re.search(r"(?im)^\\s*INDEX\\b", text[start:])
+    index_start = start + index_match.start() if index_match else len(text)
+    index_removed = bool(index_match and index_start >= int(len(text) * 0.75))
+    if not index_removed:
+        index_start = len(text)
     cleaned = text[start:index_start].strip() + "\n"
     cleaned_bytes = cleaned.encode("utf-8")
     tokens = re.findall(r"\b[\w’'-]+\b", cleaned, flags=re.UNICODE)
@@ -156,6 +158,7 @@ def clean_ocr_text(data: bytes) -> tuple[bytes, dict[str, Any]]:
         "clean_start_offset": start,
         "index_start_offset": index_start,
         "excluded_prefix_characters": start,
+        "index_removed": index_removed,
         "excluded_index_characters": len(text) - index_start,
         "clean_sha256": hashlib.sha256(cleaned_bytes).hexdigest(),
         "clean_size_bytes": len(cleaned_bytes),
@@ -217,7 +220,7 @@ def build_staging_manifest(metadata: dict[str, Any], item: dict[str, Any], right
             "replacement_character_count": text.count("\ufffd"),
         },
         "derived_text": {
-            "transformation": "remove OCR-corrupted cover/front matter before first chapter and remove back-of-book index",
+            "transformation": "remove OCR-corrupted cover/front matter before first chapter; remove back-of-book index only when its heading is reliably detected",
             "transformation_version": "loc-thomas-jefferson-1884-clean-v1",
             **clean_metrics,
         },
