@@ -146,7 +146,8 @@ def test_admitted_export_requires_quality_review_and_manifest_match(tmp_path: Pa
 
 def test_admitted_export_rejects_source_level_split_leakage(tmp_path: Path):
     first = _record(10, "train", source_ref="source:shared")
-    second = _record(11, "validation", source_ref="source:shared")
+    second = _record(10, "validation", source_ref="source:shared")
+    second["record_id"] = "record-0011"
     third = _record(12, "held_out", source_ref="source:third")
     admission = _admission([first, third])
     with pytest.raises(DatasetRecordError, match="source appears in more than one split"):
