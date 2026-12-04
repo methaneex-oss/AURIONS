@@ -190,3 +190,41 @@ def test_bpe_metadata_rejects_excessive_token_expansion():
         assert "per-token byte limit" in str(error)
     else:
         raise AssertionError("excessive BPE token expansion was accepted")
+
+
+def test_decoder_config_rejects_resource_exhaustion_dimensions():
+    invalid_configs = [
+        DecoderConfig(vocab_size=4097),
+        DecoderConfig(context_length=2049),
+        DecoderConfig(width=257, heads=1),
+        DecoderConfig(heads=0),
+        DecoderConfig(heads=33),
+        DecoderConfig(layers=9),
+        DecoderConfig(feed_forward_width=1025),
+    ]
+    for config in invalid_configs:
+        try:
+            config.validate()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"unbounded model dimensions accepted: {config}")
+
+
+def test_decoder_config_rejects_boolean_or_noninteger_dimensions():
+    for config in (DecoderConfig(layers=True), DecoderConfig(heads=2.5)):
+        try:
+            config.validate()
+        except ValueError as error:
+            assert "integers" in str(error)
+        else:
+            raise AssertionError(f"noninteger model dimension accepted: {config}")
+
+
+def test_decoder_config_rejects_boolean_dropout():
+    try:
+        DecoderConfig(dropout=True).validate()
+    except ValueError as error:
+        assert "dropout" in str(error)
+    else:
+        raise AssertionError("boolean dropout was accepted")

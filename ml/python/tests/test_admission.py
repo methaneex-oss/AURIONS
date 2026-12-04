@@ -1,10 +1,12 @@
 import hashlib
+import io
 import json
 import sqlite3
 import uuid
 from pathlib import Path
 
 import pytest
+import torch
 
 from aurions_ml.admission import AdmissionDenied, _connect_read_only, admit_dataset
 from aurions_ml.artifact_store import ArtifactStore
@@ -308,3 +310,35 @@ def test_training_rejects_missing_source_to_split_lineage(tmp_path: Path):
             replace(admission, sources=(source,)), artifact_store,
             admission_id="admission:test", steps=5,
         )
+
+
+def test_candidate_loader_rejects_malformed_source_and_split_lineage(tmp_path: Path):
+    artifact_store = ArtifactStore(tmp_path / "artifacts")
+    paths = build_databases(tmp_path, artifact_store=artifact_store)
+    admission = admit(paths)
+    result = train_admitted_dataset(
+        admission, artifact_store, admission_id="admission:lineage-test", steps=30, seed=31,
+    )
+    original = torch.load(
+        io.BytesIO(artifact_store.get_bytes(result.checkpoint.uri, expected_sha256=result.checkpoint.sha256)),
+        map_location="cpu", weights_only=True,
+    )
+    from aurions_ml.inference import load_candidate_model_from_bytes
+
+    mutations = [
+        (lambda p: p["dataset_lineage"]["sources"][0].update(source_content_sha256="bad"), "source_content_sha256"),
+        (lambda p: p["dataset_lineage"]["sources"][0].update(authorization_record_digest="bad"), "authorization_record_digest"),
+        (lambda p: p["dataset_lineage"]["sources"][0].update(transformation_lineage_refs=[]), "transformation lineage"),
+        (lambda p: p["dataset_lineage"]["derived_artifact_refs"].clear(), "derived-artifact lineage"),
+    ]
+    for mutate, message in mutations:
+        payload = dict(original)
+        payload["dataset_lineage"] = dict(original["dataset_lineage"])
+        payload["dataset_lineage"]["sources"] = [dict(item) for item in original["dataset_lineage"]["sources"]]
+        payload["dataset_lineage"]["splits"] = [dict(item) for item in original["dataset_lineage"]["splits"]]
+        payload["dataset_lineage"]["derived_artifact_refs"] = list(original["dataset_lineage"]["derived_artifact_refs"])
+        mutate(payload)
+        buffer = io.BytesIO()
+        torch.save(payload, buffer)
+        with pytest.raises(ValueError, match=message):
+            load_candidate_model_from_bytes(buffer.getvalue())

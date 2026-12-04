@@ -27,16 +27,24 @@ class DecoderConfig:
     dropout: float = 0.0
 
     def validate(self) -> None:
-        if self.vocab_size < 259:
-            raise ValueError("vocab_size must reserve byte, BOS, EOS and PAD IDs")
-        if self.context_length < 2:
-            raise ValueError("context_length must be at least 2")
-        if self.width < 8 or self.heads < 1 or self.width % self.heads:
-            raise ValueError("width must be >= 8 and divisible by heads")
-        if self.layers < 1 or self.feed_forward_width < self.width:
-            raise ValueError("invalid Transformer depth or feed-forward width")
-        if not 0.0 <= self.dropout < 1.0:
-            raise ValueError("dropout must be in [0, 1)")
+        integer_fields = ("vocab_size", "context_length", "width", "heads", "layers",
+                          "feed_forward_width")
+        if any(type(getattr(self, field)) is not int for field in integer_fields):
+            raise ValueError("model dimensions must be integers")
+        if self.vocab_size < 259 or self.vocab_size > 4096:
+            raise ValueError("vocab_size must be between 259 and 4096")
+        if self.context_length < 2 or self.context_length > 2048:
+            raise ValueError("context_length must be between 2 and 2048")
+        if self.heads < 1 or self.heads > 32:
+            raise ValueError("heads must be between 1 and 32")
+        if self.width < 8 or self.width > 256 or self.width % self.heads:
+            raise ValueError("width must be between 8 and 256 and divisible by heads")
+        if self.layers < 1 or self.layers > 8:
+            raise ValueError("layers must be between 1 and 8")
+        if self.feed_forward_width < self.width or self.feed_forward_width > 1024:
+            raise ValueError("feed_forward_width must be between width and 1024")
+        if not isinstance(self.dropout, (int, float)) or isinstance(self.dropout, bool) or not 0.0 <= self.dropout < 1.0:
+            raise ValueError("dropout must be a number in [0, 1)")
 
 
 class ByteTokenizer:
