@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-03; verification update 2026-12-04  
 **Branch:** `impl/experience-continuity`  
-**Current branch HEAD:** `90b4dea8bd6645624d89320b98be3ae3b71a250a`  
+**Checkpoint evidence predecessor:** `90b4dea8bd6645624d89320b98be3ae3b71a250a`  
 **Provider-check implementation commit:** `e03c22d115ab3efc408a84c46b2d916dd519e402`  
 **Base inspected:** `e876a591714ea0883b05179662a189b79384aa65`
 
@@ -62,9 +62,9 @@ A subsequent exact-head CI run initially failed because the new handler was not 
 - The smoke result explicitly reports `artifact_kind=synthetic-training-smoke-only`, `candidate_status=quarantined`, and `activation_eligible=false`.
 - Published artifact: `aurions-quarantined-model-checkpoints`, artifact ID `15821156324`, 2,463,822 bytes; retention expiry **2026-12-18 07:58 UTC**.
 
-**Current branch C++ Core workflow:** [run 47293286656](https://github.com/methaneex-oss/AURIONS/actions/runs/47293286656), exact current branch HEAD `90b4dea8bd6645624d89320b98be3ae3b71a250a` — **SUCCESS** across four build/test matrix jobs; CTest reported **13/13 passed**. The current HEAD adds only this checkpoint evidence update relative to the provider-check implementation commit.
+**C++ Core workflow on the checkpoint evidence predecessor:** [run 47293286656](https://github.com/methaneex-oss/AURIONS/actions/runs/47293286656), commit `90b4dea8bd6645624d89320b98be3ae3b71a250a` — **SUCCESS** across four build/test matrix jobs; CTest reported **13/13 passed**. That predecessor changed only checkpoint documentation relative to the provider-check implementation commit. This checkpoint update is also documentation-only; no source code changed.
 
-The earlier C++ Core run [47293259773](https://github.com/methaneex-oss/AURIONS/actions/runs/47293259773) was cancelled during dependency installation; the later exact-current-HEAD run above completed successfully.
+The earlier C++ Core run [47293259773](https://github.com/methaneex-oss/AURIONS/actions/runs/47293259773) was cancelled during dependency installation; the later run above completed successfully.
 
 ## Training evidence boundary and remaining blocker
 
