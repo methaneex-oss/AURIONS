@@ -2,7 +2,7 @@
 
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `impl/experience-continuity`  
-**Code/test revision under review:** `b84383fd93f089b8b1a01f6c92c6126e949f258c`  
+**Code/test revision under review:** `c88f1ee0f54cb4167078bbd9602a0d62b460263c`  
 **Base infrastructure revision:** `9009d612dd8b227247a32e7ddb6932f16e138d91`  
 **Review role:** Project Builder self-review; not Independent Reviewer clearance, Blind Fresh Tester verdict, or Project Director acceptance.
 
@@ -55,6 +55,14 @@ The work stages source bytes and candidate splits with provenance, field restric
   - Filters records without multi-step decompositions, deduplicates identical questions, and excludes conflicting duplicate groups for review.
   - Extracts only the official `strategyqa_test.json` member from the official archive. It does not extract or stage the Wikipedia paragraph files.
   - Keeps the official test set as an unlabeled blind question set; no gold answers are invented.
+
+- `ml/python/aurions_ml/corpus_quality.py`
+  - Scans record text for email-like, phone/numeric-identifier-like, SSN-like and common credential patterns.
+  - Emits only record IDs and signal counts; it does not emit matched values.
+  - Detects normalized exact duplicates with SHA-256.
+  - Uses bounded 64-bit SimHash plus locality-sensitive bands for near-duplicate triage.
+  - Fails closed for short records that have not received near-duplicate coverage, skipped common bands and pair-budget overflow.
+  - Is explicitly not a comprehensive PII/sensitive-content scanner or quality-approval mechanism; it has not yet been run on a real canonical corpus.
 
 - `ml/python/aurions_ml/openalex_source_staging.py`
   - Pins the official OpenAlex data-licence text to a commit in the OpenAlex documentation repository.
@@ -153,7 +161,9 @@ The source staging implementation is bounded and reproducible, but the corpus is
 - Wikidata semantic fact/reference verification and representative sampling: **pending**.
 - OpenAlex semantic metadata verification and representative topic sampling: **pending**.
 - StrategyQA answer/decomposition verification and question-quality review: **pending**.
-- Cross-source near-duplicate and benchmark-contamination audit: **pending**.
+- The deterministic privacy/exact/near-duplicate triage component is implemented and CI-verified, but has not been run against canonical real-corpus records.
+- Human review of privacy signals, short records and near-duplicate candidates: **pending**.
+- Cross-source benchmark-contamination audit: **pending**.
 - Candidate record conversion to the canonical AURIONS v1 record schema: **not started**.
 - Deterministic train/validation/held-out corpus assembly and manifest sealing: **not started**.
 - Existing admission gate execution on real source records: **not started**.
@@ -168,7 +178,8 @@ All staged artifacts are quarantined GitHub workflow artifacts with 14-day reten
 - Provider runtime: **19 passed, 18 subtests passed**.
 - C++ Core matrix: [47333150936](https://github.com/methaneex-oss/AURIONS/actions/runs/47333150936) — **SUCCESS** on a later docs-only branch head; GCC/Ubuntu 24.04, GCC/Ubuntu 22.04, GCC/ASan+UBSan/Ubuntu 24.04, and Clang/Ubuntu 24.04 all passed; CTest **13/13 passed**.
 - Source staging workflows: LOC [47329550424](https://github.com/methaneex-oss/AURIONS/actions/runs/47329550424), GSM8K [47330258091](https://github.com/methaneex-oss/AURIONS/actions/runs/47330258091), Wikidata [47330830276](https://github.com/methaneex-oss/AURIONS/actions/runs/47330830276), StrategyQA [47331921769](https://github.com/methaneex-oss/AURIONS/actions/runs/47331921769), OpenAlex [47332963927](https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927), and LOC metadata discovery [47344523144](https://github.com/methaneex-oss/AURIONS/actions/runs/47344523144) — all **SUCCESS**.
-- Latest owned-model baseline [47344878602](https://github.com/methaneex-oss/AURIONS/actions/runs/47344878602), exact code/test revision `b84383fd93f089b8b1a01f6c92c6126e949f258c`: **SUCCESS**; full Python suite **111 passed, 18 subtests passed**; provider runtime **19 passed, 18 subtests passed**.
-- C++ Core matrix [47344523165](https://github.com/methaneex-oss/AURIONS/actions/runs/47344523165): **SUCCESS**; GCC/Ubuntu 24.04, GCC/Ubuntu 22.04, GCC/ASan+UBSan/Ubuntu 24.04 and Clang/Ubuntu 24.04 passed; CTest **13/13 passed**.
+- Latest owned-model baseline [47346141797](https://github.com/methaneex-oss/AURIONS/actions/runs/47346141797), exact code/test revision `c88f1ee0f54cb4167078bbd9602a0d62b460263c`: **SUCCESS**; full Python suite **118 passed, 18 subtests passed**; provider runtime **19 passed, 18 subtests passed**.
+- Privacy and duplicate screening tests cover privacy-value non-disclosure, exact duplicates, near-duplicate triage, pair-budget overflow, short-record blocking and duplicate-ID rejection.
+- C++ Core matrix [47346141662](https://github.com/methaneex-oss/AURIONS/actions/runs/47346141662): **SUCCESS**; GCC/Ubuntu 24.04, GCC/Ubuntu 22.04, GCC/ASan+UBSan/Ubuntu 24.04 and Clang/Ubuntu 24.04 passed; CTest **13/13 passed**.
 
 The source code and tests at the exact code/test head are CI-verified. This is Builder verification only. No independent verdict, source authorization, dataset admission, real-corpus training, model activation, or Project Director acceptance is claimed.
