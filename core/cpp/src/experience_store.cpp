@@ -154,7 +154,8 @@ private:
     std::vector<std::string> terms;
     std::string current;
     for (const unsigned char c : query) {
-        if (std::isalnum(c)) {
+        // Preserve UTF-8 non-ASCII bytes in search tokens; ASCII case-folding remains unchanged.
+        if (c >= 0x80U || std::isalnum(c)) {
             current.push_back(static_cast<char>(c < 128 ? std::tolower(c) : c));
         } else if (!current.empty()) {
             if (current.size() >= 2) terms.push_back(std::move(current));
@@ -165,6 +166,9 @@ private:
 
     std::sort(terms.begin(), terms.end());
     terms.erase(std::unique(terms.begin(), terms.end()), terms.end());
+    if (terms.size() > 64) {
+        throw std::invalid_argument("search query must not contain more than 64 unique terms");
+    }
     return terms;
 }
 
