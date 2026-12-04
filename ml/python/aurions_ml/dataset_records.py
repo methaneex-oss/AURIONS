@@ -16,7 +16,7 @@ import tempfile
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -85,14 +85,14 @@ def _digest(value: Any, field: str) -> str:
     return value
 
 
-def _utc_timestamp(value: Any, field: str = "source.source_origin.acquired_at") -> str:
+def _timestamp(value: Any, field: str = "source.source_origin.acquired_at") -> str:
     raw = _string(value, field, maximum=64)
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError as error:
         raise DatasetRecordError("source.acquired_at_utc must be an ISO-8601 timestamp") from error
-    if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
-        raise DatasetRecordError("source.acquired_at_utc must explicitly use UTC")
+    if parsed.tzinfo is None:
+        raise DatasetRecordError(f"{field} must include a timezone")
     return raw
 
 
@@ -144,7 +144,7 @@ def validate_record(record: Mapping[str, Any]) -> dict[str, Any]:
     source_origin = dict(source_origin)
     _string(source_origin["acquisition_method"], "source.source_origin.acquisition_method", maximum=128)
     _string(source_origin["origin_ref"], "source.source_origin.origin_ref", maximum=2048)
-    source_origin["acquired_at"] = _utc_timestamp(source_origin["acquired_at"])
+    source_origin["acquired_at"] = _timestamp(source_origin["acquired_at"])
     source["source_origin"] = source_origin
     _string(source["license_or_terms_ref"], "source.license_or_terms_ref", maximum=1024)
     _digest(source["license_or_terms_sha256"], "source.license_or_terms_sha256")
