@@ -1,0 +1,89 @@
+name: AURIONS Foundation Corpus v1 candidate package
+
+on:
+  push:
+    branches: ["impl/**"]
+    paths:
+      - "ml/python/aurions_ml/build_candidate_corpus.py"
+      - "ml/python/aurions_ml/candidate_corpus.py"
+      - "ml/python/aurions_ml/corpus_quality.py"
+      - "ml/python/tests/test_build_candidate_corpus.py"
+      - ".github/workflows/foundation-corpus-candidate-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: foundation-corpus-candidate-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  assemble-review-ready-candidate-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONPATH: ml/python
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out AURIONS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Download pinned source-staging artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/source-inputs
+          download_artifact() {
+            local name="$1"
+            local artifact_id="$2"
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/methaneex-oss/AURIONS/actions/artifacts/$artifact_id/zip" \
+              -o "artifacts/source-inputs/$name.zip"
+          }
+          download_artifact loc 15838237114
+          download_artifact gsm8k 15837818267
+          download_artifact strategyqa 15839784175
+          download_artifact wikidata 15838728131
+          download_artifact openalex 15840285564
+          download_artifact oasst1 15849410983
+
+      - name: Record source workflow and artifact identities
+        run: |
+          cat > artifacts/source-inputs/source-inputs.json <<'JSON'
+          {
+            "loc": {"workflow_run_id": 47329550424, "artifact_id": 15838237114},
+            "gsm8k": {"workflow_run_id": 47330258091, "artifact_id": 15837818267},
+            "strategyqa": {"workflow_run_id": 47331921769, "artifact_id": 15839784175},
+            "wikidata": {"workflow_run_id": 47330830276, "artifact_id": 15838728131},
+            "openalex": {"workflow_run_id": 47332963927, "artifact_id": 15840285564},
+            "oasst1": {"workflow_run_id": 47348507931, "artifact_id": 15849410983}
+          }
+          JSON
+
+      - name: Build unified candidate corpus and verify source digests
+        run: |
+          python ml/python/aurions_ml/build_candidate_corpus.py \
+            --loc-zip artifacts/source-inputs/loc.zip \
+            --gsm8k-zip artifacts/source-inputs/gsm8k.zip \
+            --strategyqa-zip artifacts/source-inputs/strategyqa.zip \
+            --wikidata-zip artifacts/source-inputs/wikidata.zip \
+            --openalex-zip artifacts/source-inputs/openalex.zip \
+            --oasst-zip artifacts/source-inputs/oasst1.zip \
+            --inputs-manifest artifacts/source-inputs/source-inputs.json \
+            --output-dir artifacts/candidate-package
+
+      - name: Publish unadmitted candidate package
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: aurions-foundation-corpus-v1-unadmitted-candidate-package
+          path: artifacts/candidate-package/
+          if-no-files-found: error
+          retention-days: 14
