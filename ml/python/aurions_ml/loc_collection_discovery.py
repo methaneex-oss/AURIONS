@@ -211,8 +211,8 @@ def discover_loc_candidates(output_dir: Path, *, limit: int = 200) -> dict[str, 
             f"rejected={dict(rejected)}; "
             f"sample_keys={list(sample)[:20] if isinstance(sample, dict) else []}; "
             f"item_keys={list(item_sample)[:30] if isinstance(item_sample, dict) else []}; "
-            f"sample_values={{key: sample.get(key) for key in ('id','number_lccn','title','contributor','contributor_names','date','dates','language','rights','resources')}}; "
-            f"item_values={{key: item_sample.get(key) for key in ('call_number','contributors','created_published','date','format','language','medium','notes','title')}}"
+            f"sample_values={ {key: sample.get(key) for key in ('id','number_lccn','title','contributor','contributor_names','date','dates','language','rights','resources') if key in sample} }; "
+            f"item_values={ {key: item_sample.get(key) for key in ('call_number','contributors','created_published','date','format','language','medium','notes','title') if key in item_sample} }"
         )
 
     output_dir.mkdir(parents=True, exist_ok=True)
