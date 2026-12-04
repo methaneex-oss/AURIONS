@@ -145,9 +145,9 @@ def _eligible_message(message: dict[str, Any]) -> tuple[bool, str, dict[str, dic
 
 def _split_for_tree(tree_id: str) -> str:
     bucket = int(hashlib.sha256(tree_id.encode("utf-8")).hexdigest()[:8], 16) % 100
-    if bucket < 5:
-        return "validation"
     if bucket < 10:
+        return "validation"
+    if bucket < 20:
         return "held_out"
     return "train"
 
@@ -441,9 +441,9 @@ def stage_oasst1(output_dir: Path) -> dict[str, Any]:
             },
             "split_policy": {
                 "method": "deterministic SHA-256 hash of message_tree_id modulo 100",
-                "train": "90 percent buckets",
-                "validation": "5 percent buckets",
-                "held_out": "5 percent buckets",
+                "train": "80 percent buckets",
+                "validation": "10 percent buckets",
+                "held_out": "10 percent buckets",
                 "unit": "whole conversation tree; no tree can cross splits",
             },
             "transformations": transformations,
