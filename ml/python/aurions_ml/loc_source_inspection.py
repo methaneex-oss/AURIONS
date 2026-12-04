@@ -49,9 +49,22 @@ def fetch_item_metadata(lccn: str, *, timeout: float = 20.0) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise LOCInspectionError("LOC item response must be a JSON object")
 
-    item_id = str(payload.get("id", ""))
-    if lccn.lower() not in item_id.lower():
-        raise LOCInspectionError("LOC response item identifier does not match requested LCCN")
+    # Item endpoints wrap the bibliographic record under the "item" key;
+    # the top-level object contains resources, views and presentation metadata.
+    item_record = payload.get("item")
+    if not isinstance(item_record, dict):
+        raise LOCInspectionError("LOC item response is missing its bibliographic item object")
+    item_id = str(item_record.get("id") or payload.get("url") or payload.get("id") or "")
+    record_lccn = str(
+        item_record.get("library_of_congress_control_number")
+        or item_record.get("raw_lccn")
+        or ""
+    )
+    if lccn.lower() not in item_id.lower() and record_lccn.lower() != lccn.lower():
+        raise LOCInspectionError(
+            "LOC response item identifier does not match requested LCCN "
+            f"(item_id={item_id!r}, record_lccn={record_lccn!r})"
+        )
     canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return {
         "schema_version": "aurions.loc-item-preflight.v1",
@@ -63,7 +76,8 @@ def fetch_item_metadata(lccn: str, *, timeout: float = 20.0) -> dict[str, Any]:
         "metadata_only": True,
         "content_downloaded": False,
         "training_authorized": False,
-        "item_record": payload,
+        "item_record": item_record,
+        "resources": payload.get("resources", []),
     }
 
 
