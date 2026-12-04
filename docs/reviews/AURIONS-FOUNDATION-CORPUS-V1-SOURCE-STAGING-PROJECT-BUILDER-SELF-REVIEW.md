@@ -2,13 +2,13 @@
 
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `impl/experience-continuity`  
-**Code/test revision under review:** `597b1fdb78c47c74b687d3ae57a03cf93c05281c`  
+**Code/test revision under review:** `b84383fd93f089b8b1a01f6c92c6126e949f258c`  
 **Base infrastructure revision:** `9009d612dd8b227247a32e7ddb6932f16e138d91`  
 **Review role:** Project Builder self-review; not Independent Reviewer clearance, Blind Fresh Tester verdict, or Project Director acceptance.
 
 ## 1. Bounded objective
 
-Build a reproducible, free-only, source-specific staging layer for four candidate source families that complement the existing AURIONS Foundation Corpus v1 record and admission infrastructure:
+Build a reproducible, free-only, source-specific staging layer for five candidate source families plus a metadata-only LOC expansion pilot that complement the existing AURIONS Foundation Corpus v1 record and admission infrastructure:
 
 1. Library of Congress historical prose.
 2. GSM8K arithmetic reasoning.
@@ -62,9 +62,16 @@ The work stages source bytes and candidate splits with provenance, field restric
   - Explicitly excludes the separate MAG Format snapshot, whose licence is ODC-BY rather than CC0.
   - Records the provider-reported `cost_usd` metadata and the fact that no paid key/account was used.
 
+- `ml/python/aurions_ml/loc_collection_discovery.py`
+  - Scans the official LOC Selected Digitized Books metadata sample without downloading OCR or full text.
+  - Applies English, single-catalog-contributor, publication-date, declared-text-resource and collection-rights filters.
+  - Excludes known creator death dates after 1955; keeps unknown lifespans explicitly pending authority lookup.
+  - Emits deterministic JSONL plus source/manifest/README digests and explicit not-authorized/not-acquired state.
+  - Does not treat catalog creator dates as independent authority verification or collection-level rights as item-level legal clearance.
+
 ### Workflows and tests
 
-Five source-specific GitHub Actions workflows stage the LOC, GSM8K, Wikidata, StrategyQA and OpenAlex candidates as quarantined artifacts. Unit tests cover metadata identity, rights gates, deterministic cleanup, JSONL validation, arithmetic annotation evaluation, split leakage, field allowlists, duplicate handling, blind-test extraction and metadata-only OpenAlex output.
+Five source-specific GitHub Actions workflows stage the LOC, GSM8K, Wikidata, StrategyQA and OpenAlex candidates as quarantined artifacts. A sixth LOC collection-discovery workflow scans the official 1,000-record metadata sample and emits 200 additional metadata-only candidates; it does not download text. Unit tests cover metadata identity, rights gates, deterministic cleanup, JSONL validation, arithmetic annotation evaluation, split leakage, field allowlists, duplicate handling, blind-test extraction, metadata-only OpenAlex output and LOC metadata-shape handling.
 
 ## 3. Staged source evidence
 
@@ -130,6 +137,8 @@ The pinned official OpenAlex licence states API data is CC0 and identifies the M
 7. The official StrategyQA test split has no gold labels. The pipeline now preserves it as an unlabeled blind question set instead of fabricating boolean labels.
 8. A StrategyQA test assertion used the prior split-state label; the expected state was corrected to match the explicit frozen-validation policy.
 9. The OpenAlex transparency page returned HTTP 403 from the GitHub runner. The workflow now captures the pinned official OpenAlex documentation licence file directly from the official GitHub repository and verifies both the CC0 grant and the separate MAG snapshot exception. The API request uses no API key; its reported cost metric is retained rather than treated as a user charge.
+10. LOC collection discovery initially assumed every catalog contributor had lifespan dates and misread the nested item/contributor metadata shape. The filter now retains one catalog contributor when lifespan is unknown, labels authority verification as pending, and reads the actual row/item date/resource fields.
+11. The LOC discovery output then exposed a sort-key comparison between null and integer death years. Unknown lifespan values now sort after known dates. The multi-contributor negative-test expectation was aligned with the actual fail-closed reason.
 
 ## 5. Builder findings and residuals
 
@@ -157,6 +166,8 @@ All staged artifacts are quarantined GitHub workflow artifacts with 14-day reten
 - Full Python suite: **107 passed, 18 subtests passed**.
 - Provider runtime: **19 passed, 18 subtests passed**.
 - C++ Core matrix: [47333150936](https://github.com/methaneex-oss/AURIONS/actions/runs/47333150936) — **SUCCESS** on a later docs-only branch head; GCC/Ubuntu 24.04, GCC/Ubuntu 22.04, GCC/ASan+UBSan/Ubuntu 24.04, and Clang/Ubuntu 24.04 all passed; CTest **13/13 passed**.
-- Source staging workflows: LOC [47329550424](https://github.com/methaneex-oss/AURIONS/actions/runs/47329550424), GSM8K [47330258091](https://github.com/methaneex-oss/AURIONS/actions/runs/47330258091), Wikidata [47330830276](https://github.com/methaneex-oss/AURIONS/actions/runs/47330830276), StrategyQA [47331921769](https://github.com/methaneex-oss/AURIONS/actions/runs/47331921769), OpenAlex [47332963927](https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927) — all **SUCCESS**.
+- Source staging workflows: LOC [47329550424](https://github.com/methaneex-oss/AURIONS/actions/runs/47329550424), GSM8K [47330258091](https://github.com/methaneex-oss/AURIONS/actions/runs/47330258091), Wikidata [47330830276](https://github.com/methaneex-oss/AURIONS/actions/runs/47330830276), StrategyQA [47331921769](https://github.com/methaneex-oss/AURIONS/actions/runs/47331921769), OpenAlex [47332963927](https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927), and LOC metadata discovery [47344523144](https://github.com/methaneex-oss/AURIONS/actions/runs/47344523144) — all **SUCCESS**.
+- Latest owned-model baseline [47344878602](https://github.com/methaneex-oss/AURIONS/actions/runs/47344878602), exact code/test revision `b84383fd93f089b8b1a01f6c92c6126e949f258c`: **SUCCESS**; full Python suite **111 passed, 18 subtests passed**; provider runtime **19 passed, 18 subtests passed**.
+- C++ Core matrix [47344523165](https://github.com/methaneex-oss/AURIONS/actions/runs/47344523165): **SUCCESS**; GCC/Ubuntu 24.04, GCC/Ubuntu 22.04, GCC/ASan+UBSan/Ubuntu 24.04 and Clang/Ubuntu 24.04 passed; CTest **13/13 passed**.
 
 The source code and tests at the exact code/test head are CI-verified. This is Builder verification only. No independent verdict, source authorization, dataset admission, real-corpus training, model activation, or Project Director acceptance is claimed.
