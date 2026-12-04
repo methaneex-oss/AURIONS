@@ -22,6 +22,66 @@ class CandidateCorpusError(ValueError):
     """Source row cannot be converted into a safe candidate record."""
 
 
+_CANDIDATE_REQUIRED = {
+    "record_id", "record_type", "language", "text", "source_ref",
+    "source_content_sha256", "split", "synthetic_status", "quality",
+}
+_CANDIDATE_OPTIONAL = {
+    "task", "context", "expected_output", "reasoning_evidence",
+    "outcome", "feedback", "domain_tags",
+}
+
+
+def validate_candidate_record(record: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(record, Mapping):
+        raise CandidateCorpusError("candidate record must be an object")
+    keys = set(record)
+    missing = _CANDIDATE_REQUIRED - keys
+    unknown = keys - _CANDIDATE_REQUIRED - _CANDIDATE_OPTIONAL
+    if missing:
+        raise CandidateCorpusError(f"candidate record is missing fields: {', '.join(sorted(missing))}")
+    if unknown:
+        raise CandidateCorpusError(f"candidate record has unknown fields: {', '.join(sorted(unknown))}")
+    record_id = record["record_id"]
+    if not isinstance(record_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", record_id):
+        raise CandidateCorpusError("record_id is invalid")
+    if record["record_type"] not in {"knowledge", "instruction", "reasoning", "experience", "feedback"}:
+        raise CandidateCorpusError("record_type is invalid")
+    if record["language"] != "en":
+        raise CandidateCorpusError("Foundation Corpus v1 candidates must be English")
+    if not isinstance(record["text"], str) or not record["text"].strip() or len(record["text"].encode("utf-8")) > 1_000_000:
+        raise CandidateCorpusError("candidate text must be non-empty and at most one megabyte")
+    if not isinstance(record["source_ref"], str) or not record["source_ref"].strip() or len(record["source_ref"]) > 512:
+        raise CandidateCorpusError("source_ref must be non-empty and at most 512 characters")
+    if not isinstance(record["source_content_sha256"], str) or _SHA256.fullmatch(record["source_content_sha256"]) is None:
+        raise CandidateCorpusError("source_content_sha256 must be a lowercase SHA-256 digest")
+    if record["split"] not in _SPLITS:
+        raise CandidateCorpusError("split must be train, validation or held_out")
+    if record["synthetic_status"] not in {"original_source", "simulation", "synthetic_example"}:
+        raise CandidateCorpusError("synthetic_status is invalid")
+    for field in ("task", "context", "expected_output", "reasoning_evidence", "outcome", "feedback"):
+        if field in record and record[field] is not None and not isinstance(record[field], str):
+            raise CandidateCorpusError(f"{field} must be a string or null")
+    tags = record.get("domain_tags", [])
+    if (not isinstance(tags, list) or len(tags) > 64 or
+            any(not isinstance(tag, str) or not tag.strip() or len(tag) > 128 for tag in tags) or
+            len(set(tags)) != len(tags)):
+        raise CandidateCorpusError("domain_tags must be unique non-empty strings (maximum 64)")
+    quality = record["quality"]
+    if not isinstance(quality, Mapping) or set(quality) != {"status", "score", "review_ref"}:
+        raise CandidateCorpusError("quality must contain exactly status, score and review_ref")
+    if quality["status"] not in {"pending", "approved", "rejected"}:
+        raise CandidateCorpusError("quality.status is invalid")
+    if (isinstance(quality["score"], bool) or not isinstance(quality["score"], (int, float))
+            or not 0 <= quality["score"] <= 1):
+        raise CandidateCorpusError("quality.score must be between 0 and 1")
+    if quality["review_ref"] is not None and not isinstance(quality["review_ref"], str):
+        raise CandidateCorpusError("quality.review_ref must be a string or null")
+    if quality["status"] == "approved" and not quality["review_ref"]:
+        raise CandidateCorpusError("approved quality requires a review_ref")
+    return dict(record)
+
+
 def _base_candidate(
     *,
     record_id: str,
@@ -246,8 +306,7 @@ def write_candidate_jsonl(
     try:
         with temporary.open("wb") as stream:
             for record in records:
-                if not isinstance(record, Mapping):
-                    raise CandidateCorpusError("candidate JSONL row must be an object")
+                record = validate_candidate_record(record)
                 record_id = record.get("record_id")
                 if not isinstance(record_id, str) or record_id in seen:
                     raise CandidateCorpusError("candidate JSONL contains a missing or duplicate record_id")
