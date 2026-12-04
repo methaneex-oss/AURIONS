@@ -29,7 +29,13 @@ _EMAIL = re.compile(
     re.IGNORECASE,
 )
 _SSN = re.compile(r"(?<!\d)(?!000|666|9\d\d)\d{3}[- ](?!00)\d{2}[- ](?!0000)\d{4}(?!\d)")
-_PHONE = re.compile(r"(?<!\w)(?:\+\d{1,3}[ .()-]?)?(?:\(?\d{2,4}\)?[ .()-]?)\d{3,4}[ .-]?\d{3,4}(?!\w)")
+# Require explicit phone-style separators and a 3-3-4 digit shape. Plain
+# contiguous numeric strings are common in arithmetic, dates, IDs and counts;
+# treating every 8-12 digit sequence as a phone number creates systematic
+# false positives in mathematical reasoning corpora.
+_PHONE = re.compile(
+    r"(?<!\\w)(?:\\+\\d{1,3}[ .()-]?)?\\(?\\d{3}\\)?[ .()-]\\d{3}[ .-]\\d{4}(?!\\w)"
+)
 _SECRET_ASSIGNMENT = re.compile(
     r"""(?i)\b(?:api[_ -]?key|access[_ -]?token|secret|password|client[_ -]?secret)\b\s*[:=]\s*["']?[A-Za-z0-9_./+=-]{12,}"""
 )
