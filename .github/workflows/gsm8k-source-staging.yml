@@ -1,0 +1,50 @@
+name: AURIONS GSM8K reasoning source staging
+
+on:
+  push:
+    branches: ["impl/**"]
+    paths:
+      - "ml/python/aurions_ml/gsm8k_source_staging.py"
+      - ".github/workflows/gsm8k-source-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gsm8k-source-staging-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stage-pinned-reasoning-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out AURIONS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out pinned GSM8K source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: openai/grade-school-math
+          ref: 3101c7d5072418e28b9008a6636bde82a006892c
+          path: _sources/gsm8k
+          persist-credentials: false
+
+      - name: Verify upstream source revision
+        run: |
+          test "$(git -C _sources/gsm8k rev-parse HEAD)" = "3101c7d5072418e28b9008a6636bde82a006892c"
+
+      - name: Validate and stage the train and frozen test splits
+        run: |
+          python ml/python/aurions_ml/gsm8k_source_staging.py \
+            --source-dir _sources/gsm8k \
+            --output-dir artifacts/gsm8k
+
+      - name: Publish quarantined GSM8K source artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: aurions-gsm8k-quarantined-source
+          path: artifacts/gsm8k/
+          if-no-files-found: error
+          retention-days: 14
