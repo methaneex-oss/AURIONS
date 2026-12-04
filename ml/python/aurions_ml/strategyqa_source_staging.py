@@ -46,6 +46,8 @@ def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str
     seen_qids = set()
     seen_questions = set()
     excluded_counts = {field: 0 for field in EXCLUDED_FIELDS}
+    excluded_short_decomposition = 0
+    excluded_invalid_decomposition = 0
     decomposition_steps = 0
     true_answers = 0
     false_answers = 0
@@ -58,33 +60,41 @@ def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str
             raise StrategyQAStagingError(f"{split} record {index} has an invalid qid")
         if qid in seen_qids:
             raise StrategyQAStagingError(f"{split} contains duplicate qid {qid}")
+        seen_qids.add(qid)
         if not isinstance(question, str) or not question.strip():
             raise StrategyQAStagingError(f"{split} record {index} has an empty question")
         if not isinstance(answer, bool):
             raise StrategyQAStagingError(f"{split} record {index} answer must be boolean")
+        for field in EXCLUDED_FIELDS:
+            if field in row:
+                excluded_counts[field] += 1
         if not isinstance(decomposition, list) or len(decomposition) < 2:
-            raise StrategyQAStagingError(f"{split} record {index} must have at least two decomposition steps")
+            excluded_short_decomposition += 1
+            continue
         if not all(isinstance(step, str) and step.strip() for step in decomposition):
-            raise StrategyQAStagingError(f"{split} record {index} has an invalid decomposition step")
+            excluded_invalid_decomposition += 1
+            continue
         normalized = " ".join(question.casefold().split())
         if normalized in seen_questions:
             raise StrategyQAStagingError(f"{split} contains duplicate normalized question at record {index}")
-        seen_qids.add(qid)
         seen_questions.add(normalized)
         decomposition_steps += len(decomposition)
         true_answers += int(answer)
         false_answers += int(not answer)
-        for field in EXCLUDED_FIELDS:
-            if field in row:
-                excluded_counts[field] += 1
         projected.append({
             "qid": qid,
             "question": question,
             "answer": answer,
             "decomposition": decomposition,
         })
+    if not projected:
+        raise StrategyQAStagingError(f"{split} has no records with a valid multi-step decomposition")
     return projected, {
+        "raw_record_count": len(rows),
         "record_count": len(projected),
+        "excluded_short_decomposition_count": excluded_short_decomposition,
+        "excluded_invalid_decomposition_count": excluded_invalid_decomposition,
+        "excluded_record_count": excluded_short_decomposition + excluded_invalid_decomposition,
         "unique_qid_count": len(seen_qids),
         "unique_question_count": len(seen_questions),
         "decomposition_step_count": decomposition_steps,
@@ -178,7 +188,7 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
         "quality_checks": {
             "required_fields": "pass",
             "boolean_answer_labels": "pass",
-            "minimum_two_decomposition_steps": "pass",
+            "minimum_two_decomposition_steps": "non-multi-step/invalid records excluded and counted",
             "field_allowlist": "pass",
             "semantic_answer_verification": "pending",
             "decomposition_quality_review": "pending",
