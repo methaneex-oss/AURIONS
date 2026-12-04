@@ -373,7 +373,7 @@ def stage_oasst1(output_dir: Path) -> dict[str, Any]:
             "oasst1-positive-review-only-v1",
             "oasst1-pii-and-safety-label-filter-v1",
             "oasst1-minimum-human-quality-v1",
-            "oasst1-tree-disjoint-90-5-5-split-v1",
+            "oasst1-tree-disjoint-80-10-10-split-v1",
             "oasst1-conversation-path-expansion-v1",
             "oasst1-user-id-and-model-name-exclusion-v1",
         ]
