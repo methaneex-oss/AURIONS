@@ -9,6 +9,7 @@
 | Source | Training candidate | Validation / held-out material | Main contribution |
 |---|---:|---:|---|
 | LOC *Thomas Jefferson* | 1 cleaned work; 76,810 words | None yet | Historical English prose and long-form narrative |
+| LOC book discovery pilot | 200 metadata-only candidates; no text acquired | None | Candidate pool for author/edition rights screening; 132 catalog lifespan dates present, 68 require authority lookup |
 | GSM8K | 7,473 problems; 779,321 question/answer words | 1,319 frozen test problems | Multi-step arithmetic reasoning with worked solutions |
 | StrategyQA | 2,044 questions; 68,109 question/decomposition words | 226 frozen dev; 489 unlabeled blind test questions | Multi-hop reasoning and human-written decompositions |
 | Wikidata | 25 entities; 806 referenced non-deprecated claims | Not split yet | CC0 structured factual relations and provenance |
@@ -20,6 +21,8 @@ The three natural-language training candidates total approximately **924,240 wor
 
 - LOC: [First-source quality report](AURIONS-FOUNDATION-CORPUS-V1-FIRST-SOURCE-QUALITY-REPORT.md)
   - Workflow run [47329550424](https://github.com/methaneex-oss/AURIONS/actions/runs/47329550424), artifact ID `15838237114`.
+  - Metadata-only candidate discovery: [LOC candidate discovery report](AURIONS-FOUNDATION-CORPUS-V1-LOC-CANDIDATE-DISCOVERY-REPORT.md).
+  - Workflow run [47344523144](https://github.com/methaneex-oss/AURIONS/actions/runs/47344523144), artifact ID `15845744600`; 1,000 records scanned, 200 candidates emitted. No full text acquired.
   - Raw OCR SHA-256: `1493b04e2ceb36fe0091a8ec1d825b0e8f355d602bed154f3322c634c4256d58`.
   - Cleaned text SHA-256: `ea84b499efc8c4be3d6705df7d9702ca3be3b327ca620ede240c9208803da375`.
 
@@ -52,7 +55,7 @@ No real record has passed AURIONS source authorization or the sealed-manifest ad
 
 ## 4. Next expansion priorities
 
-1. Acquire additional LOC books only after item-level author/edition rights screening, OCR inspection and source-family deduplication. Build enough distinct works to keep prose train/validation/held-out sources separate.
+1. Resolve the 200 LOC metadata candidates through creator-authority and edition/third-party contribution review. Acquire additional books only after item-level rights screening, OCR inspection and source-family deduplication. Build enough distinct works to keep prose train/validation/held-out sources separate.
 2. Stage OpenAlex CC0 scholarly metadata without abstracts or personal author fields, then measure topic distribution and provenance.
 3. Expand Wikidata using a reproducible, less-skewed sample and verify referenced claims.
 4. Add only further reasoning datasets whose exact data licence and third-party content rights are verified; do not accept an upstream code licence as proof that embedded third-party text is covered.
