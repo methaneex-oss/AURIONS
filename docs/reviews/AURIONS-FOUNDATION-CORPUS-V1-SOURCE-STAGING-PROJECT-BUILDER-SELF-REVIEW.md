@@ -2,7 +2,7 @@
 
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `impl/experience-continuity`  
-**Code/test revision under review:** `f01d294e55dd18775b58e299504c577464de5899`  
+**Code/test revision under review:** `597b1fdb78c47c74b687d3ae57a03cf93c05281c`  
 **Base infrastructure revision:** `9009d612dd8b227247a32e7ddb6932f16e138d91`  
 **Review role:** Project Builder self-review; not Independent Reviewer clearance, Blind Fresh Tester verdict, or Project Director acceptance.
 
@@ -55,9 +55,16 @@ The work stages source bytes and candidate splits with provenance, field restric
   - Extracts only the official `strategyqa_test.json` member from the official archive. It does not extract or stage the Wikipedia paragraph files.
   - Keeps the official test set as an unlabeled blind question set; no gold answers are invented.
 
+- `ml/python/aurions_ml/openalex_source_staging.py`
+  - Pins the official OpenAlex data-licence text to a commit in the OpenAlex documentation repository.
+  - Uses the unauthenticated public API tier without an API key.
+  - Retains DOI/title/year/topic/citation/reference metadata only; excludes abstracts, author names, ORCIDs, affiliations, full-text URLs and article content.
+  - Explicitly excludes the separate MAG Format snapshot, whose licence is ODC-BY rather than CC0.
+  - Records the provider-reported `cost_usd` metadata and the fact that no paid key/account was used.
+
 ### Workflows and tests
 
-Four source-specific GitHub Actions workflows stage the LOC, GSM8K, Wikidata and StrategyQA candidates as quarantined artifacts. Unit tests cover metadata identity, rights gates, deterministic cleanup, JSONL validation, arithmetic annotation evaluation, split leakage, field allowlists, duplicate handling and blind-test extraction.
+Five source-specific GitHub Actions workflows stage the LOC, GSM8K, Wikidata, StrategyQA and OpenAlex candidates as quarantined artifacts. Unit tests cover metadata identity, rights gates, deterministic cleanup, JSONL validation, arithmetic annotation evaluation, split leakage, field allowlists, duplicate handling, blind-test extraction and metadata-only OpenAlex output.
 
 ## 3. Staged source evidence
 
@@ -100,6 +107,18 @@ Official structured-data CC0 terms were captured and fingerprinted. Contribution
 
 The repository MIT licence and research references support candidate status. Third-party Wikipedia-derived fields were excluded. Independent review of licence scope remains pending.
 
+
+
+### OpenAlex
+
+- Pinned official data licence: `ourresearch/openalex-docs` commit `8cec9dba1ee17af56e5de4666f63650a02fb798b`.
+- 100 works with unique DOI; no abstracts, author names, ORCIDs, affiliation strings, full-text URLs or article content retained.
+- Primary-topic distribution: 50 Physical Sciences, 25 Social Sciences, 20 Life Sciences, 5 Health Sciences. This is a top-cited non-random pilot, not representative.
+- The official API was used without an API key or paid account; the provider response reported `cost_usd=0.0001`, retained in the manifest.
+- Workflow: [47332963927](https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927), artifact ID `15840285564`.
+
+The pinned official OpenAlex licence states API data is CC0 and identifies the MAG Format snapshot as a separate ODC-BY exception. The staging uses the API, not the MAG snapshot. Independent review of the licence scope and API access tier remains pending.
+
 ## 4. Root-cause corrections made during self-review
 
 1. LOC package import initially loaded the full `aurions_ml` package and required PyTorch. The metadata workflow now invokes the standard-library-only script directly.
@@ -110,6 +129,7 @@ The repository MIT licence and research references support candidate status. Thi
 6. StrategyQA contains short decompositions and duplicate questions. Non-multi-step rows are excluded, exact duplicates are deduplicated, and conflicting duplicate groups are fully excluded into a separate review file.
 7. The official StrategyQA test split has no gold labels. The pipeline now preserves it as an unlabeled blind question set instead of fabricating boolean labels.
 8. A StrategyQA test assertion used the prior split-state label; the expected state was corrected to match the explicit frozen-validation policy.
+9. The OpenAlex transparency page returned HTTP 403 from the GitHub runner. The workflow now captures the pinned official OpenAlex documentation licence file directly from the official GitHub repository and verifies both the CC0 grant and the separate MAG snapshot exception. The API request uses no API key; its reported cost metric is retained rather than treated as a user charge.
 
 ## 5. Builder findings and residuals
 
@@ -121,6 +141,7 @@ The source staging implementation is bounded and reproducible, but the corpus is
 - Human OCR/content review and historical-bias review: **pending**.
 - GSM8K independent word-problem/solution verification: **pending** beyond arithmetic annotation consistency.
 - Wikidata semantic fact/reference verification and representative sampling: **pending**.
+- OpenAlex semantic metadata verification and representative topic sampling: **pending**.
 - StrategyQA answer/decomposition verification and question-quality review: **pending**.
 - Cross-source near-duplicate and benchmark-contamination audit: **pending**.
 - Candidate record conversion to the canonical AURIONS v1 record schema: **not started**.
@@ -132,6 +153,10 @@ All staged artifacts are quarantined GitHub workflow artifacts with 14-day reten
 
 ## 6. Verification status
 
-At the time this self-review was committed, the latest owned-model baseline run for the source-staging test suite was being rerun after correcting one stale StrategyQA split-state assertion. The previous run had 102 passed tests, 18 subtests passed and one assertion failure; the failure was in the expected test string, not in source processing. The exact revision `f01d294e55dd18775b58e299504c577464de5899` must receive a successful full baseline run before this self-review can be considered Builder-clear.
+- Owned-model baseline run: [47332983564](https://github.com/methaneex-oss/AURIONS/actions/runs/47332983564), exact code/test head `597b1fdb78c47c74b687d3ae57a03cf93c05281c` — **SUCCESS**.
+- Full Python suite: **107 passed, 18 subtests passed**.
+- Provider runtime: **19 passed, 18 subtests passed**.
+- C++ Core matrix: [47333150936](https://github.com/methaneex-oss/AURIONS/actions/runs/47333150936) — **SUCCESS** on a later docs-only branch head; GCC/Ubuntu 24.04, GCC/Ubuntu 22.04, GCC/ASan+UBSan/Ubuntu 24.04, and Clang/Ubuntu 24.04 all passed; CTest **13/13 passed**.
+- Source staging workflows: LOC [47329550424](https://github.com/methaneex-oss/AURIONS/actions/runs/47329550424), GSM8K [47330258091](https://github.com/methaneex-oss/AURIONS/actions/runs/47330258091), Wikidata [47330830276](https://github.com/methaneex-oss/AURIONS/actions/runs/47330830276), StrategyQA [47331921769](https://github.com/methaneex-oss/AURIONS/actions/runs/47331921769), OpenAlex [47332963927](https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927) — all **SUCCESS**.
 
-C++ Core matrix verification passed at the immediately preceding source/test revision; the latest run is pending. No independent verdict or Project Director acceptance is claimed.
+The source code and tests at the exact code/test head are CI-verified. This is Builder verification only. No independent verdict, source authorization, dataset admission, real-corpus training, model activation, or Project Director acceptance is claimed.
