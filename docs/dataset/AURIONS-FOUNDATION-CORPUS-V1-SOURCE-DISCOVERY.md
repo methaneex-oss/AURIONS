@@ -2,7 +2,7 @@
 
 **Snapshot date:** 2026-12-04  
 **Scope:** English-first foundation corpus; public sources only under the current fail-closed Builder profile.  
-**Status:** One LOC text item, GSM8K train/test splits, a 25-entity Wikidata sample, and field-restricted StrategyQA train/dev/official-test questions have been acquired to quarantined staging. None is source-authorized, admitted, or used for training.
+**Status:** One LOC text item, GSM8K train/test splits, a 25-entity Wikidata sample, field-restricted StrategyQA train/dev/official-test questions, and 100 OpenAlex metadata records have been acquired to quarantined staging. None is source-authorized, admitted, or used for training.
 
 ## 1. Admission rule
 
@@ -33,7 +33,7 @@ A CC0/public-domain statement is a strong rights basis for reuse for any purpose
 
 ## 3. Initial source strategy
 
-The first language-rich source (one LOC historical biography), one reasoning source (GSM8K) and one structured-knowledge pilot (Wikidata) are now staged as quarantined artifacts. The GSM8K test split is frozen and excluded from training. OpenAlex metadata and individually labelled CC0 NASA scientific data remain candidates for further traceable factual coverage. These sources do not yet provide the full instruction, experience and correction corpus required.
+The first language-rich source (one LOC historical biography), reasoning sources (GSM8K and StrategyQA), and structured-knowledge pilots (Wikidata and OpenAlex) are now staged as quarantined artifacts. GSM8K test, StrategyQA dev and StrategyQA blind test are frozen and excluded from training. Individually labelled CC0 NASA scientific data remains a candidate for further scientific coverage. These sources do not yet provide the full instruction, experience and correction corpus required.
 
 Do not inflate corpus size by turning raw triples or bibliographic metadata into repetitive templated text. Any derived question/answer or explanation record must be marked as transformed or synthetic-example material, retain exact supporting source references, and pass independent factual verification. Derived examples must not be represented as human-authored or as direct source text.
 
@@ -115,7 +115,7 @@ The first corpus batch should be deliberately small and inspectable: a limited s
 - Nigeria copyright-term screening rule documented for known authors: **yes; requires item-level verification**.
 - Exact item-level rights clearance: **preliminary high-confidence screen documented; independent legal review pending**.
 - Exact item-level author identity/death verification: **verified against the Johns Hopkins University Libraries archival authority record**.
-- Source acquisition: **one LOC OCR item, GSM8K train/test splits, and a 25-entity Wikidata sample acquired to quarantined staging**.
+- Source acquisition: **one LOC OCR item, GSM8K train/test splits, StrategyQA train/dev/blind-test fields, a 25-entity Wikidata sample, and 100 OpenAlex metadata records acquired to quarantined staging**.
 - AURIONS source authorization / owner decision: **not created**.
 - PII/sensitive-content and OCR quality screening: **heuristic pattern scan and OCR-shape assessment executed; full privacy and human content review pending**.
 - Real records admitted: **zero**.
@@ -207,3 +207,12 @@ The repository README states that its train/dev files are an unofficial 90%/10% 
 The pinned repository train/dev split and the official dataset archive's `strategyqa_test.json` member were staged. The pipeline did not extract or retain the Wikipedia paragraph corpus. Accepted records: 2,044 train, 226 frozen dev and 489 unique official test questions. The official test file has no gold answer labels or decomposition; its 489 questions are reserved for blind qualitative testing only. One duplicate test question was deduplicated, and one conflicting train duplicate group was excluded in full. See the [StrategyQA source quality report](AURIONS-FOUNDATION-CORPUS-V1-STRATEGYQA-QUALITY-REPORT.md).
 
 No StrategyQA source authorization, dataset admission or training permission has been created.
+
+
+## 16. OpenAlex CC0 metadata pilot
+
+A 100-record OpenAlex API sample was staged from the unauthenticated public API tier. The pinned official OpenAlex data licence is CC0; the MAG Format snapshot's ODC-BY exception was explicitly excluded. The output retains only DOI/title/year/type/language/topic/citation/reference metadata and source display name. Abstracts, author names, ORCIDs, affiliations, full-text URLs and article content were not acquired.
+
+The sample has 100 unique DOIs and no rejected or duplicate records. Primary-topic distribution is 50 Physical Sciences, 25 Social Sciences, 20 Life Sciences and 5 Health Sciences. It is top-cited and non-random, so it is not representative. The provider response's `cost_usd` metadata is recorded; no API key or paid service was used. See the [OpenAlex quality report](AURIONS-FOUNDATION-CORPUS-V1-OPENALEX-QUALITY-REPORT.md).
+
+No source authorization, dataset admission or training permission has been created for OpenAlex.
