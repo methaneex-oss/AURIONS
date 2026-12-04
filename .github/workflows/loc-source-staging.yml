@@ -39,6 +39,7 @@ jobs:
           python ml/python/aurions_ml/loc_source_acquisition.py \
             --metadata artifacts/loc-unk83015035-preflight.json \
             --text-output artifacts/loc-unk83015035.txt \
+            --clean-output artifacts/loc-unk83015035-clean.txt \
             --manifest-output artifacts/loc-unk83015035-staging-manifest.json
 
       - name: Publish quarantined source staging artifact
@@ -47,6 +48,7 @@ jobs:
           name: aurions-loc-unk83015035-quarantined-source
           path: |
             artifacts/loc-unk83015035.txt
+            artifacts/loc-unk83015035-clean.txt
             artifacts/loc-unk83015035-staging-manifest.json
             artifacts/loc-unk83015035-preflight.json
           if-no-files-found: error
