@@ -1,0 +1,58 @@
+name: AURIONS workstream baseline
+
+on:
+  push:
+    branches: ["work/**"]
+    paths:
+      - "core/cpp/**"
+      - "ml/python/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/workstream-validation.yml"
+  pull_request:
+    branches: ["impl/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workstream-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpp-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install C++ dependencies
+        run: sudo apt-get update && sudo apt-get install --yes libsqlite3-dev
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - name: Build
+        run: cmake --build build --parallel 2
+      - name: CTest
+        run: ctest --test-dir build --output-on-failure
+
+  python-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: "3.12"
+      - name: Install pinned CPU test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install numpy==2.2.6 pytest==9.0.2
+      - name: Provider runtime tests
+        env:
+          PYTHONPATH: ml/python
+        run: python -m pytest -q ml/python/tests/test_provider_runtime.py
+      - name: Complete Python model and admission tests
+        env:
+          PYTHONPATH: ml/python
+          AURIONS_CANDIDATE_CHECKPOINT: artifacts/aurions-admitted-candidate.pt
+        run: python -m pytest -q ml/python/tests
