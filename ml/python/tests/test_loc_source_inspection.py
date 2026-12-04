@@ -20,11 +20,14 @@ class _Response(io.BytesIO):
 class LOCSourceInspectionTests(unittest.TestCase):
     def test_metadata_preflight_fingerprints_record_without_content_download(self):
         payload = {
-            "id": "https://www.loc.gov/item/unk83015035/",
-            "title": "Thomas Jefferson,",
-            "contributor": ["Morse, John Torrey, 1840-1937."],
-            "date": "1884",
-            "language": ["English"],
+            "item": {
+                "id": "http://www.loc.gov/item/unk83015035/",
+                "title": "Thomas Jefferson,",
+                "contributor_names": ["Morse, John Torrey, 1840-1937."],
+                "date": "1884",
+                "language": ["english"],
+                "library_of_congress_control_number": "unk83015035",
+            },
             "resources": [{"url": "https://www.loc.gov/resource/example/", "files": []}],
         }
         raw = json.dumps(payload).encode("utf-8")
@@ -39,6 +42,7 @@ class LOCSourceInspectionTests(unittest.TestCase):
         self.assertFalse(result["content_downloaded"])
         self.assertFalse(result["training_authorized"])
         self.assertEqual(result["item_record"]["title"], "Thomas Jefferson,")
+        self.assertEqual(len(result["resources"]), 1)
         self.assertEqual(mocked.call_count, 1)
         request = mocked.call_args.args[0]
         self.assertTrue(request.full_url.endswith("/item/unk83015035/?fo=json"))
@@ -50,7 +54,7 @@ class LOCSourceInspectionTests(unittest.TestCase):
         mocked.assert_not_called()
 
     def test_rejects_response_for_different_item(self):
-        raw = json.dumps({"id": "https://www.loc.gov/item/different/"}).encode("utf-8")
+        raw = json.dumps({"item": {"id": "https://www.loc.gov/item/different/"}}).encode("utf-8")
         with patch(
             "aurions_ml.loc_source_inspection.urlopen",
             return_value=_Response(raw),
