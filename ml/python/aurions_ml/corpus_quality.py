@@ -7,7 +7,6 @@ matched personal/secret values. Any signal or incomplete scan requires review.
 from __future__ import annotations
 
 import hashlib
-import heapq
 import re
 import unicodedata
 from collections import defaultdict
@@ -16,8 +15,7 @@ from typing import Any
 
 SCHEMA_VERSION = "aurions.corpus-quality-screen.v1"
 DEFAULT_SHINGLE_SIZE = 5
-DEFAULT_SKETCH_SIZE = 128
-DEFAULT_NEAR_DUPLICATE_THRESHOLD = 0.85
+DEFAULT_NEAR_DUPLICATE_HAMMING_THRESHOLD = 10
 DEFAULT_MAX_RECORDS = 100_000
 DEFAULT_MAX_CANDIDATE_PAIRS = 1_000_000
 
@@ -65,28 +63,20 @@ def _tokens(normalized: str) -> list[str]:
     return re.findall(r"[^\\W_]+(?:['’][^\\W_]+)?", normalized, flags=re.UNICODE)
 
 
-def _bottom_k_shingle_sketch(tokens: list[str], *, shingle_size: int, sketch_size: int) -> tuple[int, ...]:
-    """Return the bottom-k distinct 64-bit hashes of word shingles."""
+def _simhash(tokens: list[str], shingle_size: int) -> int | None:
+    """Compute a bounded 64-bit SimHash over distinct word-shingle features."""
     if len(tokens) < shingle_size:
-        return ()
-    heap: list[int] = []
-    in_heap: set[int] = set()
+        return None
+    weights = [0] * 64
     for index in range(len(tokens) - shingle_size + 1):
         shingle = " ".join(tokens[index:index + shingle_size]).encode("utf-8")
         value = int.from_bytes(
             hashlib.blake2b(shingle, digest_size=8, person=b"aurions-shingle").digest(),
             "big",
         )
-        if value in in_heap:
-            continue
-        if len(heap) < sketch_size:
-            heapq.heappush(heap, -value)
-            in_heap.add(value)
-        elif value < -heap[0]:
-            removed = -heapq.heapreplace(heap, -value)
-            in_heap.remove(removed)
-            in_heap.add(value)
-    return tuple(sorted(in_heap))
+        for bit in range(64):
+            weights[bit] += 1 if (value >> bit) & 1 else -1
+    return sum(1 << bit for bit, weight in enumerate(weights) if weight >= 0)
 
 
 def _digest(normalized: str) -> str:
@@ -97,32 +87,29 @@ def screen_corpus(
     records: Iterable[Mapping[str, Any]],
     *,
     shingle_size: int = DEFAULT_SHINGLE_SIZE,
-    sketch_size: int = DEFAULT_SKETCH_SIZE,
-    near_duplicate_threshold: float = DEFAULT_NEAR_DUPLICATE_THRESHOLD,
+    near_duplicate_hamming_threshold: int = DEFAULT_NEAR_DUPLICATE_HAMMING_THRESHOLD,
     min_tokens_for_near_duplicate: int = 40,
     max_records: int = DEFAULT_MAX_RECORDS,
     max_candidate_pairs: int = DEFAULT_MAX_CANDIDATE_PAIRS,
-    max_band_document_frequency: int = 500,
+    max_band_document_frequency: int = 200,
 ) -> dict[str, Any]:
     """Return deterministic screening metadata without retaining source text.
 
-    Exact duplicates use NFKC/casefold/whitespace-normalized SHA-256. Near
-    duplicates use bounded bottom-k sketches of distinct five-word shingles,
-    locality-sensitive bands, and an approximate sketch-overlap score. This
-    keeps per-record duplicate state bounded independently of source length.
+    Exact duplicates use normalized SHA-256. Near duplicates use 64-bit SimHash
+    over word shingles and eight 8-bit locality-sensitive bands. Hamming distance
+    is a heuristic; flagged pairs require human review and unflagged pairs are
+    not guaranteed to be unique.
     """
     if shingle_size < 3 or shingle_size > 12:
         raise CorpusQualityError("shingle_size must be between 3 and 12")
-    if sketch_size < 32 or sketch_size > 512:
-        raise CorpusQualityError("sketch_size must be between 32 and 512")
-    if not 0.5 <= near_duplicate_threshold <= 1.0:
-        raise CorpusQualityError("near_duplicate_threshold must be between 0.5 and 1.0")
+    if not 0 <= near_duplicate_hamming_threshold <= 32:
+        raise CorpusQualityError("near_duplicate_hamming_threshold must be between 0 and 32")
     if min_tokens_for_near_duplicate < shingle_size:
         raise CorpusQualityError("minimum token count must be at least the shingle size")
     if max_records < 1 or max_candidate_pairs < 1 or max_band_document_frequency < 2:
         raise CorpusQualityError("scan bounds must be positive")
 
-    prepared: list[tuple[str, str, tuple[int, ...], int]] = []
+    prepared: list[tuple[str, str, int | None, int]] = []
     seen_ids: set[str] = set()
     privacy_flags: list[dict[str, Any]] = []
     missing_text_ids: list[str] = []
@@ -156,10 +143,10 @@ def screen_corpus(
         tokens = _tokens(normalized)
         if len(tokens) < min_tokens_for_near_duplicate:
             short_text_ids.append(record_id)
-        signature = _bottom_k_shingle_sketch(
-            tokens, shingle_size=shingle_size, sketch_size=sketch_size
-        )
-        prepared.append((record_id, _digest(normalized), signature, len(tokens)))
+            fingerprint = None
+        else:
+            fingerprint = _simhash(tokens, shingle_size)
+        prepared.append((record_id, _digest(normalized), fingerprint, len(tokens)))
 
     exact_groups: dict[str, list[str]] = defaultdict(list)
     for record_id, digest, _, _ in prepared:
@@ -170,12 +157,13 @@ def screen_corpus(
         if len(ids) > 1
     ]
 
-    postings: dict[tuple[int, ...], list[int]] = defaultdict(list)
-    band_size = 8
-    for index, (_, _, signature, _) in enumerate(prepared):
-        for start in range(0, len(signature) - band_size + 1, band_size):
-            band = signature[start:start + band_size]
-            postings[band].append(index)
+    postings: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for index, (_, _, fingerprint, _) in enumerate(prepared):
+        if fingerprint is None:
+            continue
+        for band in range(8):
+            key = (band, (fingerprint >> (band * 8)) & 0xFF)
+            postings[key].append(index)
 
     candidate_pairs: set[tuple[int, int]] = set()
     skipped_common_bands = 0
@@ -200,16 +188,15 @@ def screen_corpus(
     near_duplicates: list[dict[str, Any]] = []
     if not budget_exceeded:
         for left, right in sorted(candidate_pairs):
-            left_id, left_digest, left_signature, _ = prepared[left]
-            right_id, right_digest, right_signature, _ = prepared[right]
-            if left_digest == right_digest or not left_signature or not right_signature:
+            left_id, left_digest, left_fingerprint, _ = prepared[left]
+            right_id, right_digest, right_fingerprint, _ = prepared[right]
+            if left_digest == right_digest or left_fingerprint is None or right_fingerprint is None:
                 continue
-            overlap = len(set(left_signature).intersection(right_signature))
-            similarity = overlap / min(len(left_signature), len(right_signature))
-            if similarity >= near_duplicate_threshold:
+            distance = (left_fingerprint ^ right_fingerprint).bit_count()
+            if distance <= near_duplicate_hamming_threshold:
                 near_duplicates.append({
                     "record_ids": sorted((left_id, right_id)),
-                    "estimated_shingle_similarity": round(similarity, 6),
+                    "simhash_hamming_distance": distance,
                     "review_required": True,
                 })
 
@@ -229,10 +216,10 @@ def screen_corpus(
         "near_duplicate_method": {
             "normalization": "Unicode NFKC + casefold + whitespace collapse",
             "shingle_size_words": shingle_size,
-            "sketch": f"bottom-{sketch_size} distinct 64-bit BLAKE2b shingle hashes",
-            "candidate_generation": "8-entry locality-sensitive bands",
-            "similarity": "intersection size divided by smaller sketch size; approximate",
-            "threshold": near_duplicate_threshold,
+            "fingerprint": "64-bit SimHash over word shingles",
+            "candidate_generation": "8 locality-sensitive bands of 8 bits",
+            "similarity": "Hamming distance",
+            "hamming_threshold": near_duplicate_hamming_threshold,
             "candidate_pair_count": len(candidate_pairs),
             "max_candidate_pairs": max_candidate_pairs,
             "max_band_document_frequency": max_band_document_frequency,
@@ -244,7 +231,7 @@ def screen_corpus(
         "limitations": [
             "Regex signals are triage indicators, not comprehensive PII or secret detection.",
             "No privacy, sensitive-content, factuality, copyright or licence clearance is established.",
-            "Approximate near-duplicate screening can miss pairs due to sketch/banding limits or skipped common bands.",
+            "SimHash/banding can miss near-duplicate pairs; absence of a flag does not prove uniqueness.",
             "A completed screen does not replace human review, benchmark-contamination analysis or source authorization.",
         ],
     }
