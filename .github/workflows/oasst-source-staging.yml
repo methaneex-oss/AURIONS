@@ -7,6 +7,7 @@ on:
       - "ml/python/aurions_ml/oasst_source_staging.py"
       - "ml/python/aurions_ml/candidate_corpus.py"
       - "ml/python/aurions_ml/__init__.py"
+      - "ml/python/aurions_ml/corpus_quality.py"
       - ".github/workflows/oasst-source-staging.yml"
   workflow_dispatch:
 
