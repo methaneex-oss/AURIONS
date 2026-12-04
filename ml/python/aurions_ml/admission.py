@@ -14,6 +14,7 @@ import sqlite3
 import time
 import uuid
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 
 _HEX_256 = re.compile(r"^[0-9a-f]{64}$")
@@ -34,7 +35,7 @@ class AdmissionDenied(RuntimeError):
 class AdmittedSource:
     source_ref: str
     source_content_sha256: str
-    source_origin_uri: str
+    source_origin_json: str
     license_or_terms_ref: str
     license_or_terms_digest: str
     authorization_id: str
@@ -241,11 +242,19 @@ def admit_dataset(
                 raise AdmissionDenied("source origin provenance is invalid") from error
             if not isinstance(origin, dict):
                 raise AdmissionDenied("source origin provenance must be an object")
-            origin_uri = origin.get("origin_uri")
-            if (not isinstance(origin_uri, str) or not origin_uri.strip() or
-                    not (origin_uri.startswith("https://") or origin_uri.startswith("http://") or
-                         origin_uri.startswith("urn:"))):
-                raise AdmissionDenied("source origin provenance must contain a valid origin_uri")
+            if set(origin) != {"acquisition_method", "origin_ref", "acquired_at"}:
+                raise AdmissionDenied("source origin provenance fields do not match the MD-16 contract")
+            if (not isinstance(origin["acquisition_method"], str) or not origin["acquisition_method"].strip() or
+                    not isinstance(origin["origin_ref"], str) or not origin["origin_ref"].strip() or
+                    not isinstance(origin["acquired_at"], str)):
+                raise AdmissionDenied("source origin provenance fields must be non-empty strings")
+            try:
+                acquired_at = datetime.fromisoformat(origin["acquired_at"].replace("Z", "+00:00"))
+            except ValueError as error:
+                raise AdmissionDenied("source origin acquired_at must be an ISO-8601 timestamp") from error
+            if acquired_at.tzinfo is None:
+                raise AdmissionDenied("source origin acquired_at must include a timezone")
+            source_origin_json = json.dumps(origin, sort_keys=True, separators=(",", ":"))
             auth_content_digest = _digest(
                 authorization["source_content_sha256"], "authorized source digest"
             )
@@ -339,7 +348,7 @@ def admit_dataset(
             admitted.append(AdmittedSource(
                 source_ref=source["source_ref"],
                 source_content_sha256=content_digest,
-                source_origin_uri=origin_uri,
+                source_origin_json=source_origin_json,
                 license_or_terms_ref=authorization["license_or_terms_ref"],
                 license_or_terms_digest=auth_terms_digest,
                 authorization_id=str(uuid.UUID(bytes=source["authorization_id"])),
