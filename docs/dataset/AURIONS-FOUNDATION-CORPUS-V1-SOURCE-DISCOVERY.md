@@ -67,3 +67,53 @@ A separate search is still required for high-quality reasoning/problem material 
 - Real-corpus training: **not started**.
 
 This register is an evidence-backed discovery artifact, not legal advice, a rights clearance, or an authorization to ingest. It must not be used to bypass the existing sealed-manifest admission lifecycle.
+
+
+## 7. Language-rich corpus candidates and jurisdictional checks
+
+### Library of Congress — Selected Digitized Books
+
+**Status: conditional candidate; item-level rights and OCR quality screening required.**
+
+The Library of Congress Selected Digitized Books package provides 84,058 OCR full-text files associated with 90,414 book records, with a 1,000-item sample and machine-readable metadata/manifest. The official package states that the books in this collection are public domain and free to use and reuse. It covers fiction and non-fiction across subjects including history, travel, sports, cooking, agriculture, children's literature, philosophy, government publications and poetry. Official dataset page and README:
+- https://data.labs.loc.gov/digitized-books/
+- https://data.labs.loc.gov/digitized-books/README.html
+
+The collection-level rights statement is useful evidence, but it does not alone settle the rights position for every work in Nigeria. Under Nigeria's Copyright Act 2022:
+- Section 8 provides copyright by reference to international agreements for qualifying works and countries.
+- Section 19(1)(a) sets the term for literary works at 70 years after the end of the year in which the author dies; joint works use the last surviving author under section 19(3).
+- The official Act is published by the Nigerian Copyright Commission: https://www.copyright.gov.ng/CopyrightAct/CopyrightAct2023FinalPublication1.pdf
+
+For a 2026 acquisition, a known individual author who died in 1955 or earlier will ordinarily have passed the section 19(1)(a) term in Nigeria, subject to the exact work, authorship, publication, treaty and other-rights facts. This is a screening rule, not a legal conclusion for every record. Unknown authors, pseudonymous/anonymous works, joint works with a later surviving author, later translations, modern editorial contributions, separately protected illustrations, third-party inserts and unclear rights advisories must be held out. Do not infer author death year from publication year.
+
+The dataset metadata includes item-level contributors, creators, dates, languages, rights advisory and access fields, but may not provide reliable author death dates. A candidate pipeline must resolve authors to authoritative biographical evidence and retain the exact evidence; ambiguous identity matches must be rejected. The package is OCR-derived, so page-level OCR quality and text corruption must also be measured before inclusion. Preserve Library of Congress item identifiers, file manifest identifiers, source URLs and checksums.
+
+### Harvard Library Public Domain Corpus
+
+**Status: conditional hold; explicit LLM-training use case but restricted access/use.**
+
+Harvard describes a corpus of approximately one million digitized public-domain books, including machine-readable text, and explicitly identifies LLM training as a possible use. However, access is by request and limited to nonprofit, educational and research uses under binding terms presented to requestors. The metadata is separately CC0. Official page: https://library.harvard.edu/services-tools/harvard-library-public-domain-corpus
+
+This is not currently cleared for AURIONS. Before any request or acquisition, the project purpose must fit the corpus's permitted use category and the actual binding terms must be reviewed. Harvard's broader public-domain policy also warns that a work public domain in the U.S. may remain protected in other countries; item-level foreign-rights assessment remains necessary:
+https://library.harvard.edu/about/policies/policy-access-digital-reproductions-works-public-domain
+
+Do not treat the corpus's explicit LLM-training use case as permission to disregard its non-profit/educational/research limitation or jurisdictional caveats.
+
+## 8. Updated source strategy
+
+The Library of Congress package is the strongest currently identified public, language-rich candidate for a small first text batch, but only after author/rights screening and OCR quality assessment. It is not yet approved or acquired. Harvard's corpus may provide a broader research-only option if its request terms fit the project. Wikidata and OpenAlex remain structured factual/metadata candidates; NASA remains a per-file scientific-data candidate.
+
+The first corpus batch should be deliberately small and inspectable: a limited set of individually rights-screened Library of Congress works, alongside a limited CC0 structured-data sample. It must not be expanded to a medium-scale token target until rights yield, OCR quality, duplication, source diversity and training/evaluation utility have been measured.
+
+## 9. Revised execution status
+
+- Candidate source discovery: **started**.
+- Official source-policy evidence captured: **yes**.
+- Nigeria copyright-term screening rule documented for known authors: **yes; requires item-level verification**.
+- Exact item-level rights clearance: **not started**.
+- Exact item-level author identity/death verification: **not started**.
+- Source acquisition: **not started**.
+- AURIONS source authorization / owner decision: **not created**.
+- PII/sensitive-content and OCR quality screening: **not implemented for source ingestion**.
+- Real records admitted: **zero**.
+- Real-corpus training: **not started**.
