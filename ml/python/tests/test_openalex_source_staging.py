@@ -70,7 +70,7 @@ class OpenAlexSourceStagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with patch(
                 "aurions_ml.openalex_source_staging._fetch",
-                return_value=b"<html>OpenAlex data is free and reusable under a CC0 license.</html>",
+                return_value=b"# License\\nOpenAlex data is made available under the CC0 license. That means it's in the public domain, and free to use in any way you like.\\nThere is one exception: the MAG Format snapshot is released under ODC-BY.\\n",
             ), patch(
                 "aurions_ml.openalex_source_staging._fetch_json",
                 return_value=(payload, b'{"results":[]}'),
