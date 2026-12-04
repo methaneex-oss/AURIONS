@@ -64,7 +64,7 @@ def _tokens(normalized: str) -> list[str]:
 
 
 def _simhash(tokens: list[str], shingle_size: int) -> int | None:
-    """Compute a bounded 64-bit SimHash over distinct word-shingle features."""
+    """Compute a bounded 64-bit SimHash over word-shingle features."""
     if len(tokens) < shingle_size:
         return None
     weights = [0] * 64
@@ -202,9 +202,9 @@ def screen_corpus(
 
     return {
         "schema_version": SCHEMA_VERSION,
-        "scan_complete": not budget_exceeded,
+        "scan_complete": not budget_exceeded and skipped_common_bands == 0,
         "record_count": record_count,
-        "records_with_text": len(prepared) - len(missing_text_ids),
+        "records_with_text": len(prepared),
         "records_without_text": sorted(missing_text_ids),
         "records_below_near_duplicate_minimum_length": sorted(short_text_ids),
         "privacy_flagged_record_count": len(privacy_flags),
@@ -226,12 +226,14 @@ def screen_corpus(
             "skipped_common_band_count": skipped_common_bands,
         },
         "approval_state": "blocked_pending_review" if (
-            privacy_flags or exact_duplicates or near_duplicates or missing_text_ids or budget_exceeded
+            privacy_flags or exact_duplicates or near_duplicates or missing_text_ids
+            or short_text_ids or budget_exceeded or skipped_common_bands
         ) else "screen_only_not_quality_approval",
         "limitations": [
             "Regex signals are triage indicators, not comprehensive PII or secret detection.",
             "No privacy, sensitive-content, factuality, copyright or licence clearance is established.",
             "SimHash/banding can miss near-duplicate pairs; absence of a flag does not prove uniqueness.",
+            "Records below the configured minimum length and skipped high-frequency bands leave near-duplicate coverage incomplete."
             "A completed screen does not replace human review, benchmark-contamination analysis or source authorization.",
         ],
     }
