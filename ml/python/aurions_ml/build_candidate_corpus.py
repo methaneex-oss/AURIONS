@@ -79,6 +79,15 @@ def _copy_evidence(output: Path, relative: str, raw: bytes) -> str:
     destination.write_bytes(raw)
     return relative
 
+def _verify_evidence(raw: bytes, expected_sha256: str, label: str) -> None:
+    if not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        raise CandidateBuildError(f"{label}: expected SHA-256 is malformed")
+    actual = _sha256(raw)
+    if actual != expected_sha256:
+        raise CandidateBuildError(f"{label}: evidence digest mismatch")
+
+
+
 
 def _word_count(text: str) -> int:
     return len(re.findall(r"\b\w+\b", text, flags=re.UNICODE))
@@ -192,6 +201,11 @@ def build_candidate_package(
         loc_ref = loc_manifest["source"]["source_ref"]
         loc_rights_ref = loc_manifest["source"]["rights_evidence_url"]
         loc_rights_digest = loc_manifest["source"]["rights_statement_sha256"]
+        _verify_evidence(
+            loc_manifest["source"]["rights_statement_text"].encode("utf-8"),
+            loc_rights_digest,
+            "LOC rights statement",
+        )
         loc_origin = _origin(
             "LOC item OCR download and deterministic text cleanup",
             loc_manifest["source"]["text_url"],
@@ -233,8 +247,12 @@ def build_candidate_package(
         gsm_manifest_raw = _entry(gsm, "staging-manifest.json")
         gsm_manifest = _json(gsm_manifest_raw, "GSM8K staging manifest")
         gsm_source = gsm_manifest["source"]
-        _copy_evidence(output, "rights-evidence/gsm8k-LICENSE", _entry(gsm, "LICENSE"))
-        _copy_evidence(output, "rights-evidence/gsm8k-README.md", _entry(gsm, "README.md"))
+        gsm_license = _entry(gsm, "LICENSE")
+        gsm_readme = _entry(gsm, "README.md")
+        _verify_evidence(gsm_license, gsm_source["license_sha256"], "GSM8K LICENSE")
+        _verify_evidence(gsm_readme, gsm_source["readme_sha256"], "GSM8K README")
+        _copy_evidence(output, "rights-evidence/gsm8k-LICENSE", gsm_license)
+        _copy_evidence(output, "rights-evidence/gsm8k-README.md", gsm_readme)
         for source_split, target_split in (("train", "train"), ("test", "held_out")):
             filename = f"{source_split}.jsonl"
             raw = _entry(gsm, filename)
@@ -273,8 +291,12 @@ def build_candidate_package(
         strategy_manifest_raw = _entry(strategy, "staging-manifest.json")
         strategy_manifest = _json(strategy_manifest_raw, "StrategyQA staging manifest")
         strategy_source = strategy_manifest["source"]
-        _copy_evidence(output, "rights-evidence/strategyqa-LICENSE", _entry(strategy, "LICENSE"))
-        _copy_evidence(output, "rights-evidence/strategyqa-README.md", _entry(strategy, "README.md"))
+        strategy_license = _entry(strategy, "LICENSE")
+        strategy_readme = _entry(strategy, "README.md")
+        _verify_evidence(strategy_license, strategy_source["license_sha256"], "StrategyQA LICENSE")
+        _verify_evidence(strategy_readme, strategy_source["readme_sha256"], "StrategyQA README")
+        _copy_evidence(output, "rights-evidence/strategyqa-LICENSE", strategy_license)
+        _copy_evidence(output, "rights-evidence/strategyqa-README.md", strategy_readme)
         for source_split, target_split, filename in (
             ("train", "train", "train-allowed.jsonl"),
             ("dev", "validation", "dev-allowed.jsonl"),
@@ -354,7 +376,9 @@ def build_candidate_package(
             for row in wikidata_rows
         )
         _copy_evidence(output, "rights-evidence/wikidata-staging-manifest.json", wikidata_manifest_raw)
-        _copy_evidence(output, "rights-evidence/wikidata-license-source.txt", _entry(wikidata, "wikidata-license-source.txt"))
+        wikidata_license = _entry(wikidata, "wikidata-license-source.txt")
+        _verify_evidence(wikidata_license, wikidata_source["license_evidence_sha256"], "Wikidata licence evidence")
+        _copy_evidence(output, "rights-evidence/wikidata-license-source.txt", wikidata_license)
 
         # OpenAlex CC0 scholarly metadata
         openalex = archives["openalex"]
@@ -389,7 +413,9 @@ def build_candidate_package(
             for row in openalex_rows
         )
         _copy_evidence(output, "rights-evidence/openalex-staging-manifest.json", openalex_manifest_raw)
-        _copy_evidence(output, "rights-evidence/openalex-license-evidence.html", _entry(openalex, "openalex-license-evidence.html"))
+        openalex_license = _entry(openalex, "openalex-license-evidence.html")
+        _verify_evidence(openalex_license, openalex_source["license_evidence_sha256"], "OpenAlex licence evidence")
+        _copy_evidence(output, "rights-evidence/openalex-license-evidence.html", openalex_license)
 
         # OASST1 human conversation and rating signals (already converted)
         oasst = archives["oasst1"]
@@ -397,8 +423,12 @@ def build_candidate_package(
         oasst_manifest = _json(oasst_manifest_raw, "OASST1 staging manifest")
         oasst_splits = oasst_manifest["splits"]
         _copy_evidence(output, "rights-evidence/oasst1-staging-manifest.json", oasst_manifest_raw)
-        _copy_evidence(output, "rights-evidence/oasst1-LICENSE", _entry(oasst, "LICENSE"))
-        _copy_evidence(output, "rights-evidence/oasst1-README.md", _entry(oasst, "README.md"))
+        oasst_license = _entry(oasst, "LICENSE")
+        oasst_readme = _entry(oasst, "README.md")
+        _verify_evidence(oasst_license, oasst_manifest["license"]["license_sha256"], "OASST1 LICENSE")
+        _verify_evidence(oasst_readme, oasst_manifest["dataset_card"]["sha256"], "OASST1 dataset card")
+        _copy_evidence(output, "rights-evidence/oasst1-LICENSE", oasst_license)
+        _copy_evidence(output, "rights-evidence/oasst1-README.md", oasst_readme)
         for split in _SPLITS:
             source_meta = oasst_splits[split]
             source_raw = _entry(oasst, source_meta["source_artifact_file"])
