@@ -39,8 +39,11 @@ def _record(index: int, split: str, *, quality="approved", source_ref=None):
             "source_ref": source_ref or f"source:{index}",
             "source_content_sha256": digest,
             "source_artifact_ref": f"artifact://sha256/{digest}",
-            "origin_uri": f"https://example.org/dataset/{index}",
-            "acquired_at_utc": "2026-12-04T00:00:00Z",
+            "source_origin": {
+                "acquisition_method": "https_fetch",
+                "origin_ref": f"https://example.org/dataset/{index}",
+                "acquired_at": "2026-12-04T00:00:00Z",
+            },
             "license_or_terms_ref": f"license:verified-{index}",
             "license_or_terms_sha256": "b" * 64,
             "authorization_id": str(uuid.UUID(int=index + 1)),
@@ -64,7 +67,9 @@ def _admission(records):
         AdmittedSource(
             source_ref=record["source"]["source_ref"],
             source_content_sha256=record["source"]["source_content_sha256"],
-            source_origin_uri=record["source"]["origin_uri"],
+            source_origin_json=json.dumps(
+                record["source"]["source_origin"], sort_keys=True, separators=(",", ":")
+            ),
             license_or_terms_ref=record["source"]["license_or_terms_ref"],
             license_or_terms_digest=record["source"]["license_or_terms_sha256"],
             authorization_id=record["source"]["authorization_id"],
@@ -186,7 +191,7 @@ def test_admitted_parquet_export_requires_admission(tmp_path: Path):
 def test_admitted_export_binds_exact_origin_and_license_digest(tmp_path: Path):
     records = [_record(40, "train"), _record(41, "validation"), _record(42, "held_out")]
     admission = _admission(records)
-    records[0]["source"]["origin_uri"] = "https://different.example/source"
+    records[0]["source"]["source_origin"]["origin_ref"] = "https://different.example/source"
     with pytest.raises(DatasetRecordError, match="does not match"):
         write_admitted_jsonl(records, tmp_path / "origin-mismatch.jsonl", admission)
 
