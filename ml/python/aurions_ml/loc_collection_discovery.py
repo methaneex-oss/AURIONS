@@ -126,11 +126,15 @@ def _candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     publication_year = int(year_match.group(1))
     if publication_year > DEATH_YEAR_CUTOFF:
         return None, "publication_after_nigeria_cutoff"
-    language_text = " ".join(languages).casefold()
-    if not any(token in language_text for token in ("english", "eng", "en")):
+    normalized_languages = {value.strip().casefold() for value in languages}
+    if not normalized_languages.intersection({"english", "eng", "en", "en-us"}):
         return None, "not_english"
     rights_text = " ".join(rights).casefold()
-    if "public domain" not in rights_text or not ("free to use" in rights_text or "no known restrictions" in rights_text):
+    if "public domain" not in rights_text or not (
+        "free to use" in rights_text
+        or "no known restrictions" in rights_text
+        or "no restrictions on use" in rights_text
+    ):
         return None, "rights_statement_not_explicit"
     resources = row.get("resources", item.get("resources"))
     text_url = _fulltext_url(resources)
