@@ -525,13 +525,56 @@ def build_candidate_package(
         result_by_split[split] = result
 
     all_records = [record for split in _SPLITS for record in candidates[split]]
+    record_split = {
+        record["record_id"]: split
+        for split in _SPLITS
+        for record in candidates[split]
+    }
     all_screen = screen_corpus(
         ({"record_id": record["record_id"], "text": record["text"]} for record in all_records),
         max_candidate_pairs=3_000_000,
         max_band_document_frequency=500,
     )
-    all_screen_path = output / "quality-screen-cross-split.json"
-    _write_json(all_screen_path, all_screen)
+    corpus_quality_path = output / "quality-screen-corpus.json"
+    _write_json(corpus_quality_path, all_screen)
+
+    cross_split_exact_groups = [
+        group for group in all_screen["exact_duplicate_groups"]
+        if len({record_split[record_id] for record_id in group["record_ids"]}) > 1
+    ]
+    cross_split_near_pairs = [
+        pair for pair in all_screen["near_duplicate_pairs"]
+        if len({record_split[record_id] for record_id in pair["record_ids"]}) > 1
+    ]
+    cross_split_coverage_complete = (
+        all_screen["scan_complete"]
+        and not all_screen["records_below_near_duplicate_minimum_length"]
+    )
+    cross_split_report = {
+        "schema_version": "aurions.cross-split-contamination-screen.v1",
+        "split_policy": "source-disjoint split artifacts; exact and SimHash near-duplicate comparisons across distinct splits",
+        "scan_complete": all_screen["scan_complete"],
+        "coverage_complete": cross_split_coverage_complete,
+        "records_below_near_duplicate_minimum_length": len(
+            all_screen["records_below_near_duplicate_minimum_length"]
+        ),
+        "cross_split_exact_duplicate_group_count": len(cross_split_exact_groups),
+        "cross_split_exact_duplicate_groups": cross_split_exact_groups,
+        "cross_split_near_duplicate_pair_count": len(cross_split_near_pairs),
+        "cross_split_near_duplicate_pairs": cross_split_near_pairs,
+        "approval_state": (
+            "blocked_pending_review"
+            if cross_split_exact_groups or cross_split_near_pairs or not cross_split_coverage_complete
+            else "no_cross_split_duplicates_detected_not_clearance"
+        ),
+        "limitations": [
+            "SimHash is heuristic and can miss semantic or paraphrased contamination.",
+            "Records below the near-duplicate minimum length are not covered by the near-duplicate comparison.",
+            "A clean report is not benchmark-contamination clearance or source authorization.",
+        ],
+    }
+    cross_split_path = output / "cross-split-contamination.json"
+    _write_json(cross_split_path, cross_split_report)
 
     source_summary = {
         "source_count": len(sources),
@@ -563,14 +606,24 @@ def build_candidate_package(
             }
             for split in _SPLITS
         },
-        "cross_split_quality": {
-            "report": all_screen_path.name,
-            "report_sha256": _sha256(all_screen_path.read_bytes()),
+        "corpus_quality": {
+            "report": corpus_quality_path.name,
+            "report_sha256": _sha256(corpus_quality_path.read_bytes()),
             "scan_complete": all_screen["scan_complete"],
             "approval_state": all_screen["approval_state"],
             "privacy_flagged_record_count": all_screen["privacy_flagged_record_count"],
             "exact_duplicate_group_count": all_screen["exact_duplicate_group_count"],
             "near_duplicate_pair_count": all_screen["near_duplicate_pair_count"],
+            "short_record_count": len(all_screen["records_below_near_duplicate_minimum_length"]),
+        },
+        "cross_split_contamination": {
+            "report": cross_split_path.name,
+            "report_sha256": _sha256(cross_split_path.read_bytes()),
+            "scan_complete": cross_split_report["scan_complete"],
+            "coverage_complete": cross_split_report["coverage_complete"],
+            "approval_state": cross_split_report["approval_state"],
+            "cross_split_exact_duplicate_group_count": cross_split_report["cross_split_exact_duplicate_group_count"],
+            "cross_split_near_duplicate_pair_count": cross_split_report["cross_split_near_duplicate_pair_count"],
         },
         "authorization_state": {
             "source_authorizations_created": False,
