@@ -375,6 +375,7 @@ def _iter_admitted_records(records: Iterable[Mapping[str, Any]], admission: Any)
 
     seen_ids: set[str] = set()
     source_splits: dict[str, str] = {}
+    content_splits: dict[str, str] = {}
     split_counts = {split: 0 for split in sorted(_SPLITS)}
     for item in records:
         record = validate_record(item)
@@ -404,8 +405,9 @@ def _iter_admitted_records(records: Iterable[Mapping[str, Any]], admission: Any)
         if any(actual != expected for actual, expected in comparisons):
             raise DatasetRecordError("record source provenance does not match the admitted manifest")
         previous_split = source_splits.setdefault(source["source_ref"], split)
-        if previous_split != split:
-            raise DatasetRecordError("a source appears in more than one split; source-level leakage detected")
+        previous_content_split = content_splits.setdefault(source["source_content_sha256"], split)
+        if previous_split != split or previous_content_split != split:
+            raise DatasetRecordError("a source or identical source content appears in more than one split; source-level leakage detected")
         split_counts[split] += 1
         yield record
 
