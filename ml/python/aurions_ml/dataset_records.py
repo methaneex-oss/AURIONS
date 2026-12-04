@@ -118,7 +118,7 @@ def validate_record(record: Mapping[str, Any]) -> dict[str, Any]:
     record_id = _string(result["record_id"], "record_id", maximum=128)
     if _ID.fullmatch(record_id) is None:
         raise DatasetRecordError("record_id contains unsupported characters")
-    if result["record_type"] not in _RECORD_TYPES:
+    if not isinstance(result["record_type"], str) or result["record_type"] not in _RECORD_TYPES:
         raise DatasetRecordError("unsupported record_type")
     if result["language"] != "en":
         raise DatasetRecordError("Foundation Corpus v1 admits English records only")
@@ -160,14 +160,14 @@ def validate_record(record: Mapping[str, Any]) -> dict[str, Any]:
     sensitivity = result["sensitivity"]
     if type(sensitivity) is not int or sensitivity != 0:
         raise DatasetRecordError("Foundation Corpus v1 only admits public sensitivity level 0")
-    if result["synthetic_status"] not in _SYNTHETIC:
+    if not isinstance(result["synthetic_status"], str) or result["synthetic_status"] not in _SYNTHETIC:
         raise DatasetRecordError("synthetic_status must distinguish original, simulated and synthetic material")
 
     quality = result["quality"]
     if not isinstance(quality, Mapping) or set(quality) != _QUALITY_FIELDS:
         raise DatasetRecordError("quality must contain exactly status, score and review_ref")
     quality = dict(quality)
-    if quality["status"] not in _QUALITY_STATES:
+    if not isinstance(quality["status"], str) or quality["status"] not in _QUALITY_STATES:
         raise DatasetRecordError("unsupported quality.status")
     score = quality["score"]
     if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(float(score)) or not 0 <= score <= 1:
@@ -190,8 +190,10 @@ def validate_record(record: Mapping[str, Any]) -> dict[str, Any]:
         raise DatasetRecordError("domain_tags must not contain duplicates")
     result["domain_tags"] = tags
 
+    for field in ("task", "context", "expected_output", "reasoning_evidence", "outcome", "feedback"):
+        result.setdefault(field, None)
     split = result.get("split")
-    if split is not None and split not in _SPLITS:
+    if split is not None and (not isinstance(split, str) or split not in _SPLITS):
         raise DatasetRecordError("split must be train, validation, held_out or null")
     result["split"] = split
     return result
@@ -361,21 +363,16 @@ def write_parquet(
         temporary.unlink(missing_ok=True)
 
 
-def validate_admitted_records(
-    records: Iterable[Mapping[str, Any]], admission: Any
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Require quality approval, public data, source authorization and disjoint splits.
-
-    The admission object must be the result of aurions_ml.admission.admit_dataset.
-    This check does not create or seal a manifest and cannot substitute for that gate.
-    """
+def _iter_admitted_records(records: Iterable[Mapping[str, Any]], admission: Any) -> Iterator[dict[str, Any]]:
+    """Stream records only when their source matches the sealed admission result."""
     admitted_sources = {}
     for source in admission.sources:
+        if source.source_ref in admitted_sources:
+            raise DatasetRecordError("admission result contains duplicate source references")
         admitted_sources[source.source_ref] = source
     if not admitted_sources:
         raise DatasetRecordError("admission result contains no authorized sources")
 
-    output: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     source_splits: dict[str, str] = {}
     split_counts = {split: 0 for split in sorted(_SPLITS)}
@@ -407,23 +404,29 @@ def validate_admitted_records(
         if previous_split != split:
             raise DatasetRecordError("a source appears in more than one split; source-level leakage detected")
         split_counts[split] += 1
-        output.append(record)
-    if not output:
-        raise DatasetRecordError("cannot export an empty admitted dataset")
+        yield record
+
     if any(split_counts[split] == 0 for split in _SPLITS):
         raise DatasetRecordError("admitted dataset must contain train, validation and held_out records")
-    return output, split_counts
 
+
+def validate_admitted_records(
+    records: Iterable[Mapping[str, Any]], admission: Any
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Materializing convenience validator; streaming exports use the iterator above."""
+    validated = list(_iter_admitted_records(records, admission))
+    counts = {split: 0 for split in sorted(_SPLITS)}
+    for record in validated:
+        counts[record["split"]] += 1
+    return validated, counts
 
 def write_admitted_jsonl(
     records: Iterable[Mapping[str, Any]], path: Path, admission: Any
 ) -> DatasetWriteResult:
-    validated, _ = validate_admitted_records(records, admission)
-    return write_jsonl(validated, path)
+    return write_jsonl(_iter_admitted_records(records, admission), path)
 
 
 def write_admitted_parquet(
     records: Iterable[Mapping[str, Any]], path: Path, admission: Any, *, batch_size: int = 2048
 ) -> DatasetWriteResult:
-    validated, _ = validate_admitted_records(records, admission)
-    return write_parquet(validated, path, batch_size=batch_size)
+    return write_parquet(_iter_admitted_records(records, admission), path, batch_size=batch_size)
