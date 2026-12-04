@@ -453,6 +453,7 @@ def build_candidate_package(
         if previous_digest != source["split"]:
             raise CandidateBuildError("one source content digest crosses dataset splits")
 
+    result_by_split: dict[str, dict[str, Any]] = {}
     for split in _SPLITS:
         candidate_path = output / f"candidates-{split}.jsonl"
         result = write_candidate_jsonl(candidates[split], candidate_path)
@@ -491,7 +492,7 @@ def build_candidate_package(
         candidates[split] = records
         if not result["record_count"]:
             raise CandidateBuildError(f"{split}: candidate split is empty")
-        result_by_split[split] = result if "result_by_split" in locals() else result
+        result_by_split[split] = result
 
     all_records = [record for split in _SPLITS for record in candidates[split]]
     all_screen = screen_corpus(
@@ -518,6 +519,7 @@ def build_candidate_package(
         "source_policy": "only candidate sources with captured public-domain/CC0/MIT/Apache-2.0 evidence; independent review and owner authorization pending",
         "input_artifacts": input_artifacts,
         "source_inventory": source_summary,
+        "rights_evidence": rights_evidence,
         "splits": {
             split: {
                 "record_count": result_by_split[split]["record_count"],
