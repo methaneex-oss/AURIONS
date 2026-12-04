@@ -2,7 +2,7 @@
 
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `impl/experience-continuity`  
-**Exact code/test revision:** `b84383fd93f089b8b1a01f6c92c6126e949f258c`  
+**Exact code/test revision:** `c88f1ee0f54cb4167078bbd9602a0d62b460263c`  
 **Base dataset-infrastructure revision:** `9009d612dd8b227247a32e7ddb6932f16e138d91`  
 **Review role:** Independent Reviewer. Read-only.
 
@@ -43,6 +43,7 @@ Inspect corresponding workflows and tests under `.github/workflows/` and `ml/pyt
    - Assess whether the OpenAlex top-cited sample is fit only for a metadata graph, not general natural-language pretraining.
 3. **Security and governance**
    - Confirm no private conversations, personal files, credentials or secrets are ingested.
+   - Inspect `corpus_quality.py`: verify reports never contain matched privacy/secret values; verify exact duplicate grouping, SimHash bands, short-record blocking, skipped-band incompleteness and pair-budget fail-closed behaviour. Confirm the scanner is not represented as comprehensive PII clearance.
    - Confirm all outputs remain quarantined and no source authorization, sealed manifest, admission or training bypass is created.
    - Identify any licence incompatibility, provenance gaps, leakage, privacy issue, brittle assumptions or false completion claim.
 4. **Architecture**
@@ -58,6 +59,7 @@ Inspect corresponding workflows and tests under `.github/workflows/` and `ml/pyt
 - OpenAlex workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927
 - LOC metadata discovery workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47344523144
 - LOC candidate discovery report: `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1-LOC-CANDIDATE-DISCOVERY-REPORT.md`
+- Quality screening method: `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1-QUALITY-SCREENING.md`
 - Owned-model baseline: https://github.com/methaneex-oss/AURIONS/actions/runs/47332983564
 - C++ Core matrix: https://github.com/methaneex-oss/AURIONS/actions/runs/47333150936
 
