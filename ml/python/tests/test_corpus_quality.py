@@ -47,8 +47,9 @@ class CorpusQualityTests(unittest.TestCase):
         self.assertGreaterEqual(report["near_duplicate_pairs"][0]["shingle_jaccard"], 0.85)
 
     def test_pair_budget_overflow_marks_scan_incomplete(self):
+        shared_text = " ".join(["common"] * 60)
         records = [
-            {"record_id": f"r{i}", "text": " ".join(f"shared{i}" for i in range(50)) + " common words repeated here"}
+            {"record_id": f"r{i}", "text": shared_text}
             for i in range(8)
         ]
         report = screen_corpus(
