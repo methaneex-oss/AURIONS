@@ -9,6 +9,7 @@ from aurions_ml.gsm8k_source_staging import (
     EXPECTED_COMMIT,
     GSM8KStagingError,
     stage_gsm8k,
+    verify_calculation_annotations,
 )
 
 
@@ -49,6 +50,25 @@ class GSM8KSourceStagingTests(unittest.TestCase):
             self.assertTrue((output / "train.jsonl").exists())
             self.assertTrue((output / "test.jsonl").exists())
             self.assertTrue((output / "staging-manifest.json").exists())
+
+
+    def test_safe_calculation_annotation_verifier_checks_arithmetic(self):
+        count, failures = verify_calculation_annotations(
+            "First <<48/2=24>> and then <<24+48=72>>.\\n#### 72"
+        )
+        self.assertEqual(count, 2)
+        self.assertEqual(failures, [])
+
+        count, failures = verify_calculation_annotations("Wrong <<2+2=5>>")
+        self.assertEqual(count, 1)
+        self.assertEqual(len(failures), 1)
+
+    def test_calculation_verifier_rejects_executable_or_unsupported_expressions(self):
+        count, failures = verify_calculation_annotations(
+            "<<__import__('os').system('echo unsafe')=0>>"
+        )
+        self.assertEqual(count, 1)
+        self.assertEqual(len(failures), 1)
 
     def test_rejects_train_test_question_leakage(self):
         with tempfile.TemporaryDirectory() as directory:
