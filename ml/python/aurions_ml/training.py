@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import math
 from dataclasses import dataclass
 
@@ -23,10 +24,51 @@ class TrainingResult:
     steps: int
     initial_validation_loss: float
     final_validation_loss: float
-    initial_held_out_loss: float
+    initial_held_out_loss: float | None
     held_out_loss: float
     admission_manifest_id: str
     admission_id: str
+
+
+def _extract_training_text(content: bytes, split_type: str) -> str:
+    """Extract only approved canonical record text from admitted JSONL bytes.
+
+    Provenance, authorization, quality metadata and JSON serialization are never
+    model input. The admission layer remains responsible for source authorization.
+    """
+    try:
+        decoded = content.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ArtifactIntegrityError(f"{split_type} split is not valid UTF-8 JSONL") from error
+    records: list[str] = []
+    seen_ids: set[str] = set()
+    for line_number, raw_line in enumerate(decoded.splitlines(), start=1):
+        if not raw_line.strip():
+            raise ValueError(f"{split_type} split contains a blank JSONL line at {line_number}")
+        try:
+            record = json.loads(raw_line)
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                f"{split_type} split contains invalid JSON at line {line_number}"
+            ) from error
+        if not isinstance(record, dict):
+            raise ValueError(f"{split_type} split record at line {line_number} must be an object")
+        record_id = record.get("record_id")
+        text = record.get("text")
+        if not isinstance(record_id, str) or not record_id.strip():
+            raise ValueError(f"{split_type} split record at line {line_number} has no record_id")
+        if record_id in seen_ids:
+            raise ValueError(f"{split_type} split contains duplicate record_id: {record_id}")
+        seen_ids.add(record_id)
+        quality = record.get("quality")
+        if not isinstance(quality, dict) or quality.get("status") != "approved":
+            raise ValueError(f"{split_type} split contains a record without approved quality review")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"{split_type} split record {record_id} has no non-empty text")
+        records.append(text.strip())
+    if not records:
+        raise ValueError(f"{split_type} split contains no training records")
+    return "\n\n".join(records)
 
 
 def _make_windows(text: str, tokenizer: ByteBPETokenizer, context: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -126,13 +168,7 @@ def train_admitted_dataset(
     for split_type in ("train", "validation", "held_out"):
         split = split_map[split_type]
         content = artifact_store.get_bytes(split.artifact_ref, expected_sha256=split.content_sha256)
-        try:
-            decoded = content.decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise ArtifactIntegrityError(f"{split_type} split is not valid UTF-8 text") from error
-        if not decoded.strip():
-            raise ValueError(f"{split_type} split is empty")
-        split_text[split_type] = decoded
+        split_text[split_type] = _extract_training_text(content, split_type)
         split_lineage.append({
             "split_type": split_type,
             "artifact_ref": split.artifact_ref,
@@ -170,8 +206,7 @@ def train_admitted_dataset(
     model = DecoderOnlyTransformer(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003, weight_decay=0.01)
     initial_validation_loss = _evaluate(model, validation_x, validation_y)
-    initial_held_out_loss = _evaluate(model, held_out_x, held_out_y)
-
+    # Held-out data cannot influence optimization or model selection.
     model.train()
     sample_count = len(train_x)
     stride = 7
@@ -189,17 +224,13 @@ def train_admitted_dataset(
         optimizer.step()
 
     final_validation_loss = _evaluate(model, validation_x, validation_y)
-    held_out_loss = _evaluate(model, held_out_x, held_out_y)
     if not final_validation_loss < initial_validation_loss:
         raise RuntimeError(
             "training failed to improve validation loss: "
             f"{initial_validation_loss:.6f} -> {final_validation_loss:.6f}"
         )
-    if not held_out_loss < initial_held_out_loss:
-        raise RuntimeError(
-            "training failed to improve held-out loss: "
-            f"{initial_held_out_loss:.6f} -> {held_out_loss:.6f}"
-        )
+    # One-time final held-out evaluation after all training decisions.
+    held_out_loss = _evaluate(model, held_out_x, held_out_y)
 
     payload = {
         "format": "aurions-model-checkpoint-v1",
@@ -228,8 +259,8 @@ def train_admitted_dataset(
             "steps": steps,
             "initial_validation_loss": initial_validation_loss,
             "final_validation_loss": final_validation_loss,
-            "initial_held_out_loss": initial_held_out_loss,
             "held_out_loss": held_out_loss,
+            "held_out_evaluation": "single_final_evaluation_only",
             "corpus_kind": "admitted-manifest-artifacts",
             "data_scope": "manifest-authorized-splits-only",
         },
@@ -254,7 +285,7 @@ def train_admitted_dataset(
         steps=steps,
         initial_validation_loss=initial_validation_loss,
         final_validation_loss=final_validation_loss,
-        initial_held_out_loss=initial_held_out_loss,
+        initial_held_out_loss=None,
         held_out_loss=held_out_loss,
         admission_manifest_id=admission.manifest_id,
         admission_id=admission_id,
