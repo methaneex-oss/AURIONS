@@ -121,16 +121,16 @@ def clean_ocr_text(data: bytes) -> tuple[bytes, dict[str, Any]]:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as error:
         raise LOCSourceAcquisitionError("OCR text is not valid UTF-8") from error
-    start_marker = "THOMAS JEFFERSON.\\n\\nCHAPTER I.\\nYOUTH."
+    start_marker = "THOMAS JEFFERSON.\n\nCHAPTER I.\nYOUTH."
     start = text.find(start_marker)
     if start < 0:
         raise LOCSourceAcquisitionError("expected first-chapter marker is missing; refusing an unreviewed transform")
-    index_start = text.find("\\nINDEX.", start)
+    index_start = text.find("\nINDEX.", start)
     if index_start < 0:
         raise LOCSourceAcquisitionError("expected back-of-book index marker is missing")
-    cleaned = text[start:index_start].strip() + "\\n"
+    cleaned = text[start:index_start].strip() + "\n"
     cleaned_bytes = cleaned.encode("utf-8")
-    tokens = re.findall(r"\\b[\\w’'-]+\\b", cleaned, flags=re.UNICODE)
+    tokens = re.findall(r"\b[\w’'-]+\b", cleaned, flags=re.UNICODE)
     common_words = set(
         "the of and to in a is that it he was for his with as by be on not have this "
         "which from at or an are but had they their its were has been would one all "
@@ -151,7 +151,7 @@ def clean_ocr_text(data: bytes) -> tuple[bytes, dict[str, Any]]:
         })
     if not windows or any(window["alpha_token_ratio"] < 0.85 for window in windows):
         raise LOCSourceAcquisitionError("cleaned prose failed the conservative OCR window heuristic")
-    printable = sum(character.isprintable() or character in "\\n\\r\\t" for character in cleaned)
+    printable = sum(character.isprintable() or character in "\n\r\t" for character in cleaned)
     metrics = {
         "clean_start_offset": start,
         "index_start_offset": index_start,
@@ -161,24 +161,24 @@ def clean_ocr_text(data: bytes) -> tuple[bytes, dict[str, Any]]:
         "clean_size_bytes": len(cleaned_bytes),
         "clean_character_count": len(cleaned),
         "clean_word_count": len(tokens),
-        "clean_line_count": cleaned.count("\\n") + 1,
+        "clean_line_count": cleaned.count("\n") + 1,
         "window_count": len(windows),
         "window_alpha_token_ratio_min": min(window["alpha_token_ratio"] for window in windows),
         "window_alpha_token_ratio_median": sorted(window["alpha_token_ratio"] for window in windows)[len(windows) // 2],
         "windows_alpha_below_0_85": sum(window["alpha_token_ratio"] < 0.85 for window in windows),
         "printable_character_ratio": printable / max(1, len(cleaned)),
-        "replacement_character_count": cleaned.count("\\ufffd"),
-        "nul_character_count": cleaned.count("\\x00"),
+        "replacement_character_count": cleaned.count("\ufffd"),
+        "nul_character_count": cleaned.count("\x00"),
         "control_character_count": sum(
-            ord(character) < 32 and character not in "\\n\\r\\t" for character in cleaned
+            ord(character) < 32 and character not in "\n\r\t" for character in cleaned
         ),
         "email_pattern_count": len(re.findall(
-            r"\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b", cleaned, re.I
+            r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", cleaned, re.I
         )),
         "phone_pattern_count": len(re.findall(
-            r"(?<!\\d)(?:\\+?\\d[\\d .()/-]{7,}\\d)(?!\\d)", cleaned
+            r"(?<!\d)(?:\+?\d[\d .()/-]{7,}\d)(?!\d)", cleaned
         )),
-        "ssn_pattern_count": len(re.findall(r"\\b\\d{3}-\\d{2}-\\d{4}\\b", cleaned)),
+        "ssn_pattern_count": len(re.findall(r"\b\d{3}-\d{2}-\d{4}\b", cleaned)),
     }
     return cleaned_bytes, metrics
 
