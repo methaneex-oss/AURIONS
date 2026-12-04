@@ -42,6 +42,7 @@ Do not describe a subsystem, document, schema or passing host-side test as proof
 ## Start here
 
 - [One-Brain Product Charter](docs/product/ONE-BRAIN-PRODUCT-CHARTER.md) — governing product identity, local/cloud access, device control and learning.
+- [AURIONS Foundation Corpus v1](docs/dataset/AURIONS-FOUNDATION-CORPUS-V1.md) — dataset record contract, rights-bound exports and implementation status.
 - [Brain/Inference Local-Cloud Contract v1](docs/architecture/BRAIN-INFERENCE-LOCAL-CLOUD-CONTRACT-V1.md) — one cognitive brain with shared local/offline and cloud/online inference routes; documents the implemented CLI slice and its remaining gaps.
 - [First Usable Release Product Definition](docs/product/FIRST-USABLE-RELEASE-DEFINITION.md) — bounded first-release workflows and acceptance boundaries.
 - [System architecture](docs/architecture/COMPLETE-SYSTEM-ARCHITECTURE.md)
