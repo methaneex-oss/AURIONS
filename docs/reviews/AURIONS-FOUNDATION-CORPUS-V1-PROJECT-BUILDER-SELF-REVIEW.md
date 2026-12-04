@@ -161,3 +161,38 @@ No local test run is claimed. CI uses controlled synthetic fixtures. The existin
 - Project Director acceptance: pending.
 
 The next work package should be the reproducible preprocessing bridge, but it must not start source acquisition or real training until rights, PII, quality, deduplication, split-isolation and manifest-seal requirements are implemented and independently checked.
+
+
+---
+
+## Follow-on self-review — unified candidate package
+
+**Exact code/test revision:** \`b42a1dbfd7e4f112d1ff6d95381b95d0ce77b4a3\`  
+**Base:** \`9009d612dd8b227247a32e7ddb6932f16e138d91\`  
+**Artifact:** [candidate package workflow 47406936047](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936047), artifact ID \`15879778939\`.
+
+Implemented source-specific candidate adapters for LOC, GSM8K, StrategyQA, Wikidata, OpenAlex and OASST1; a unified package builder; exact source and captured licence-evidence SHA-256 checks; and a quarantined receipt. A tampered-licence fixture fails closed. The provenance binder still requires an existing \`AdmissionResult\` and cannot create authorization or a seal.
+
+The phone-pattern scanner was tightened to avoid arithmetic false positives. A first escaped-regex attempt failed CI; the failure was corrected and the exact revision below passed. Corpus-wide near-duplicate screening is now separate from cross-split contamination reporting; the prior \`cross_split_quality\` label incorrectly described a full-corpus scan.
+
+The package contains 11 source entries across six source families and 12,118 globally unique candidates:
+
+| Split | Records | Word-like units |
+|---|---:|---:|
+| Train | 10,007 | 1,149,995 |
+| Validation | 268 | 20,436 |
+| Held out | 1,843 | 160,409 |
+| **Total** | **12,118** | **1,330,840** |
+
+Package integrity inspection verified the manifest receipt digest, all 11 source artifact digests, split labels, global candidate ID uniqueness and unadmitted quarantine state.
+
+Quality findings: 0 exact duplicate groups; 23 near-duplicate pairs within the corpus (all train); 1 phone-like flag in held-out; 1,850 records below the near-duplicate minimum length. Cross-split comparison detected zero exact/near pairs, but its coverage is explicitly incomplete because short records are excluded. The scan remains blocked pending review. The phone-like flag appears to be a publicly listed Pet Poison Helpline number; this does not clear the associated veterinary-poisoning answer's factual/safety quality.
+
+The train seed is only about 1.15 million word-like units. This is a small pilot, not the requested medium-sized general-purpose corpus and not a defensible from-scratch foundation-pretraining corpus. The mix is heavily weighted toward GSM8K; no genuine experience/outcome trace corpus is staged. Do not use synthetic filler to hide these gaps.
+
+**Exact-revision CI:**
+- Candidate package [47406936047](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936047): SUCCESS.
+- Owned-model baseline [47406936084](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936084): SUCCESS; Python 140 passed / 18 subtests; provider 19 passed / 18 subtests; C++ adapter, candidate preview, synthetic-only checkpoint, local inference and quarantined smoke publication passed.
+- C++ Core [47406936229](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936229): SUCCESS; CTest 13/13.
+
+**Builder verdict:** candidate conversion/package infrastructure implemented and exact-revision CI-verified; corpus quality and rights remain BLOCKED. Independent Reviewer (#46), Blind Fresh Tester (#47), human review, source authorization, canonical admission/seal, real-corpus training and Director acceptance remain pending. The synthetic smoke checkpoint is not real-corpus training.

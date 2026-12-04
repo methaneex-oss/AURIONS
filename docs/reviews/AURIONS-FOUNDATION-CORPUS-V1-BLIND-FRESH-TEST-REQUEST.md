@@ -153,3 +153,22 @@ This task tests dataset infrastructure only. It does not authorize or verify:
 - Autonomous cognitive learning.
 
 A passing test result must not be represented as proof that AURIONS Foundation Corpus v1 is populated or complete.
+
+
+---
+
+## Addendum — follow-on source/candidate blind test assignment
+
+This addendum supersedes the earlier exact-head requirement for the follow-on slice. Test exact revision \`b42a1dbfd7e4f112d1ff6d95381b95d0ce77b4a3\`.
+
+Candidate artifact: [workflow 47406936047](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936047), artifact ID \`15879778939\`. Fresh-run the pinned OASST1 staging and unified candidate-package workflows, then download and inspect the artifact.
+
+Verify source/licence evidence digests and tampering failures; deterministic conversions; raw contributor/user/model/message/tree ID and synthetic-message exclusion; OASST tree-disjoint splits; global candidate ID uniqueness; phone detector behavior on formatted phone numbers and arithmetic; candidate split counts; all quality reports; and AdmissionResult binding cannot create authorization or bypass sealed-manifest admission.
+
+The artifact reports 12,118 candidates (10,007/268/1,843), 23 within-corpus near-duplicate pairs, one phone-like flag and 1,850 short records. The separate cross-split report detects zero exact/near pairs but marks coverage incomplete because short records are excluded. Independently verify these results and inspect the actual flagged records.
+
+Read governance and Blind Fresh Tester rules. Preserve an independent test plan before reading Builder self-review, source reports or CI conclusions. Do not modify source code. Save exact commands, hashes, artifact references, outputs and verdict in a separate review artifact.
+
+Latest CI: candidate [47406936047](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936047) SUCCESS; baseline [47406936084](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936084) SUCCESS (140 passed / 18 subtests; provider 19 / 18); C++ Core [47406936229](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936229) SUCCESS (CTest 13/13).
+
+No source approval, dataset admission, real-corpus training, model activation or merge is authorized by this test request.

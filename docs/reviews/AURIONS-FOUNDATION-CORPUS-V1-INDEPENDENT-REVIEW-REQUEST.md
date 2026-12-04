@@ -90,3 +90,24 @@ The Independent Reviewer must not modify source files or perform implementation 
 ## 6. Authority boundary
 
 A reviewer verdict does not authorize source acquisition, data admission, real-corpus training, model activation, branch merge or milestone acceptance. Those remain separate gates.
+
+
+---
+
+## Addendum — follow-on source/candidate review assignment
+
+This addendum supersedes the earlier exact-head requirement for the follow-on slice. Review exact revision \`b42a1dbfd7e4f112d1ff6d95381b95d0ce77b4a3\` against base \`9009d612dd8b227247a32e7ddb6932f16e138d91\`.
+
+Candidate artifact: [workflow 47406936047](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936047), artifact ID \`15879778939\`. Inspect the downloaded artifact, not just the manifest.
+
+Review LOC, GSM8K, StrategyQA, Wikidata, OpenAlex and OASST1 source staging; candidate adapters; unified builder; source/licence digest checks; privacy/duplicate scanner; separate corpus-quality and cross-split reports; provenance binder; and existing admission/sealed-manifest boundary.
+
+The package has 12,118 candidates (10,007/268/1,843), 23 near-duplicate pairs within the corpus, one phone-like flag and 1,850 short records. Zero cross-split exact/near pairs were detected, but coverage is incomplete because short records are excluded. Verify this, inspect all flagged pairs and short-record samples, and do not describe the scan as contamination clearance. Independently assess the OASST veterinary-poisoning answer and its public helpline number.
+
+Review source rights, especially OASST1 contributor content, StrategyQA field exclusions, LOC author/edition/third-party content, and OpenAlex/Wikidata metadata-only scope. Source manifests still identify semantic verification and benchmark contamination as pending.
+
+Read governance and reviewer rules first. Preserve an independent plan before reading Builder self-review. Read-only review; report exact evidence, severity and verdict in a separate review artifact.
+
+Latest CI: candidate [47406936047](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936047) SUCCESS; baseline [47406936084](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936084) SUCCESS (140 passed / 18 subtests; provider 19 / 18); C++ Core [47406936229](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936229) SUCCESS (CTest 13/13).
+
+This is not Director acceptance, source authorization, dataset admission, real-corpus training authorization, model activation or merge.
