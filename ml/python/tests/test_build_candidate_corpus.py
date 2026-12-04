@@ -54,8 +54,8 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                 "source_item_id": "unk12345678",
                 "text_url": "https://tile.loc.gov/example.txt",
                 "rights_evidence_url": "https://www.loc.gov/item/unk12345678/",
-                "rights_statement_sha256": "a" * 64,
                 "rights_statement_text": "Public domain; free to use and reuse.",
+                "rights_statement_sha256": _sha(b"Public domain; free to use and reuse."),
             },
         }
         loc_zip = root / "loc.zip"
@@ -72,7 +72,8 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                 "commit": "1" * 40,
                 "repository": "https://github.com/openai/grade-school-math",
                 "license_url": "https://example.org/gsm8k/LICENSE",
-                "license_sha256": "b" * 64,
+                "license_sha256": _sha(b"MIT License"),
+                "readme_sha256": _sha(b"GSM8K dataset"),
             },
             "staged_at_utc": "2026-12-04T10:00:00Z",
             "splits": {
@@ -100,7 +101,8 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                 "commit": "2" * 40,
                 "repository": "https://github.com/eladsegal/strategyqa",
                 "license_url": "https://example.org/strategyqa/LICENSE",
-                "license_sha256": "c" * 64,
+                "license_sha256": _sha(b"MIT License"),
+                "readme_sha256": _sha(b"StrategyQA"),
                 "official_test_archive_url": "https://example.org/strategyqa.zip",
             },
             "staged_at_utc": "2026-12-04T10:00:00Z",
@@ -135,7 +137,7 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                 "query_sha256": "d" * 64,
                 "sparql_endpoint": "https://query.wikidata.org/sparql",
                 "license_url": "https://www.wikidata.org/wiki/Wikidata:Licensing",
-                "license_evidence_sha256": "e" * 64,
+                "license_evidence_sha256": _sha(b"CC0"),
             },
             "staged_at_utc": "2026-12-04T10:00:00Z",
             "sample": {"jsonl_sha256": _sha(wikidata_rows)},
@@ -163,7 +165,7 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                 "query_sha256": "f" * 64,
                 "api_url": "https://api.openalex.org/works",
                 "license_url": "https://example.org/openalex/license.md",
-                "license_evidence_sha256": "1" * 64,
+                "license_evidence_sha256": _sha(b"CC0"),
             },
             "staged_at_utc": "2026-12-04T10:00:00Z",
             "sample": {"jsonl_sha256": _sha(openalex_rows)},
@@ -209,7 +211,8 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                 "origin_ref": "https://example.org/oasst1/ready.trees.jsonl.gz",
                 "acquired_at": "2026-12-04T10:00:00Z",
             },
-            "license": {"license_ref": "https://example.org/oasst1/LICENSE", "license_sha256": "2" * 64},
+            "license": {"license_ref": "https://example.org/oasst1/LICENSE", "license_sha256": _sha(b"Apache License Version 2.0")},
+            "dataset_card": {"sha256": _sha(b"OASST1")},
             "transformations": ["oassst-filter-v1"],
             "splits": oasst_splits,
         }
@@ -260,8 +263,8 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                         "source_item_id": "unk12345678",
                         "text_url": "https://tile.loc.gov/example.txt",
                         "rights_evidence_url": "https://www.loc.gov/item/unk12345678/",
-                        "rights_statement_sha256": "b" * 64,
                         "rights_statement_text": "Public domain.",
+                        "rights_statement_sha256": _sha(b"Public domain."),
                     },
                 }
                 archive.writestr("loc-unk83015035-staging-manifest.json", json.dumps(loc_manifest))
