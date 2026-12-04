@@ -2,7 +2,7 @@
 
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `impl/experience-continuity`  
-**Exact code/test revision:** `c88f1ee0f54cb4167078bbd9602a0d62b460263c`  
+**Exact code/test revision:** `9e42d60e8d393cc9194aedd4619e5fa56e7dbbb1`  
 **Base dataset-infrastructure revision:** `9009d612dd8b227247a32e7ddb6932f16e138d91`  
 **Review role:** Independent Reviewer. Read-only.
 
@@ -44,6 +44,7 @@ Inspect corresponding workflows and tests under `.github/workflows/` and `ml/pyt
 3. **Security and governance**
    - Confirm no private conversations, personal files, credentials or secrets are ingested.
    - Inspect `corpus_quality.py`: verify reports never contain matched privacy/secret values; verify exact duplicate grouping, SimHash bands, short-record blocking, skipped-band incompleteness and pair-budget fail-closed behaviour. Confirm the scanner is not represented as comprehensive PII clearance.
+   - Independently inspect OASST1 licence scope, pinned files, message filters, omission of user/model identifiers, tree-disjoint split integrity, label thresholds, and whether 441 candidates/quality-screen flags are accurately reported. Verify the dataset's human ratings are not misrepresented as factual corrections.
    - Confirm all outputs remain quarantined and no source authorization, sealed manifest, admission or training bypass is created.
    - Identify any licence incompatibility, provenance gaps, leakage, privacy issue, brittle assumptions or false completion claim.
 4. **Architecture**
@@ -60,6 +61,10 @@ Inspect corresponding workflows and tests under `.github/workflows/` and `ml/pyt
 - LOC metadata discovery workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47344523144
 - LOC candidate discovery report: `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1-LOC-CANDIDATE-DISCOVERY-REPORT.md`
 - Quality screening method: `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1-QUALITY-SCREENING.md`
+- OASST1 source report: `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1-OASST1-QUALITY-REPORT.md`
+- OASST1 workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47348507931
+- Owned-model baseline: https://github.com/methaneex-oss/AURIONS/actions/runs/47348507887
+- C++ Core matrix: https://github.com/methaneex-oss/AURIONS/actions/runs/47348507919
 - Owned-model baseline: https://github.com/methaneex-oss/AURIONS/actions/runs/47332983564
 - C++ Core matrix: https://github.com/methaneex-oss/AURIONS/actions/runs/47333150936
 
