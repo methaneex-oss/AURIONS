@@ -34,6 +34,9 @@ class AdmissionDenied(RuntimeError):
 class AdmittedSource:
     source_ref: str
     source_content_sha256: str
+    source_origin_uri: str
+    license_or_terms_ref: str
+    license_or_terms_digest: str
     authorization_id: str
     authorization_record_digest: str
     approval_decision_ref: str
@@ -238,6 +241,11 @@ def admit_dataset(
                 raise AdmissionDenied("source origin provenance is invalid") from error
             if not isinstance(origin, dict):
                 raise AdmissionDenied("source origin provenance must be an object")
+            origin_uri = origin.get("origin_uri")
+            if (not isinstance(origin_uri, str) or not origin_uri.strip() or
+                    not (origin_uri.startswith("https://") or origin_uri.startswith("http://") or
+                         origin_uri.startswith("urn:"))):
+                raise AdmissionDenied("source origin provenance must contain a valid origin_uri")
             auth_content_digest = _digest(
                 authorization["source_content_sha256"], "authorized source digest"
             )
@@ -276,6 +284,9 @@ def admit_dataset(
             if (authorization["private_data_classification"] != "public" and
                     not authorization["private_data_authorization_ref"]):
                 raise AdmissionDenied("private/personal source lacks explicit authorization")
+            if (training_purpose == "foundation_pretraining" and
+                    authorization["private_data_classification"] != "public"):
+                raise AdmissionDenied("Foundation Corpus v1 excludes private/personal sources")
             if not authorization["license_or_terms_ref"]:
                 raise AdmissionDenied("source license/terms reference is missing")
             if authorization["project_ref"] != project_ref:
@@ -328,6 +339,9 @@ def admit_dataset(
             admitted.append(AdmittedSource(
                 source_ref=source["source_ref"],
                 source_content_sha256=content_digest,
+                source_origin_uri=origin_uri,
+                license_or_terms_ref=authorization["license_or_terms_ref"],
+                license_or_terms_digest=auth_terms_digest,
                 authorization_id=str(uuid.UUID(bytes=source["authorization_id"])),
                 authorization_record_digest=record_digest,
                 approval_decision_ref=authorization["decision_ref"],
