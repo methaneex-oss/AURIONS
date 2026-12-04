@@ -102,7 +102,6 @@
         "source_content_sha256",
         "source_artifact_ref",
         "source_origin",
-        "source_origin",
         "license_or_terms_ref",
         "license_or_terms_sha256",
         "authorization_id",
