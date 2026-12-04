@@ -1,0 +1,163 @@
+# Project Builder Self-Review — Foundation Corpus v1 Infrastructure
+
+**Role:** Project Builder self-review  
+**Code/test revision reviewed:** `9009d612dd8b227247a32e7ddb6932f16e138d91`  
+**Checkpoint documentation commit:** `fe20c9760134e7b1e869d09f04bc016609aeb105`  
+**Base revision:** `b1dc97bc010867d2645560350ee95459fe41ed4a`  
+**Scope:** Phase 0 architecture reconciliation and Phase 1 dataset record/serialization/admission-bound export infrastructure.
+
+This is Project Builder self-review. It is not an Independent Reviewer report, Blind Fresh Tester report or Project Director acceptance.
+
+## 1. Scope and repository understanding
+
+The Project Builder inspected the existing AURIONS README, One-Brain Product Charter, Brain/Inference Local-Cloud Contract, builder governance, MD-16 dataset rights contract, dataset rights persistence crosswalk, domain-payload schemas, existing admission code, artifact store, training implementation, and relevant tests before implementing the dataset slice.
+
+The implementation preserves:
+- C++ as the authoritative cognitive runtime.
+- Python as the dataset/training/experiment environment.
+- Existing memory, experience, belief, strategy and task state ownership.
+- Existing source authorization, sealed-manifest admission and content-addressed artifact mechanisms.
+- Existing owned-model training path and candidate quarantine.
+- One AURIONS identity across local/cloud inference.
+- Existing long-term multilingual decisions; English is a v1 release constraint only.
+
+No alternate rights registry, duplicate training implementation, provider-owned cognitive identity or new runtime action authority was introduced.
+
+## 2. Changed files
+
+The exact comparison from predecessor `b1dc97bc010867d2645560350ee95459fe41ed4a` to implementation/test revision `9009d612dd8b227247a32e7ddb6932f16e138d91` contains ten changed files:
+
+- `.github/workflows/model-baseline.yml`
+- `README.md`
+- `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1.md`
+- `ml/python/aurions_ml/admission.py`
+- `ml/python/aurions_ml/dataset_records.py`
+- `ml/python/aurions_ml/schemas/dataset-record-v1.schema.json`
+- `ml/python/aurions_ml/training.py`
+- `ml/python/tests/test_admission.py`
+- `ml/python/tests/test_admission_persistence.py`
+- `ml/python/tests/test_dataset_records.py`
+
+No C++ source file was modified. The C++ matrix was run as regression evidence against the exact branch revision.
+
+## 3. Implementation review
+
+### Record validator
+
+The runtime validator enforces the published record field set, supported record types, English v1 scope, record IDs, byte limits, source-artifact URI/content-digest binding, exact MD-16 source-origin object, timezone-qualified acquisition timestamp, canonical authorization UUID, rights digests/references, public sensitivity, synthetic-status distinction, quality metadata, domain-tag shape and split labels.
+
+Strict JSONL parsing rejects invalid UTF-8/JSON, duplicate object keys, duplicate record IDs, blank lines, oversized records and unknown fields. JSONL output uses canonical key ordering and atomic replacement.
+
+### Parquet
+
+Parquet support is optional and isolated behind lazy `pyarrow` import. The writer uses an explicit Arrow schema, bounded batches, a schema-version metadata key and atomic replacement. The explicit schema is necessary because an inferred first batch containing only null values would otherwise produce Arrow NullType columns and reject later non-null values.
+
+CI installs pinned `pyarrow==21.0.0` for the dataset tests. The core runtime does not acquire a mandatory Parquet dependency.
+
+### Admission boundary
+
+Staging serialization does not authorize training. Admitted export requires the existing `AdmissionResult` for `foundation_pretraining`, approved record quality, sensitivity zero, exact source and rights evidence match, all three split labels, non-empty split coverage, and source/content-hash split separation.
+
+The exporter streams records into JSONL/Parquet writers. If validation or final split coverage fails, the temporary file is not promoted over the destination.
+
+### Existing admission and model lineage
+
+The existing admission result now carries the canonical MD-16 source-origin JSON, licence/terms reference and digest. The training checkpoint lineage retains these fields. The foundation-pretraining policy is temporarily public-source-only, a conservative v1 builder proposal. It is narrower than MD-16's general private-source capability and must not be misrepresented as a separately owner-approved policy decision.
+
+## 4. Defects found during implementation and corrected
+
+1. **MD-16 source-origin mismatch:** The first draft assumed a top-level origin URI and acquisition timestamp. Repository inspection of the canonical domain-payload schema showed that MD-16 defines an exact `source_origin` object with `acquisition_method`, `origin_ref` and `acquired_at`. The implementation, admission result and tests were corrected to preserve and compare the exact object.
+2. **Test fixture drift:** An existing persistence fixture added `synthetic_test_fixture` inside the source-origin object, which was not part of the canonical MD-16 payload. The fixture was corrected rather than weakening the schema.
+3. **JSON Schema duplicate requirement:** The first schema transformation mapped two legacy origin fields to one new field but retained a duplicate `source_origin` entry in `required`. Schema validation exposed it; the duplicate was removed.
+4. **Parquet nullability inference:** Review identified that inferring Arrow schema from the first batch could lock all-null optional fields to NullType. A fixed Arrow schema was added and the test deliberately populates optional fields only in a later batch.
+5. **Source-level split aliasing:** Review identified that checking only source IDs could allow the same content digest under two source aliases to cross splits. Export now checks both source identity and source-content digest.
+
+The early CI failure was preserved as evidence; the later exact-revision run passed after corrections. No failure was hidden or represented as a pass.
+
+## 5. Verification evidence
+
+### Exact revision `9009d612dd8b227247a32e7ddb6932f16e138d91`
+
+**AURIONS owned-model baseline**
+- Run [47325926720](https://github.com/methaneex-oss/AURIONS/actions/runs/47325926720), run #217.
+- Conclusion: **SUCCESS**.
+- Python suite passed, including dataset schema validation, JSONL validation, actual Parquet round-trip and admitted-export checks, existing admission/persistence tests and training-worker regressions.
+- Provider runtime tests passed.
+- Model/causal masking/training/inference/resume tests passed.
+- C++ cognition/inference adapter build and admitted-candidate preview passed.
+- Existing synthetic smoke training, local checkpoint inference and quarantined artifact publication passed.
+
+**C++ Core**
+- Run [47325926800](https://github.com/methaneex-oss/AURIONS/actions/runs/47325926800), run #379.
+- Conclusion: **SUCCESS**.
+- GCC / Ubuntu 24.04: PASS.
+- Clang / Ubuntu 24.04: PASS.
+- GCC / Ubuntu 22.04: PASS.
+- GCC / ASan + UBSan / Ubuntu 24.04: PASS.
+
+No local test run is claimed. CI uses controlled synthetic fixtures. The existing smoke-training artifact remains synthetic-only, quarantined and non-activatable.
+
+## 6. Findings and residual risks
+
+### SR-DATA-01 — structured records are not yet rendered into existing training split artifacts
+**Severity:** High for end-to-end corpus training; not a defect in the bounded serialization milestone.  
+**Impact:** JSONL/Parquet output cannot yet be passed directly to `train_admitted_dataset`, which expects sealed manifest split artifacts in its existing text representation.  
+**Required next work:** deterministic record-to-training-text renderer, split-artifact registration, content digests and manifest/report/seal integration.  
+**Status:** OPEN; real-corpus training remains blocked.
+
+### SR-DATA-02 — no PII/sensitive-content scanner
+**Severity:** High before source admission.  
+**Impact:** A public source can still contain personal information or secrets. Sensitivity level zero is metadata, not proof that the content is safe.  
+**Required next work:** content inspection/redaction policy, PII detection, adversarial fixtures and independent verification before source admission.  
+**Status:** OPEN; no sources acquired or admitted.
+
+### SR-DATA-03 — no content deduplication or contamination auditing
+**Severity:** High before evaluation corpus construction.  
+**Impact:** Source-level hash split separation cannot detect copied passages, semantic duplicates, benchmark contamination or near-duplicate leakage across source IDs.  
+**Required next work:** normalized exact dedup, near-duplicate grouping, source-family split isolation, frozen held-out manifests and independent contamination report.  
+**Status:** OPEN.
+
+### SR-DATA-04 — no automatic quality scoring
+**Severity:** Medium before large-scale curation.  
+**Impact:** `quality.status=approved` and `quality.score` are externally supplied metadata; this module does not independently establish factual correctness, reasoning validity or source quality.  
+**Required next work:** defined review rubric, source-type-specific checks, independent evaluation and traceable quality reports.  
+**Status:** OPEN.
+
+### SR-DATA-05 — per-record-type completeness is not conditionally enforced
+**Severity:** Medium.  
+**Impact:** The schema allows a record marked `reasoning` or `experience` without every semantically expected field; quality review must catch this until a later schema version adds conditional requirements.  
+**Required next work:** add type-specific requirements for reasoning evidence, experience outcome and feedback correction fields, with matching JSON Schema and regression tests.  
+**Status:** OPEN.
+
+### SR-DATA-06 — public-only v1 profile is a conservative builder proposal
+**Severity:** Director policy confirmation required before expanding source scope.  
+**Impact:** The implementation rejects non-public sources for foundation pretraining even when a separate private-data authorization exists. This reduces privacy risk but is narrower than the user's broad answer "all legally authorized sources."  
+**Current handling:** v1 remains public-source-only as a fail-closed implementation boundary; the existing MD-16 general private-source capability remains unchanged for other purposes.  
+**Status:** PROPOSED V1 RESTRICTION; not represented as a new owner-approved policy decision.
+
+### SR-DATA-07 — owner preference profile is separate from public foundation corpus
+**Severity:** Informational boundary.  
+**Impact:** User-specific response style/preferences must not be inferred by dumping private conversations into the foundation corpus.  
+**Required next work:** separate owner-scoped preference/memory mechanism with consent, retention, privacy and revision controls.  
+**Status:** OUTSIDE THIS MILESTONE.
+
+### SR-DATA-08 — no actual corpus or capability result
+**Severity:** Blocking for claiming dataset completion or useful model competence.  
+**Impact:** No licensed sources were acquired, no real records admitted, no real corpus trained, and no held-out task-level capability improvement measured.  
+**Required next work:** source discovery and rights review, curated acquisition, full contamination controls, manifest admission, real training and independent task evaluation.  
+**Status:** OPEN / NOT STARTED.
+
+## 7. Self-review verdict
+
+**Project Builder self-review: BOUNDED IMPLEMENTATION SLICE VERIFIED.**
+
+- Phase 0 architecture reconciliation: complete for this bounded task.
+- Phase 1 record schema and JSONL/Parquet/admitted-export infrastructure: implemented and CI-verified.
+- Existing C++ and model workflows: exact-head CI success.
+- Full Foundation Corpus v1: not built.
+- Real-corpus training: not started.
+- Independent Reviewer: pending.
+- Blind Fresh Tester: pending.
+- Project Director acceptance: pending.
+
+The next work package should be the reproducible preprocessing bridge, but it must not start source acquisition or real training until rights, PII, quality, deduplication, split-isolation and manifest-seal requirements are implemented and independently checked.
