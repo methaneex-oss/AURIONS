@@ -86,7 +86,7 @@ class CorpusQualityTests(unittest.TestCase):
             source = Path(directory) / "candidate.jsonl"
             report_path = Path(directory) / "quality.json"
             source.write_text(
-                json.dumps({"record_id": "cli-record", "text": text}) + "\\n",
+                json.dumps({"record_id": "cli-record", "text": text}) + "\n",
                 encoding="utf-8",
             )
             self.assertEqual(main(["--input", str(source), "--output", str(report_path)]), 0)
