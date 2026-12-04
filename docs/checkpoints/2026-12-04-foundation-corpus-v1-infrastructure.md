@@ -42,7 +42,7 @@ The implementation reuses the existing mechanisms rather than creating a paralle
 
 The `AdmittedSource` result now carries the canonical MD-16 source-origin object, licence/terms reference and digest. Those values are preserved in candidate lineage and checked against each structured record during admitted export. Foundation-pretraining admission uses a conservative public-source-only profile; the general MD-16 private-source authorization mechanism remains available for other purposes, but is not used by this v1 profile.
 
-The user's English-only v1 scope does not supersede the longer-term multilingual direction in MD-06/MD-14.
+The user's English-only v1 scope does not supersede the longer-term multilingual direction in MD-06/MD-14. The public-source-only foundation profile is a conservative Project Builder proposal, not a separately owner-approved policy decision; Director confirmation is required before treating it as settled or broadening source scope.
 
 ## 4. Implemented infrastructure
 
@@ -155,6 +155,9 @@ The owner's interaction preferences (for example, response depth, communication 
 - Real-corpus training: **NOT STARTED**.
 - Independent Reviewer: **PENDING**.
 - Blind Fresh Tester: **PENDING**.
-- Project Director acceptance: **PENDING**.
+- Project Director acceptance: **PENDING**
+- Independent Reviewer request: [issue #44](https://github.com/methaneex-oss/AURIONS/issues/44)
+- Blind Fresh Tester request: [issue #45](https://github.com/methaneex-oss/AURIONS/issues/45)
+- No pull request was opened: the implementation branch is a long-lived branch with no clean integration PR base for this bounded change. Review is requested against the exact predecessor/head comparison recorded above..
 
 This checkpoint records the exact implementation and evidence. It does not claim that AURIONS Foundation Corpus v1 exists as a populated dataset or that the full dataset execution plan is complete.
