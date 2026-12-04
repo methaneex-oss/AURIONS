@@ -226,3 +226,14 @@ def test_identical_source_content_cannot_cross_splits_under_alias_ids(tmp_path: 
     with pytest.raises(DatasetRecordError, match="more than one split"):
         write_admitted_jsonl([first, second, third], tmp_path / "alias-leak.jsonl", admission)
     assert not (tmp_path / "alias-leak.jsonl").exists()
+
+
+
+def test_foundation_export_rejects_other_training_purposes(tmp_path: Path):
+    from dataclasses import replace
+
+    records = [_record(60, "train"), _record(61, "validation"), _record(62, "held_out")]
+    admission = replace(_admission(records), training_purpose="evaluation")
+    with pytest.raises(DatasetRecordError, match="requires foundation_pretraining"):
+        write_admitted_jsonl(records, tmp_path / "wrong-purpose.jsonl", admission)
+    assert not (tmp_path / "wrong-purpose.jsonl").exists()
