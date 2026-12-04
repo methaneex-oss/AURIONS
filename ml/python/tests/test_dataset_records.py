@@ -248,3 +248,10 @@ def test_foundation_export_rejects_other_training_purposes(tmp_path: Path):
     with pytest.raises(DatasetRecordError, match="requires foundation_pretraining"):
         write_admitted_jsonl(records, tmp_path / "wrong-purpose.jsonl", admission)
     assert not (tmp_path / "wrong-purpose.jsonl").exists()
+
+
+
+def test_source_origin_accepts_timezone_qualified_non_utc_timestamp():
+    record = _record(101, "train")
+    record["source"]["source_origin"]["acquired_at"] = "2026-12-04T01:00:00+01:00"
+    assert validate_record(record)["source"]["source_origin"]["acquired_at"].endswith("+01:00")
