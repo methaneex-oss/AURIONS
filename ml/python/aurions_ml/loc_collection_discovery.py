@@ -73,7 +73,12 @@ def _values(value: Any) -> list[str]:
 
 
 def _creator_values(row: dict[str, Any], item: dict[str, Any]) -> list[str]:
-    raw = item.get("contributors") or row.get("contributor_names") or row.get("contributor")
+    raw = (
+        item.get("contributors")
+        or item.get("contributor_names")
+        or row.get("contributor_names")
+        or row.get("contributor")
+    )
     if isinstance(raw, str):
         return [raw]
     values = []
@@ -127,7 +132,15 @@ def _candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
         lccn = lccn[0] if lccn else None
     title = item.get("title") or row.get("title")
     creators = _creator_values(row, item)
-    dates = _values(row.get("date") or row.get("dates") or item.get("created_published") or item.get("date"))
+    raw_dates = (
+        row.get("date")
+        or row.get("dates")
+        or item.get("created_published")
+        or item.get("date")
+    )
+    dates = _values(raw_dates)
+    if not dates and isinstance(raw_dates, dict):
+        dates = _values(raw_dates.get("label") or raw_dates.get("date") or raw_dates.get("value"))
     languages = _values(row.get("language") or item.get("language"))
     rights = _values(row.get("rights") or item.get("rights"))
     if not isinstance(lccn, str) or not lccn.strip():
