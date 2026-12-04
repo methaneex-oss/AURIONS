@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurions.invalid/schemas/dataset-record-v1.schema.json",
+  "title": "AURIONS Foundation Corpus v1 record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "record_id",
+    "record_type",
+    "language",
+    "text",
+    "source",
+    "sensitivity",
+    "synthetic_status",
+    "quality"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "aurions.dataset-record.v1"
+    },
+    "record_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
+    "record_type": {
+      "enum": [
+        "knowledge",
+        "instruction",
+        "reasoning",
+        "experience",
+        "feedback"
+      ]
+    },
+    "language": {
+      "const": "en"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000000
+    },
+    "task": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1000000
+    },
+    "context": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1000000
+    },
+    "expected_output": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1000000
+    },
+    "reasoning_evidence": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1000000
+    },
+    "outcome": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1000000
+    },
+    "feedback": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1000000
+    },
+    "domain_tags": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_ref",
+        "source_content_sha256",
+        "source_artifact_ref",
+        "origin_uri",
+        "acquired_at_utc",
+        "license_or_terms_ref",
+        "license_or_terms_sha256",
+        "authorization_id",
+        "authorization_record_digest",
+        "approval_decision_ref",
+        "transformation_refs"
+      ],
+      "properties": {
+        "source_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "source_content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_artifact_ref": {
+          "type": "string",
+          "pattern": "^artifact://sha256/[0-9a-f]{64}$"
+        },
+        "origin_uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "acquired_at_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "license_or_terms_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "license_or_terms_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "authorization_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "authorization_record_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "approval_decision_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "transformation_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      }
+    },
+    "sensitivity": {
+      "const": 0
+    },
+    "synthetic_status": {
+      "enum": [
+        "original_source",
+        "simulation",
+        "synthetic_example"
+      ]
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "score",
+        "review_ref"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ]
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "review_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        }
+      }
+    },
+    "split": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "train",
+        "validation",
+        "held_out",
+        null
+      ]
+    }
+  }
+}
