@@ -14,8 +14,9 @@
 | StrategyQA | 2,044 questions; 68,109 question/decomposition words | 226 frozen dev; 489 unlabeled blind test questions | Multi-hop reasoning and human-written decompositions |
 | Wikidata | 25 entities; 806 referenced non-deprecated claims | Not split yet | CC0 structured factual relations and provenance |
 | OpenAlex | 100 unique scholarly works; DOI/title/topics/citation/reference metadata | Not split yet | CC0 scholarly knowledge graph metadata; abstracts and author personal fields excluded |
+| OpenAssistant OASST1 | 364 human-generated English conversation candidates; 90,462 word-like units | 42 validation; 35 held-out | Human-reviewed instruction/conversation examples with numeric feedback labels; user IDs, model names and synthetic messages excluded |
 
-The three natural-language training candidates total approximately **924,240 word-like units** before tokenizer-specific tokenization: LOC 76,810 + GSM8K 779,321 + StrategyQA 68,109. This excludes Wikidata and OpenAlex structured metadata and all validation/test material. The count is a reproducible whitespace/word-pattern metric, not a tokenizer token count.
+The natural-language training candidates now total approximately **1,014,702 word-like units** before tokenizer-specific tokenization: LOC 76,810 + GSM8K 779,321 + StrategyQA 68,109 + OASST1 90,462. This excludes Wikidata and OpenAlex structured metadata and all validation/test material. The count is a reproducible word-pattern metric, not a tokenizer token count. OASST1 is still pending human review and source authorization.
 
 ## 2. Exact source reports and artifacts
 
@@ -38,6 +39,17 @@ The three natural-language training candidates total approximately **924,240 wor
 - OpenAlex: [OpenAlex quality report](AURIONS-FOUNDATION-CORPUS-V1-OPENALEX-QUALITY-REPORT.md)
   - Workflow run [47332963927](https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927), artifact ID `15840285564`.
   - 100 metadata records; JSONL SHA-256: `1c3fc7ce933f36446d953dd715ecf4cb52cc1eddea2a098ba14587819635c56e`.
+
+- OpenAssistant OASST1: [OASST1 source quality report](AURIONS-FOUNDATION-CORPUS-V1-OASST1-QUALITY-REPORT.md)
+  - Pinned revision: `fdf72ae0827c1cda404aff25b6603abec9e3399b`.
+  - Workflow run [47348507931](https://github.com/methaneex-oss/AURIONS/actions/runs/47348507931), artifact ID `15849410983`.
+  - 10,364 ready trees scanned; 1,086 messages retained; 441 conversation candidates.
+  - Candidate counts: 364 train, 42 validation, 35 held-out.
+  - Train candidate JSONL SHA-256: `3304b1f3751c3d33a5d83d6603ee6114eca3205bd4d31363db1767fb13e7d497`.
+  - Validation candidate JSONL SHA-256: `2d8c5bdef1023eb1b0e9e0ca37ac1234c2e805b1839f6120e4f32871bb274619`.
+  - Held-out candidate JSONL SHA-256: `367f33dbe11accb11b41779677ac52141043de4fc4a59bf6209c5029ac893be4`.
+  - Privacy/duplicate screen: all splits scan-complete; four near-duplicate train pairs, one phone-like held-out flag, eleven short records; no exact duplicates. All splits remain blocked pending review.
+  - Pinned LICENSE SHA-256: `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4`.
 
 - StrategyQA: [StrategyQA quality report](AURIONS-FOUNDATION-CORPUS-V1-STRATEGYQA-QUALITY-REPORT.md)
   - Workflow run [47331921769](https://github.com/methaneex-oss/AURIONS/actions/runs/47331921769), artifact ID `15839784175`.
