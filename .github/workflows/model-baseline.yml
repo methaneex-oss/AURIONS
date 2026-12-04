@@ -40,7 +40,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
-          python -m pip install numpy==2.2.6 pytest==9.0.2 jsonschema[format]==4.26.0
+          python -m pip install numpy==2.2.6 pytest==9.0.2 jsonschema[format]==4.26.0 pyarrow==21.0.0
 
       - name: Test configurable model provider runtime
         env:
