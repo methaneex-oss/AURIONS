@@ -6,10 +6,12 @@ evaluation-only and is never exported as training data by this tool.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import re
 import sys
+from decimal import Decimal, InvalidOperation, localcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,51 @@ def _reject_duplicate_keys(pairs):
     return result
 
 
+def _evaluate_numeric_expression(node: ast.AST) -> Decimal:
+    if isinstance(node, ast.Expression):
+        return _evaluate_numeric_expression(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return Decimal(str(node.value))
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        value = _evaluate_numeric_expression(node.operand)
+        return value if isinstance(node.op, ast.UAdd) else -value
+    if isinstance(node, ast.BinOp):
+        left = _evaluate_numeric_expression(node.left)
+        right = _evaluate_numeric_expression(node.right)
+        if isinstance(node.op, ast.Add):
+            return left + right
+        if isinstance(node.op, ast.Sub):
+            return left - right
+        if isinstance(node.op, ast.Mult):
+            return left * right
+        if isinstance(node.op, ast.Div):
+            return left / right
+        if isinstance(node.op, ast.FloorDiv):
+            return left // right
+    raise ValueError("unsupported expression node")
+
+
+def verify_calculation_annotations(answer: str) -> tuple[int, list[str]]:
+    """Verify every <<left=right>> numeric annotation without executing code."""
+    if answer.count("<<") != answer.count(">>"):
+        return 0, ["unbalanced calculation annotation delimiters"]
+    annotations = re.findall(r"<<([^<>]+)>>", answer)
+    failures = []
+    for annotation in annotations:
+        try:
+            left, right = annotation.split("=", 1)
+            with localcontext() as context:
+                context.prec = 28
+                actual = _evaluate_numeric_expression(ast.parse(left.strip(), mode="eval"))
+                expected = _evaluate_numeric_expression(ast.parse(right.strip(), mode="eval"))
+            tolerance = Decimal("1e-8") * max(Decimal(1), abs(expected))
+            if abs(actual - expected) > tolerance:
+                failures.append(f"{annotation!r}: evaluated {actual} but annotated {expected}")
+        except (SyntaxError, ValueError, InvalidOperation, ZeroDivisionError, ArithmeticError) as error:
+            failures.append(f"{annotation!r}: {type(error).__name__}")
+    return len(annotations), failures
+
+
 def _read_jsonl(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]], dict[str, Any]]:
     try:
         raw = path.read_bytes()
@@ -45,6 +92,7 @@ def _read_jsonl(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]], di
     rows = []
     seen_questions = set()
     calculation_annotations = 0
+    verified_calculation_annotations = 0
     for line_number, line in enumerate(content.splitlines(), start=1):
         if not line.strip():
             raise GSM8KStagingError(f"{split} split contains blank line {line_number}")
@@ -66,7 +114,14 @@ def _read_jsonl(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]], di
         if normalized in seen_questions:
             raise GSM8KStagingError(f"{split} split contains duplicate normalized question at line {line_number}")
         seen_questions.add(normalized)
-        calculation_annotations += len(re.findall(r"<<[^<>]+>>", answer))
+        annotation_count, annotation_failures = verify_calculation_annotations(answer)
+        if annotation_failures:
+            raise GSM8KStagingError(
+                f"{split} line {line_number} has invalid calculation annotations: "
+                + "; ".join(annotation_failures[:3])
+            )
+        calculation_annotations += annotation_count
+        verified_calculation_annotations += annotation_count
         rows.append(row)
     if not rows:
         raise GSM8KStagingError(f"{split} split is empty")
@@ -76,6 +131,8 @@ def _read_jsonl(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]], di
         "sha256": hashlib.sha256(raw).hexdigest(),
         "unique_question_count": len(seen_questions),
         "calculation_annotation_count": calculation_annotations,
+        "calculation_annotation_verified_count": verified_calculation_annotations,
+        "calculation_annotation_mismatch_count": 0,
         "blank_line_count": 0,
     }
     return raw, rows, metrics
@@ -130,6 +187,7 @@ def stage_gsm8k(source_dir: Path, output_dir: Path, *, commit: str = EXPECTED_CO
             "jsonl_structure": "pass",
             "required_fields": "pass",
             "final_answer_marker": "pass",
+            "calculation_annotations": "all arithmetic annotations independently evaluated and matched",
             "duplicate_question_within_split": "pass",
             "independent_solution_verification": "pending",
             "documented_source_residual_disagreement": "1.7% reported in dataset card/paper; exact item review required",
