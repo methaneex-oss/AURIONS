@@ -2,7 +2,7 @@
 
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `impl/experience-continuity`  
-**Exact code/test revision:** `597b1fdb78c47c74b687d3ae57a03cf93c05281c`  
+**Exact code/test revision:** `b84383fd93f089b8b1a01f6c92c6126e949f258c`  
 **Base dataset-infrastructure revision:** `9009d612dd8b227247a32e7ddb6932f16e138d91`  
 **Review role:** Independent Reviewer. Read-only.
 
@@ -56,6 +56,8 @@ Inspect corresponding workflows and tests under `.github/workflows/` and `ml/pyt
 - Wikidata workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47330830276
 - StrategyQA workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47331921769
 - OpenAlex workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927
+- LOC metadata discovery workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47344523144
+- LOC candidate discovery report: `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1-LOC-CANDIDATE-DISCOVERY-REPORT.md`
 - Owned-model baseline: https://github.com/methaneex-oss/AURIONS/actions/runs/47332983564
 - C++ Core matrix: https://github.com/methaneex-oss/AURIONS/actions/runs/47333150936
 
