@@ -32,7 +32,7 @@ jobs:
         env:
           PYTHONPATH: ml/python
         run: |
-          python -m aurions_ml.loc_source_inspection \
+          python ml/python/aurions_ml/loc_source_inspection.py \
             --lccn unk83015035 \
             --output artifacts/loc-unk83015035-preflight.json
 
