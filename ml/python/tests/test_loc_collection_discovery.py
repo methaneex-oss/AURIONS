@@ -37,6 +37,32 @@ class LOCCollectionDiscoveryTests(unittest.TestCase):
         self.assertEqual(candidate["creator_death_year"], 1930)
         self.assertTrue(candidate["fulltext_url"].endswith(".txt"))
 
+    def test_accepts_actual_loc_metadata_envelope_with_unknown_author_lifespan(self):
+        row = {
+            "id": "http://www.loc.gov/item/17017123/",
+            "number_lccn": ["17017123"],
+            "title": 'Spiritual visitors. By the author of "Musings of an invalid."',
+            "contributor": ["townsend, frederic"],
+            "date": "1854",
+            "dates": ["1854-01-01T00:00:00Z"],
+            "language": ["english"],
+            "resources": [{
+                "djvu_text_file": "https://tile.loc.gov/storage-services/public/gdcmassbookdig/spiritualvisitor00town/spiritualvisitor00town_djvu.txt"
+            }],
+            "item": {
+                "title": 'Spiritual visitors. By the author of "Musings of an invalid."',
+                "call_number": "PR",
+                "contributors": [],
+            },
+        }
+        candidate, reason = _candidate(row)
+        self.assertEqual(reason, "candidate")
+        self.assertIsNotNone(candidate)
+        self.assertEqual(candidate["publication_year"], 1854)
+        self.assertEqual(candidate["creator_name"], "townsend, frederic")
+        self.assertIsNone(candidate["creator_death_year"])
+        self.assertEqual(candidate["creator_lifespan_status"], "authority_lookup_required")
+
     def test_rejects_late_death_multiple_creators_and_non_english(self):
         late = _row(1)
         late["item"]["contributor_names"] = ["Author, 1880-1960."]
