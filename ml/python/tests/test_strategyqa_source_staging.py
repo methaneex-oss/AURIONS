@@ -52,7 +52,7 @@ class StrategyQASourceStagingTests(unittest.TestCase):
             train = json.loads((output / "train-allowed.jsonl").read_text().splitlines()[0])
             self.assertEqual(set(train), {"qid", "question", "answer", "decomposition"})
             self.assertEqual(manifest["splits"]["train"]["record_count"], 1)
-            self.assertEqual(manifest["splits"]["dev"]["usage"], "frozen_validation_evaluation_only_never_training")
+            self.assertEqual(manifest["splits"]["dev"]["usage"], "frozen_validation_only_never_training")
             self.assertEqual(manifest["field_policy"]["excluded"], ["facts", "term", "description", "evidence"])
             self.assertFalse(manifest["review_state"]["training_authorized"])
 
