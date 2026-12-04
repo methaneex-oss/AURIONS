@@ -160,6 +160,6 @@ def test_experience_and_feedback_records_require_outcome_and_feedback():
 
 def test_all_three_splits_must_be_present_and_non_empty():
     with pytest.raises(TrainingTextRenderError, match="exactly train"):
-        render_training_splits({"train": [], "validation": [], "held_out": []})
+        render_training_splits({"train": [], "validation": []})
     with pytest.raises(TrainingTextRenderError, match="train split is empty"):
         render_training_splits({"train": [], "validation": [_record(19, "validation")], "held_out": [_record(20, "held_out")]})
