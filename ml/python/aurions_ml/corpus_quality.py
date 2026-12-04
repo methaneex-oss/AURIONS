@@ -6,11 +6,15 @@ matched personal/secret values. Any signal or incomplete scan requires review.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
+import json
 import re
+import sys
 import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = "aurions.corpus-quality-screen.v1"
@@ -235,3 +239,49 @@ def screen_corpus(
             "A completed screen does not replace human review, benchmark-contamination analysis or source authorization.",
         ],
     }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", required=True, type=Path, help="Candidate JSONL file")
+    parser.add_argument("--output", required=True, type=Path, help="JSON screening report path")
+    args = parser.parse_args(argv)
+
+    def records():
+        with args.input.open("r", encoding="utf-8", newline="") as stream:
+            for line_number, line in enumerate(stream, start=1):
+                if not line.strip():
+                    raise CorpusQualityError(f"blank input line: {line_number}")
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise CorpusQualityError(f"invalid JSON on line {line_number}") from error
+                if not isinstance(row, dict):
+                    raise CorpusQualityError(f"input line {line_number} is not an object")
+                yield {"record_id": row.get("record_id"), "text": row.get("text")}
+
+    try:
+        report = screen_corpus(records())
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        temporary = args.output.with_name(args.output.name + ".tmp")
+        temporary.write_text(
+            json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(args.output)
+    except (CorpusQualityError, OSError) as error:
+        print(f"corpus quality screen failed: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps({
+        "record_count": report["record_count"],
+        "scan_complete": report["scan_complete"],
+        "privacy_flagged_record_count": report["privacy_flagged_record_count"],
+        "exact_duplicate_group_count": report["exact_duplicate_group_count"],
+        "near_duplicate_pair_count": report["near_duplicate_pair_count"],
+        "approval_state": report["approval_state"],
+    }, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
