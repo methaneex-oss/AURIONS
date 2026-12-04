@@ -11,6 +11,7 @@ import hashlib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
+from .artifact_store import ArtifactRef, ArtifactStore
 from .dataset_records import DatasetRecordError, validate_record
 
 SPLITS = ("train", "validation", "held_out")
@@ -165,3 +166,30 @@ def render_training_splits(
         )
 
     return rendered
+
+
+def store_rendered_training_splits(
+    rendered_splits: Mapping[str, RenderedTrainingSplit],
+    artifact_store: ArtifactStore,
+) -> dict[str, ArtifactRef]:
+    """Persist exact rendered bytes in the content-addressed artifact store.
+
+    The caller must register each returned artifact reference in the sealed
+    manifest's derived_artifact_refs and the relevant source transformation
+    lineage before admission. This function does not create or seal a manifest.
+    """
+    if set(rendered_splits) != set(SPLITS):
+        raise TrainingTextRenderError("exactly train, validation and held_out renders are required")
+    stored: dict[str, ArtifactRef] = {}
+    for split in SPLITS:
+        rendered = rendered_splits[split]
+        if rendered.split_type != split or rendered.transformation_ref != TRANSFORMATION_REF:
+            raise TrainingTextRenderError(f"{split}: rendered split identity/transform mismatch")
+        digest = hashlib.sha256(rendered.content).hexdigest()
+        if digest != rendered.content_sha256 or rendered.record_count < 1:
+            raise TrainingTextRenderError(f"{split}: rendered bytes failed digest/count verification")
+        artifact = artifact_store.put_bytes(rendered.content)
+        if artifact.sha256 != digest or artifact.size_bytes != len(rendered.content):
+            raise TrainingTextRenderError(f"{split}: content-addressed artifact receipt mismatch")
+        stored[split] = artifact
+    return stored
