@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from aurions_ml.strategyqa_source_staging import (
+    EXPECTED_COMMIT,
+    StrategyQAStagingError,
+    stage_strategyqa,
+)
+
+
+def _row(qid: str, question: str):
+    return {
+        "qid": qid,
+        "term": "Wikipedia term to exclude",
+        "description": "Potentially third-party description to exclude",
+        "question": question,
+        "answer": True,
+        "facts": ["Wikipedia-derived fact to exclude"],
+        "decomposition": ["What is the first intermediate fact?", "Does it imply the answer?"],
+        "evidence": [["Wikipedia paragraph id"]],
+    }
+
+
+def _fixture(root: Path, train_qid: str = "train-1", dev_qid: str = "dev-1"):
+    (root / "LICENSE").write_text(
+        "MIT License\n\nCopyright (c) 2021 Elad Segal\nPermission is hereby granted.\n",
+        encoding="utf-8",
+    )
+    (root / "README.md").write_text(
+        "The official StrategyQA dataset files are documented here.",
+        encoding="utf-8",
+    )
+    data = root / "data" / "strategyqa"
+    data.mkdir(parents=True)
+    (data / "train.json").write_text(json.dumps([_row(train_qid, "Does A imply B?")]), encoding="utf-8")
+    (data / "dev.json").write_text(json.dumps([_row(dev_qid, "Does C imply D?")]), encoding="utf-8")
+
+
+class StrategyQASourceStagingTests(unittest.TestCase):
+    def test_stages_only_question_answer_and_decomposition(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            output = Path(directory) / "output"
+            source.mkdir()
+            _fixture(source)
+            manifest = stage_strategyqa(source, output)
+            train = json.loads((output / "train-allowed.jsonl").read_text().splitlines()[0])
+            self.assertEqual(set(train), {"qid", "question", "answer", "decomposition"})
+            self.assertEqual(manifest["splits"]["train"]["record_count"], 1)
+            self.assertEqual(manifest["splits"]["dev"]["usage"], "frozen_validation_evaluation_only_never_training")
+            self.assertEqual(manifest["field_policy"]["excluded"], ["facts", "term", "description", "evidence"])
+            self.assertFalse(manifest["review_state"]["training_authorized"])
+
+    def test_rejects_train_dev_qid_leakage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source, train_qid="same", dev_qid="same")
+            with self.assertRaisesRegex(StrategyQAStagingError, "qid leakage"):
+                stage_strategyqa(source, Path(directory) / "output")
+
+    def test_rejects_non_boolean_answer_and_short_decomposition(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            data = source / "data" / "strategyqa" / "train.json"
+            row = _row("train-1", "Does A imply B?")
+            row["answer"] = "true"
+            data.write_text(json.dumps([row]), encoding="utf-8")
+            with self.assertRaisesRegex(StrategyQAStagingError, "answer must be boolean"):
+                stage_strategyqa(source, Path(directory) / "output")
+
+            row = _row("train-1", "Does A imply B?")
+            row["decomposition"] = ["Only one step"]
+            data.write_text(json.dumps([row]), encoding="utf-8")
+            with self.assertRaisesRegex(StrategyQAStagingError, "at least two"):
+                stage_strategyqa(source, Path(directory) / "output")
+
+    def test_rejects_unpinned_source_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            with self.assertRaisesRegex(StrategyQAStagingError, "pinned upstream revision"):
+                stage_strategyqa(source, Path(directory) / "output", commit="wrong")
+
+
+if __name__ == "__main__":
+    unittest.main()
