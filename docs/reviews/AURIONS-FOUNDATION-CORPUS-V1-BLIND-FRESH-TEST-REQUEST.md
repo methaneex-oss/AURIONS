@@ -172,3 +172,14 @@ Read governance and Blind Fresh Tester rules. Preserve an independent test plan 
 Latest CI: candidate [47406936047](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936047) SUCCESS; baseline [47406936084](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936084) SUCCESS (140 passed / 18 subtests; provider 19 / 18); C++ Core [47406936229](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936229) SUCCESS (CTest 13/13).
 
 No source approval, dataset admission, real-corpus training, model activation or merge is authorized by this test request.
+
+
+---
+
+## Addendum — renderer blind-test scope at current exact head
+
+Test exact revision \`bdc8631e625b885c2e1483598d88ac3884e69955\`. Add \`training_text_renderer.py\` and \`test_training_text_renderer.py\` to the independent test scope.
+
+Verify deterministic bytes and SHA-256; approved/public/original-source enforcement; type-specific instruction/reasoning/experience/feedback requirements; held-out reasoning without gold labels; metadata omission; all-three-splits requirements; global duplicate IDs; source-ref/content-digest split isolation; and no promotion of invalid records. Verify that the renderer only prepares artifacts and cannot create admission, authorization or seals. Confirm the later manifest must bind each rendered artifact into derived-artifact and source transformation lineage.
+
+Exact-head CI: baseline [47407907441](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907441) SUCCESS (150 Python tests, 18 subtests; provider 19 tests, 18 subtests); C++ Core [47407907351](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907351) SUCCESS (13/13 CTest).

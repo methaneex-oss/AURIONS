@@ -111,3 +111,14 @@ Read governance and reviewer rules first. Preserve an independent plan before re
 Latest CI: candidate [47406936047](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936047) SUCCESS; baseline [47406936084](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936084) SUCCESS (140 passed / 18 subtests; provider 19 / 18); C++ Core [47406936229](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936229) SUCCESS (CTest 13/13).
 
 This is not Director acceptance, source authorization, dataset admission, real-corpus training authorization, model activation or merge.
+
+
+---
+
+## Addendum — renderer review scope at current exact head
+
+Review current exact revision \`bdc8631e625b885c2e1483598d88ac3884e69955\` against base \`9009d612dd8b227247a32e7ddb6932f16e138d91\`. In addition to the prior source/candidate scope, inspect \`ml/python/aurions_ml/training_text_renderer.py\` and its tests.
+
+Assess approved/public/original-source gates; type-specific field requirements; blind held-out reasoning behavior; deterministic serialization; metadata exclusion; all-split non-emptiness; global ID and source/digest split isolation; and the renderer's handoff to manifest construction. It must not create source authorization or bypass admission. Confirm that output artifacts are registered in both \`derived_artifact_refs\` and source \`transformation_lineage_refs\` before sealing.
+
+Exact-head CI: baseline [47407907441](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907441) SUCCESS (150 Python tests, 18 subtests; provider 19 tests, 18 subtests); C++ Core [47407907351](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907351) SUCCESS (13/13 CTest).

@@ -196,3 +196,27 @@ The train seed is only about 1.15 million word-like units. This is a small pilot
 - C++ Core [47406936229](https://github.com/methaneex-oss/AURIONS/actions/runs/47406936229): SUCCESS; CTest 13/13.
 
 **Builder verdict:** candidate conversion/package infrastructure implemented and exact-revision CI-verified; corpus quality and rights remain BLOCKED. Independent Reviewer (#46), Blind Fresh Tester (#47), human review, source authorization, canonical admission/seal, real-corpus training and Director acceptance remain pending. The synthetic smoke checkpoint is not real-corpus training.
+
+
+---
+
+## Follow-on self-review — deterministic training-text renderer
+
+**Exact code/test revision:** \`bdc8631e625b885c2e1483598d88ac3884e69955\`  
+**Base:** \`b42a1dbfd7e4f112d1ff6d95381b95d0ce77b4a3\`
+
+Added \`training_text_renderer.py\` and regression tests. The renderer:
+- accepts only canonical records that validate, have approved quality, public sensitivity level zero and \`original_source\` status;
+- enforces type-specific requirements for instruction, reasoning, experience and feedback records;
+- allows blind held-out reasoning records to omit expected answers/evidence rather than inventing labels;
+- requires all three non-empty splits and rejects duplicate IDs, source references or source-content digests across splits;
+- deterministically renders semantic fields and source text while omitting source/licence/authorization metadata from model input;
+- returns split bytes, SHA-256, record counts, source references/digests and the transformation reference \`aurions-record-to-training-text-v1\`.
+
+Exact-head CI: [owned-model baseline 47407907441](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907441) SUCCESS; Python **150 passed, 18 subtests passed**; provider runtime **19 passed, 18 subtests passed**; existing C++ adapter and synthetic-only quarantined smoke passed. [C++ Core 47407907351](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907351) SUCCESS; CTest **13/13**.
+
+The renderer is a pre-manifest transformation, not an admission bypass. Its outputs still need to be stored as content-addressed artifacts and referenced by both the sealed manifest's \`derived_artifact_refs\` and the source \`transformation_lineage_refs\`. The existing \`admit_dataset\` and \`train_admitted_dataset\` gates remain authoritative. No manifest authoring/sealing or source authorization was created by this slice.
+
+The current training implementation remains a tiny random-initialized decoder smoke path (width 48, 2 layers, context 2048, 512-token vocabulary, 60 default steps), not a capable foundation model. This renderer does not change that architecture or establish JARVIS/FRIDAY-level capability.
+
+**Builder verdict:** deterministic renderer implemented and exact-head CI-verified. Source authorization, manifest/seal assembly, real-corpus training and independent clearance remain pending.
