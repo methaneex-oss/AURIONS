@@ -1,0 +1,98 @@
+"""Fetch and fingerprint one Library of Congress item record without downloading content.
+
+This is a metadata-only rights/availability preflight. It never downloads OCR,
+PDF, image, or other content bytes and never authorizes source use.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from typing import Any
+
+_LCCN = re.compile(r"^[A-Za-z0-9]{4,20}$")
+
+
+class LOCInspectionError(RuntimeError):
+    """The LOC metadata record could not be retrieved or validated."""
+
+
+def fetch_item_metadata(lccn: str, *, timeout: float = 20.0) -> dict[str, Any]:
+    if not isinstance(lccn, str) or not _LCCN.fullmatch(lccn):
+        raise LOCInspectionError("invalid LCCN/item identifier")
+    url = f"https://www.loc.gov/item/{lccn}/?fo=json"
+    request = Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "AURIONS-Foundation-Corpus-Source-Preflight/1.0 (metadata-only)",
+        },
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read(8 * 1024 * 1024 + 1)
+    except (HTTPError, URLError, TimeoutError, OSError) as error:
+        raise LOCInspectionError(f"LOC metadata request failed: {error}") from error
+    if len(raw) > 8 * 1024 * 1024:
+        raise LOCInspectionError("LOC item metadata exceeds the 8 MiB response limit")
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise LOCInspectionError("LOC item endpoint did not return valid UTF-8 JSON") from error
+    if not isinstance(payload, dict):
+        raise LOCInspectionError("LOC item response must be a JSON object")
+
+    item_id = str(payload.get("id", ""))
+    if lccn.lower() not in item_id.lower():
+        raise LOCInspectionError("LOC response item identifier does not match requested LCCN")
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return {
+        "schema_version": "aurions.loc-item-preflight.v1",
+        "fetched_at_utc": datetime.now(timezone.utc).isoformat(),
+        "requested_lccn": lccn,
+        "api_url": url,
+        "response_sha256": hashlib.sha256(raw).hexdigest(),
+        "canonical_record_sha256": hashlib.sha256(canonical).hexdigest(),
+        "metadata_only": True,
+        "content_downloaded": False,
+        "training_authorized": False,
+        "item_record": payload,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lccn", required=True)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        result = fetch_item_metadata(args.lccn)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        temporary = args.output.with_suffix(args.output.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(args.output)
+    except (LOCInspectionError, OSError) as error:
+        print(f"LOC preflight failed: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps({
+        "lccn": args.lccn,
+        "output": str(args.output),
+        "response_sha256": result["response_sha256"],
+        "content_downloaded": False,
+        "training_authorized": False,
+    }, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
