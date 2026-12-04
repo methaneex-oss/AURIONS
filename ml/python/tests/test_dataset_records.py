@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 from aurions_ml.admission import AdmittedSource, AdmissionResult
 from aurions_ml.dataset_records import (
@@ -217,6 +218,13 @@ def test_published_json_schema_matches_runtime_record_contract():
         "schema_version", "record_id", "record_type", "language", "text",
         "source", "sensitivity", "synthetic_status", "quality",
     }
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    validator.validate(example)
+    invalid = _record(100, "train")
+    invalid["sensitivity"] = 2
+    with pytest.raises(ValidationError):
+        validator.validate(invalid)
 
 
 
