@@ -60,6 +60,21 @@ class CorpusQualityTests(unittest.TestCase):
         self.assertFalse(report["scan_complete"])
         self.assertEqual(report["approval_state"], "blocked_pending_review")
 
+    def test_short_text_and_skipped_common_bands_block_approval(self):
+        short = screen_corpus([{"record_id": "short", "text": "too brief"}])
+        self.assertEqual(short["records_with_text"], 1)
+        self.assertEqual(short["records_below_near_duplicate_minimum_length"], ["short"])
+        self.assertEqual(short["approval_state"], "blocked_pending_review")
+
+        shared = " ".join(f"word{i}" for i in range(80))
+        common = screen_corpus(
+            [{"record_id": f"c{i}", "text": shared} for i in range(3)],
+            max_band_document_frequency=2,
+        )
+        self.assertFalse(common["scan_complete"])
+        self.assertGreater(common["near_duplicate_method"]["skipped_common_band_count"], 0)
+        self.assertEqual(common["approval_state"], "blocked_pending_review")
+
     def test_duplicate_ids_and_invalid_bounds_fail_closed(self):
         with self.assertRaises(CorpusQualityError):
             screen_corpus([
