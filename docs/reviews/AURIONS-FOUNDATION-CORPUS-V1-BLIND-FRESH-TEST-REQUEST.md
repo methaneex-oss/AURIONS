@@ -15,7 +15,7 @@ Before beginning, freshly retrieve and read:
 
 Record the exact document revisions read and confirm the **Blind Fresh Tester** role. Do not read the Project Builder self-review, implementation checkpoint, prior test reports, or CI conclusions until your independent test plan, execution evidence and initial verdict have been preserved.
 
-Inspect the implementation and derive tests from its actual contracts. Do not assume a builder-authored test is sufficient. Do not change source code, tests, branches or workflow configuration during the blind test.
+Inspect the implementation and derive an independent behavioral test plan before reading the builder-authored test file. Preserve that plan, then inspect existing tests only to identify additional coverage—not as a substitute for your own tests. Do not assume a builder-authored test is sufficient. Do not change source code, tests, branches or workflow configuration during the blind test.
 
 ## 2. Exact revision
 
@@ -118,6 +118,7 @@ Identify any hangs, unbounded memory use, incorrect exception leakage or partial
 Use the repository's documented test environment and exact revision. The CI-equivalent dataset dependencies include:
 
 ```sh
+python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
 python -m pip install numpy==2.2.6 pytest==9.0.2 jsonschema[format]==4.26.0 pyarrow==21.0.0
 PYTHONPATH=ml/python python -m pytest -q ml/python/tests/test_dataset_records.py
 PYTHONPATH=ml/python python -m pytest -q ml/python/tests/test_admission.py ml/python/tests/test_admission_persistence.py
