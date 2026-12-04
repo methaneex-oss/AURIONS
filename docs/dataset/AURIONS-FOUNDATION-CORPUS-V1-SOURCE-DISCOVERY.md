@@ -102,7 +102,7 @@ Do not treat the corpus's explicit LLM-training use case as permission to disreg
 
 ## 8. Updated source strategy
 
-The Library of Congress package is the strongest currently identified public, language-rich candidate for a small first text batch, but only after author/rights screening and OCR quality assessment. It is not yet approved or acquired. Harvard's corpus may provide a broader research-only option if its request terms fit the project. Wikidata and OpenAlex remain structured factual/metadata candidates; NASA remains a per-file scientific-data candidate.
+The Library of Congress package is the strongest currently identified public, language-rich candidate for a small first text batch. One item has now passed a preliminary item-level screen and been acquired to quarantined staging; it is not source-authorized or admitted. See [the first-source quality report](AURIONS-FOUNDATION-CORPUS-V1-FIRST-SOURCE-QUALITY-REPORT.md). Harvard's corpus may provide a broader research-only option if its request terms fit the project. Wikidata and OpenAlex remain structured factual/metadata candidates; NASA remains a per-file scientific-data candidate.
 
 The first corpus batch should be deliberately small and inspectable: a limited set of individually rights-screened Library of Congress works, alongside a limited CC0 structured-data sample. It must not be expanded to a medium-scale token target until rights yield, OCR quality, duplication, source diversity and training/evaluation utility have been measured.
 
@@ -111,11 +111,11 @@ The first corpus batch should be deliberately small and inspectable: a limited s
 - Candidate source discovery: **started**.
 - Official source-policy evidence captured: **yes**.
 - Nigeria copyright-term screening rule documented for known authors: **yes; requires item-level verification**.
-- Exact item-level rights clearance: **not started**.
-- Exact item-level author identity/death verification: **not started**.
-- Source acquisition: **not started**.
+- Exact item-level rights clearance: **preliminary high-confidence screen documented; independent legal review pending**.
+- Exact item-level author identity/death verification: **verified against the Johns Hopkins University Libraries archival authority record**.
+- Source acquisition: **one LOC OCR item acquired to quarantined staging**.
 - AURIONS source authorization / owner decision: **not created**.
-- PII/sensitive-content and OCR quality screening: **not implemented for source ingestion**.
+- PII/sensitive-content and OCR quality screening: **heuristic pattern scan and OCR-shape assessment executed; full privacy and human content review pending**.
 - Real records admitted: **zero**.
 - Real-corpus training: **not started**.
 
@@ -137,18 +137,19 @@ The first corpus batch should be deliberately small and inspectable: a limited s
 
 **Preliminary Nigerian term screen:** The Nigerian Copyright Act 2022, section 8, provides copyright by reference to qualifying international agreements; section 19(1)(a) sets the literary-work term at 70 years after the end of the author's death year, and section 19(3) uses the last surviving author for joint works. For this single named author who died in 1937, the ordinary life-plus-70 term ended on 31 December 2007, subject to verification that no separate later contribution or other right is included in the exact digitized text. This is a preliminary statutory screen, not legal advice or final clearance.
 
-**Disposition: HIGH-CONFIDENCE SCREENING CANDIDATE — NOT YET ACQUIRED OR AUTHORIZED.**
+**Disposition: ACQUIRED TO QUARANTINED STAGING — NOT SOURCE-AUTHORIZED, NOT ADMITTED, AND NOT TRAINING-AUTHORIZED.**
 
-Before any ingestion:
-1. Retrieve the exact OCR text associated with this LCCN from the Library of Congress package/manifest; verify its item/file identifiers and digest.
-2. Inspect the title page, contents, preface, editorial notes, illustrations/captions and end matter for separately authored contributions or later material. Exclude or separately clear any later contribution.
-3. Confirm that the package manifest contains the item and record its manifest-provided MD5 plus our own SHA-256 after download.
-4. Run OCR quality, language, privacy/sensitive-content, historical-bias and duplication checks.
-5. Store the official item page, Johns Hopkins authority record, Nigerian Act sections and collection README as rights evidence with captured digests.
-6. Complete the existing AURIONS source authorization, owner decision and sealed-manifest lifecycle before any admitted export or training.
+The exact OCR file is now staged and fingerprinted. The deterministic cleanup removes the OCR-corrupted cover/front matter and, when reliably detected, the back-of-book index. See the first-source quality report for the raw and cleaned digests, measured metrics and limitations.
 
-This candidate demonstrates a plausible path to the first small source batch; it does not establish that any source bytes have been acquired, that the whole book is legally cleared, or that AURIONS has permission to train on it.
+Remaining before admission:
+1. Independent legal review of the exact work/edition and any separately authored material.
+2. Human inspection of the title page, appendix, OCR quality and historical content.
+3. Full privacy/sensitive-content scan and contextual/bias review.
+4. Exact/near-duplicate and source-family checks against the complete corpus.
+5. AURIONS source authorization, owner decision, manifest sealing and existing admission gate.
+
+The source bytes are acquired, but this does not establish final legal clearance or permission for AURIONS to train on them.
 
 ## 11. Acquisition execution constraint
 
-The current connected execution environment can read public web pages and repository text but does not expose a working binary-download path to the Library of Congress sample package or item OCR. A direct attempt to retrieve the sample metadata failed. No binary source file was obtained, hashed, or placed in the AURIONS artifact store. The next implementation step can build and test the item-ledger/preprocessing code against controlled fixtures, but a real-source acquisition claim must wait until the exact LOC text bytes and manifest entry are available in an execution environment with outbound download access.
+The local container's direct download path to LOC was unavailable, but a GitHub-hosted runner successfully retrieved the exact item metadata and OCR text from LOC. The quarantined workflow artifact is run [47329550424](https://github.com/methaneex-oss/AURIONS/actions/runs/47329550424), artifact ID `15838237114`, with retention through 2026-12-18. The artifact contains the raw OCR, cleaned derivative, preflight metadata and staging manifest. The content hashes and quality results are recorded in the first-source quality report. The source remains quarantined and is not admitted.
