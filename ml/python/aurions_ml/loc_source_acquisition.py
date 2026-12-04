@@ -110,7 +110,80 @@ def download_text(url: str, *, timeout: float = 90.0) -> bytes:
     return data
 
 
-def build_staging_manifest(metadata: dict[str, Any], item: dict[str, Any], rights: str, data: bytes) -> dict[str, Any]:
+
+def clean_ocr_text(data: bytes) -> tuple[bytes, dict[str, Any]]:
+    """Remove OCR-corrupted cover/front matter and the back-of-book index.
+
+    The transformation is pinned to exact structural markers for this single
+    reviewed edition. It does not silently generalize to other LOC books.
+    """
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise LOCSourceAcquisitionError("OCR text is not valid UTF-8") from error
+    start_marker = "THOMAS JEFFERSON.\\n\\nCHAPTER I.\\nYOUTH."
+    start = text.find(start_marker)
+    if start < 0:
+        raise LOCSourceAcquisitionError("expected first-chapter marker is missing; refusing an unreviewed transform")
+    index_start = text.find("\\nINDEX.", start)
+    if index_start < 0:
+        raise LOCSourceAcquisitionError("expected back-of-book index marker is missing")
+    cleaned = text[start:index_start].strip() + "\\n"
+    cleaned_bytes = cleaned.encode("utf-8")
+    tokens = re.findall(r"\\b[\\w’'-]+\\b", cleaned, flags=re.UNICODE)
+    common_words = set(
+        "the of and to in a is that it he was for his with as by be on not have this "
+        "which from at or an are but had they their its were has been would one all "
+        "we her she him them who will so if when more no out up into about than can "
+        "may do did there what your".split()
+    )
+    windows = []
+    for offset in range(0, len(cleaned), 2000):
+        chunk = cleaned[offset:offset + 2000]
+        chunk_tokens = re.findall(r"[A-Za-z]+(?:['’-][A-Za-z]+)?", chunk)
+        if len(chunk_tokens) < 40:
+            continue
+        windows.append({
+            "offset": offset,
+            "alpha_token_ratio": sum(len(token) >= 2 for token in chunk_tokens) / len(chunk_tokens),
+            "common_word_ratio": sum(token.casefold() in common_words for token in chunk_tokens) / len(chunk_tokens),
+            "token_count": len(chunk_tokens),
+        })
+    if not windows or any(window["alpha_token_ratio"] < 0.85 for window in windows):
+        raise LOCSourceAcquisitionError("cleaned prose failed the conservative OCR window heuristic")
+    printable = sum(character.isprintable() or character in "\\n\\r\\t" for character in cleaned)
+    metrics = {
+        "clean_start_offset": start,
+        "index_start_offset": index_start,
+        "excluded_prefix_characters": start,
+        "excluded_index_characters": len(text) - index_start,
+        "clean_sha256": hashlib.sha256(cleaned_bytes).hexdigest(),
+        "clean_size_bytes": len(cleaned_bytes),
+        "clean_character_count": len(cleaned),
+        "clean_word_count": len(tokens),
+        "clean_line_count": cleaned.count("\\n") + 1,
+        "window_count": len(windows),
+        "window_alpha_token_ratio_min": min(window["alpha_token_ratio"] for window in windows),
+        "window_alpha_token_ratio_median": sorted(window["alpha_token_ratio"] for window in windows)[len(windows) // 2],
+        "windows_alpha_below_0_85": sum(window["alpha_token_ratio"] < 0.85 for window in windows),
+        "printable_character_ratio": printable / max(1, len(cleaned)),
+        "replacement_character_count": cleaned.count("\\ufffd"),
+        "nul_character_count": cleaned.count("\\x00"),
+        "control_character_count": sum(
+            ord(character) < 32 and character not in "\\n\\r\\t" for character in cleaned
+        ),
+        "email_pattern_count": len(re.findall(
+            r"\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b", cleaned, re.I
+        )),
+        "phone_pattern_count": len(re.findall(
+            r"(?<!\\d)(?:\\+?\\d[\\d .()/-]{7,}\\d)(?!\\d)", cleaned
+        )),
+        "ssn_pattern_count": len(re.findall(r"\\b\\d{3}-\\d{2}-\\d{4}\\b", cleaned)),
+    }
+    return cleaned_bytes, metrics
+
+
+def build_staging_manifest(metadata: dict[str, Any], item: dict[str, Any], rights: str, data: bytes, clean_metrics: dict[str, Any]) -> dict[str, Any]:
     text = data.decode("utf-8-sig")
     words = re.findall(r"\b[\w’'-]+\b", text, flags=re.UNICODE)
     printable = sum(character.isprintable() or character in "\n\r\t" for character in text)
@@ -160,7 +233,8 @@ def build_staging_manifest(metadata: dict[str, Any], item: dict[str, Any], right
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--metadata", required=True, type=Path)
-    parser.add_argument("--text-output", required=True, type=Path)
+    parser.add_argument("--text-output", required=True, type=Path, help="Raw OCR source bytes")
+    parser.add_argument("--clean-output", required=True, type=Path, help="Deterministically cleaned prose")
     parser.add_argument("--manifest-output", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
@@ -173,17 +247,22 @@ def main(argv: list[str] | None = None) -> int:
         item, rights = validate_metadata(metadata)
         text_url = metadata["resources"][0]["fulltext_file"]
         data = download_text(text_url)
-        manifest = build_staging_manifest(metadata, item, rights, data)
+        clean_data, clean_metrics = clean_ocr_text(data)
+        manifest = build_staging_manifest(metadata, item, rights, data, clean_metrics)
         args.text_output.parent.mkdir(parents=True, exist_ok=True)
+        args.clean_output.parent.mkdir(parents=True, exist_ok=True)
         args.manifest_output.parent.mkdir(parents=True, exist_ok=True)
         text_tmp = args.text_output.with_suffix(args.text_output.suffix + ".tmp")
+        clean_tmp = args.clean_output.with_suffix(args.clean_output.suffix + ".tmp")
         manifest_tmp = args.manifest_output.with_suffix(args.manifest_output.suffix + ".tmp")
         text_tmp.write_bytes(data)
+        clean_tmp.write_bytes(clean_data)
         manifest_tmp.write_text(
             json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
         text_tmp.replace(args.text_output)
+        clean_tmp.replace(args.clean_output)
         manifest_tmp.replace(args.manifest_output)
     except (LOCSourceAcquisitionError, OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         print(f"LOC staging acquisition failed: {error}", file=sys.stderr)
@@ -192,7 +271,8 @@ def main(argv: list[str] | None = None) -> int:
         "lccn": LCCN,
         "text_sha256": manifest["source"]["text_sha256"],
         "text_size_bytes": manifest["source"]["text_size_bytes"],
-        "word_count": manifest["content_metrics"]["word_count"],
+        "clean_text_sha256": manifest["derived_text"]["clean_sha256"],
+        "clean_word_count": manifest["derived_text"]["clean_word_count"],
         "dataset_admission": "not_admitted",
         "training_authorized": False,
     }, sort_keys=True))
