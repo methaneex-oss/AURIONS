@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-LICENSE_URL = "https://openalex.org/transparency"
+LICENSE_URL = "https://raw.githubusercontent.com/ourresearch/openalex-docs/8cec9dba1ee17af56e5de4666f63650a02fb798b/license.md"
 API_URL = "https://api.openalex.org/works"
 USER_AGENT = "AURIONS-Foundation-Corpus-Staging/1.0 (CC0 scholarly metadata preflight)"
 MAX_RESPONSE_BYTES = 24 * 1024 * 1024
@@ -112,10 +112,12 @@ def _project_work(work: dict[str, Any]) -> dict[str, Any] | None:
 def stage_openalex(output_dir: Path, *, limit: int = 100) -> dict[str, Any]:
     if limit < 5 or limit > 100:
         raise OpenAlexStagingError("sample limit must be between 5 and 100")
-    license_bytes = _fetch(LICENSE_URL, accept="text/html")
-    license_text = license_bytes.decode("utf-8", errors="replace")
-    if "CC0" not in license_text or "free and reusable" not in license_text:
-        raise OpenAlexStagingError("official OpenAlex transparency page did not confirm CC0 data terms")
+    license_bytes = _fetch(LICENSE_URL, accept="text/plain")
+    license_text = license_bytes.decode("utf-8", errors="strict")
+    if "CC0" not in license_text or "free to use in any way you like" not in license_text:
+        raise OpenAlexStagingError("pinned official OpenAlex licence file did not confirm CC0 data terms")
+    if "MAG Format snapshot" not in license_text or "ODC-BY" not in license_text:
+        raise OpenAlexStagingError("OpenAlex MAG snapshot exception was not captured; refusing an ambiguous scope")
 
     query = {
         "filter": "is_retracted:false,has_doi:true,cited_by_count:>50,from_publication_date:1900-01-01,to_publication_date:2025-12-31",
@@ -168,6 +170,10 @@ def stage_openalex(output_dir: Path, *, limit: int = 100) -> dict[str, Any]:
             "dataset": "OpenAlex scholarly metadata only",
             "license": "CC0",
             "license_url": LICENSE_URL,
+            "license_source_repository": "https://github.com/ourresearch/openalex-docs",
+            "license_source_commit": "8cec9dba1ee17af56e5de4666f63650a02fb798b",
+            "license_source_blob_sha": "eb42d224f37aadc2e4346dab46103f08040eca6b",
+            "mag_format_snapshot_excluded": True,
             "license_evidence_sha256": hashlib.sha256(license_bytes).hexdigest(),
             "api_url": API_URL,
             "api_key_used": False,
