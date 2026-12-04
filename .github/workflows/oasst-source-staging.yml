@@ -37,6 +37,14 @@ jobs:
           python ml/python/aurions_ml/oasst_source_staging.py \
             --output-dir artifacts/oasst1-staging
 
+      - name: Screen candidate splits for privacy and duplicates
+        run: |
+          for split in train validation held_out; do
+            python ml/python/aurions_ml/corpus_quality.py \
+              --input "artifacts/oasst1-staging/candidates-${split}.jsonl" \
+              --output "artifacts/oasst1-staging/quality-screen-${split}.json"
+          done
+
       - name: Publish quarantined OASST1 candidates
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
