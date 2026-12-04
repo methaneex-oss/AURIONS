@@ -29,7 +29,7 @@ class CorpusQualityTests(unittest.TestCase):
     def test_plain_numeric_runs_in_math_are_not_phone_flags(self):
         report = screen_corpus([{
             "record_id": "math-1",
-            "text": "A calculation gives 252000000 and 10440000 as intermediate values.",
+            "text": "A calculation gives 252000000, 10440000 and 6000-600-150-1200-2000 as intermediate values.",
         }])
         self.assertEqual(report["privacy_flagged_record_count"], 0)
 
