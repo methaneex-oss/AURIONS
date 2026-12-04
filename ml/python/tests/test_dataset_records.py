@@ -153,7 +153,7 @@ def test_admitted_export_rejects_source_level_split_leakage(tmp_path: Path):
     second["record_id"] = "record-0011"
     third = _record(12, "held_out", source_ref="source:third")
     admission = _admission([first, third])
-    with pytest.raises(DatasetRecordError, match="source appears in more than one split"):
+    with pytest.raises(DatasetRecordError, match="more than one split"):
         write_admitted_jsonl([first, second, third], tmp_path / "leak.jsonl", admission)
     assert not (tmp_path / "leak.jsonl").exists()
 
@@ -209,3 +209,15 @@ def test_published_json_schema_matches_runtime_record_contract():
         "schema_version", "record_id", "record_type", "language", "text",
         "source", "sensitivity", "synthetic_status", "quality",
     }
+
+
+
+def test_identical_source_content_cannot_cross_splits_under_alias_ids(tmp_path: Path):
+    first = _record(50, "train", source_ref="source:canonical")
+    second = _record(50, "validation", source_ref="source:alias")
+    second["record_id"] = "record-0051"
+    third = _record(52, "held_out")
+    admission = _admission([first, second, third])
+    with pytest.raises(DatasetRecordError, match="more than one split"):
+        write_admitted_jsonl([first, second, third], tmp_path / "alias-leak.jsonl", admission)
+    assert not (tmp_path / "alias-leak.jsonl").exists()
