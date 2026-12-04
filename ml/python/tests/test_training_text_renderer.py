@@ -5,12 +5,14 @@ import uuid
 
 import pytest
 
+from aurions_ml.artifact_store import ArtifactStore
 from aurions_ml.dataset_records import SCHEMA_VERSION
 from aurions_ml.training_text_renderer import (
     TRANSFORMATION_REF,
     TrainingTextRenderError,
     render_record,
     render_training_splits,
+    store_rendered_training_splits,
 )
 
 
@@ -163,3 +165,18 @@ def test_all_three_splits_must_be_present_and_non_empty():
         render_training_splits({"train": [], "validation": []})
     with pytest.raises(TrainingTextRenderError, match="train split is empty"):
         render_training_splits({"train": [], "validation": [_record(19, "validation")], "held_out": [_record(20, "held_out")]})
+
+
+def test_persists_rendered_splits_with_exact_content_addressed_receipts(tmp_path):
+    rendered = render_training_splits({
+        "train": [_record(21, "train")],
+        "validation": [_record(22, "validation")],
+        "held_out": [_record(23, "held_out")],
+    })
+    store = ArtifactStore(tmp_path / "artifacts")
+    refs = store_rendered_training_splits(rendered, store)
+
+    assert set(refs) == {"train", "validation", "held_out"}
+    for split, ref in refs.items():
+        assert ref.sha256 == rendered[split].content_sha256
+        assert store.get_bytes(ref.uri, expected_sha256=ref.sha256) == rendered[split].content
