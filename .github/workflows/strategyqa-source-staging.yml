@@ -1,0 +1,50 @@
+name: AURIONS StrategyQA field-restricted source staging
+
+on:
+  push:
+    branches: ["impl/**"]
+    paths:
+      - "ml/python/aurions_ml/strategyqa_source_staging.py"
+      - ".github/workflows/strategyqa-source-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: strategyqa-source-staging-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stage-multihop-reasoning-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out AURIONS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out pinned StrategyQA source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: eladsegal/strategyqa
+          ref: 1ba1e97452e189569357876f2854b01357ffbe37
+          path: _sources/strategyqa
+          persist-credentials: false
+
+      - name: Verify upstream source revision
+        run: |
+          test "$(git -C _sources/strategyqa rev-parse HEAD)" = "1ba1e97452e189569357876f2854b01357ffbe37"
+
+      - name: Stage only the reviewed field allowlist
+        run: |
+          python ml/python/aurions_ml/strategyqa_source_staging.py \
+            --source-dir _sources/strategyqa \
+            --output-dir artifacts/strategyqa
+
+      - name: Publish quarantined StrategyQA artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: aurions-strategyqa-quarantined-source
+          path: artifacts/strategyqa/
+          if-no-files-found: error
+          retention-days: 14
