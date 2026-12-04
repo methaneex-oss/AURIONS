@@ -103,7 +103,7 @@ Staging serializers are not admission functions. A record's embedded rights refe
 - Actual JSONL tests and Parquet round-trip tests executed; the Parquet path was not merely skipped for missing dependency.
 - Provider runtime tests passed.
 - Model/causal masking/training/inference/resumable-checkpoint tests passed.
-- C++ cognition/inference adapter build and admitted-candidate preview passed.
+- C++ cognition/inference adapter build and admitted-candidate preview passed; CTest: **13/13 passed**.
 - Existing synthetic-only training smoke, local checkpoint inference and quarantined artifact publication passed.
 
 The workflow's synthetic smoke is not real-corpus training. It remains explicitly synthetic-only, quarantined and non-activatable.
