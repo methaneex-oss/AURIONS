@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://aurions.invalid/schemas/dataset-record-v1.schema.json",
+  "$id": "urn:aurions:dataset-record:v1",
   "title": "AURIONS Foundation Corpus v1 record",
   "type": "object",
   "additionalProperties": false,
