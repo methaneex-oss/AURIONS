@@ -186,7 +186,14 @@ def discover_loc_candidates(output_dir: Path, *, limit: int = 200) -> dict[str, 
     candidates.sort(key=lambda row: (row["publication_year"], row["creator_death_year"], row["lccn_or_item_id"]))
     candidates = candidates[:limit]
     if len(candidates) < 5:
-        raise LOCDiscoveryError(f"only {len(candidates)} items passed conservative metadata filters")
+        sample = rows[0] if rows else {}
+        item_sample = sample.get("item") if isinstance(sample, dict) else {}
+        raise LOCDiscoveryError(
+            f"only {len(candidates)} items passed conservative metadata filters; "
+            f"rejected={dict(rejected)}; "
+            f"sample_keys={list(sample)[:20] if isinstance(sample, dict) else []}; "
+            f"item_keys={list(item_sample)[:30] if isinstance(item_sample, dict) else []}"
+        )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     jsonl = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in candidates).encode("utf-8")
