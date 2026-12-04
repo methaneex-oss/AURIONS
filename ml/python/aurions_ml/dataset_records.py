@@ -303,6 +303,52 @@ def _pyarrow():
     return pa, pq
 
 
+def _parquet_schema(pa):
+    """Return a stable Arrow schema so all-null early batches do not freeze null types."""
+    source_origin = pa.struct([
+        pa.field("acquisition_method", pa.string(), nullable=False),
+        pa.field("origin_ref", pa.string(), nullable=False),
+        pa.field("acquired_at", pa.string(), nullable=False),
+    ])
+    source = pa.struct([
+        pa.field("source_ref", pa.string(), nullable=False),
+        pa.field("source_content_sha256", pa.string(), nullable=False),
+        pa.field("source_artifact_ref", pa.string(), nullable=False),
+        pa.field("source_origin", source_origin, nullable=False),
+        pa.field("license_or_terms_ref", pa.string(), nullable=False),
+        pa.field("license_or_terms_sha256", pa.string(), nullable=False),
+        pa.field("authorization_id", pa.string(), nullable=False),
+        pa.field("authorization_record_digest", pa.string(), nullable=False),
+        pa.field("approval_decision_ref", pa.string(), nullable=False),
+        pa.field("transformation_refs", pa.list_(pa.string()), nullable=False),
+    ])
+    quality = pa.struct([
+        pa.field("status", pa.string(), nullable=False),
+        pa.field("score", pa.float64(), nullable=False),
+        pa.field("review_ref", pa.string()),
+    ])
+    fields = [
+        pa.field("schema_version", pa.string(), nullable=False),
+        pa.field("record_id", pa.string(), nullable=False),
+        pa.field("record_type", pa.string(), nullable=False),
+        pa.field("language", pa.string(), nullable=False),
+        pa.field("text", pa.string(), nullable=False),
+        pa.field("task", pa.string()),
+        pa.field("context", pa.string()),
+        pa.field("expected_output", pa.string()),
+        pa.field("reasoning_evidence", pa.string()),
+        pa.field("outcome", pa.string()),
+        pa.field("feedback", pa.string()),
+        pa.field("domain_tags", pa.list_(pa.string()), nullable=False),
+        pa.field("source", source, nullable=False),
+        pa.field("sensitivity", pa.int64(), nullable=False),
+        pa.field("synthetic_status", pa.string(), nullable=False),
+        pa.field("quality", quality, nullable=False),
+        pa.field("split", pa.string()),
+    ]
+    return pa.schema(fields, metadata={b"aurions.schema_version": SCHEMA_VERSION.encode("ascii")})
+
+
 def iter_parquet(path: Path, *, batch_size: int = 2048) -> Iterator[dict[str, Any]]:
     if type(batch_size) is not int or not 1 <= batch_size <= 65536:
         raise DatasetRecordError("batch_size must be between 1 and 65536")
@@ -333,29 +379,24 @@ def write_parquet(
     count = 0
     split_counts = {split: 0 for split in sorted(_SPLITS)}
     batch: list[dict[str, Any]] = []
+    schema = _parquet_schema(pa)
     try:
         for record in _validated_records(records):
             batch.append(record)
             if record["split"] is not None:
                 split_counts[record["split"]] += 1
             if len(batch) >= batch_size:
-                table = pa.Table.from_pylist(batch)
+                table = pa.Table.from_pylist(batch, schema=schema)
                 if writer is None:
-                    schema = table.schema.with_metadata({
-                        b"aurions.schema_version": SCHEMA_VERSION.encode("ascii")
-                    })
                     writer = pq.ParquetWriter(temporary, schema)
-                writer.write_table(table.cast(writer.schema))
+                writer.write_table(table)
                 count += len(batch)
                 batch.clear()
         if batch:
-            table = pa.Table.from_pylist(batch)
+            table = pa.Table.from_pylist(batch, schema=schema)
             if writer is None:
-                schema = table.schema.with_metadata({
-                    b"aurions.schema_version": SCHEMA_VERSION.encode("ascii")
-                })
                 writer = pq.ParquetWriter(temporary, schema)
-            writer.write_table(table.cast(writer.schema))
+            writer.write_table(table)
             count += len(batch)
             batch.clear()
         if writer is None or count == 0:
