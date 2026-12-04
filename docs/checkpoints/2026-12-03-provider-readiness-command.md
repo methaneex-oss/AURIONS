@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-03
 **Branch:** `impl/experience-continuity`
-**Implementation HEAD:** `c0b0275e5c75f3180fb8152abb860599da43ac6d`
-**Base inspected:** `cea24ae6eff6684dd5b4ecf238f8ff31060b0b5c`
+**Implementation HEAD:** `e03c22d115ab3efc408a84c46b2d916dd519e402`
+**Base inspected:** `e876a591714ea0883b05179662a189b79384aa65`
 
 ## Objective
 
@@ -52,7 +52,7 @@ A source review caught and corrected a credential handoff defect in the first im
 
 - Exact diff inspected against base: 4 commits, 4 changed files.
 - No local compiler/test environment available in this automation run.
-- CI must verify C++ compilation and the new integration test.
+- First exact-head CI on `e876a591714ea0883b05179662a189b79384aa65` failed because the new handler was not wired into `run_cognition` and the handler used the wrong `argc`/`argv` positions. The failure was reproduced from all four CI jobs (92% tests passed; only `aurions.cognition.provider_check` failed). The root cause was corrected in commit `e03c22d115ab3efc408a84c46b2d916dd519e402` by dispatching `provider-check` and aligning the argument indexes with the tested CLI shape. A fresh CI run must verify the fix.
 - Live provider, Android and Termux validation remain blocked.
 
 ## Five review passes
@@ -60,7 +60,7 @@ A source review caught and corrected a credential handoff defect in the first im
 1. Functional/correctness: completed by source inspection and targeted integration-test design.
 2. Architecture/product: completed; this is a direct usability improvement at the existing product entry point.
 3. Security/privacy/reliability: completed; selected credential only, no prompt, bounded output/runtime, no raw error-body forwarding.
-4. Test/CI/reproducibility: implementation complete; CI result pending.
+4. Test/CI/reproducibility: prior run failed on the missing dispatch/argument-index defect; corrected; fresh CI result pending.
 5. Hostile fresh review: completed; malformed/unknown failures remain bounded, and cloud checks cannot be run without explicit opt-in.
 
 ## Next bounded objective
