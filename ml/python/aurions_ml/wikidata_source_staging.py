@@ -110,7 +110,6 @@ SELECT ?item WHERE {
            schema:isPartOf <https://en.wikipedia.org/> .
   FILTER NOT EXISTS { ?item wdt:P31 wd:Q5 . }
 }
-ORDER BY RAND()
 LIMIT 100
 """
     query_url = SPARQL_URL + "?" + urlencode({"query": query, "format": "json"})
@@ -177,6 +176,7 @@ LIMIT 100
         },
         "sample": {
             "requested_limit": limit,
+            "sampling_method": "first results from a bounded non-random SPARQL query; exploratory and not statistically representative",
             "retrieved_entity_ids": len(qids),
             "accepted_entities": len(records),
             "excluded_human_entities": excluded_humans,
