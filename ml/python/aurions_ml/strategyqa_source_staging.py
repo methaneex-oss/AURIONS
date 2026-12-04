@@ -41,10 +41,9 @@ def _load_array(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]]]:
     return raw, rows
 
 
-def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    projected = []
+def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
+    candidates = []
     seen_qids = set()
-    seen_questions = set()
     excluded_counts = {field: 0 for field in EXCLUDED_FIELDS}
     excluded_short_decomposition = 0
     excluded_invalid_decomposition = 0
@@ -74,35 +73,75 @@ def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str
         if not all(isinstance(step, str) and step.strip() for step in decomposition):
             excluded_invalid_decomposition += 1
             continue
-        normalized = " ".join(question.casefold().split())
-        if normalized in seen_questions:
-            raise StrategyQAStagingError(f"{split} contains duplicate normalized question at record {index}")
-        seen_questions.add(normalized)
-        decomposition_steps += len(decomposition)
-        true_answers += int(answer)
-        false_answers += int(not answer)
-        projected.append({
+        candidates.append({
             "qid": qid,
             "question": question,
             "answer": answer,
             "decomposition": decomposition,
+            "_normalized_question": " ".join(question.casefold().split()),
         })
+
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in candidates:
+        groups.setdefault(row["_normalized_question"], []).append(row)
+    projected = []
+    duplicate_review = []
+    exact_duplicate_removed = 0
+    conflicting_duplicate_excluded = 0
+    for normalized, group in groups.items():
+        if len(group) == 1:
+            row = group[0]
+            projected.append({key: value for key, value in row.items() if not key.startswith("_")})
+            continue
+        signatures = {
+            json.dumps([row["answer"], row["decomposition"]], ensure_ascii=False, sort_keys=True)
+            for row in group
+        }
+        if len(signatures) == 1:
+            exact_duplicate_removed += len(group) - 1
+            row = group[0]
+            projected.append({key: value for key, value in row.items() if not key.startswith("_")})
+            status = "exact_duplicate_deduplicated_keep_first"
+        else:
+            conflicting_duplicate_excluded += len(group)
+            status = "conflicting_duplicate_group_excluded_all"
+        duplicate_review.append({
+            "split": split,
+            "normalized_question": normalized,
+            "status": status,
+            "records": [
+                {key: value for key, value in row.items() if not key.startswith("_")}
+                for row in group
+            ],
+        })
+
     if not projected:
-        raise StrategyQAStagingError(f"{split} has no records with a valid multi-step decomposition")
+        raise StrategyQAStagingError(f"{split} has no records after multi-step and duplicate filtering")
+    decomposition_steps = sum(len(row["decomposition"]) for row in projected)
+    true_answers = sum(int(row["answer"]) for row in projected)
+    false_answers = len(projected) - true_answers
     return projected, {
         "raw_record_count": len(rows),
         "record_count": len(projected),
         "excluded_short_decomposition_count": excluded_short_decomposition,
         "excluded_invalid_decomposition_count": excluded_invalid_decomposition,
-        "excluded_record_count": excluded_short_decomposition + excluded_invalid_decomposition,
+        "excluded_exact_duplicate_count": exact_duplicate_removed,
+        "excluded_conflicting_duplicate_record_count": conflicting_duplicate_excluded,
+        "duplicate_group_count": len(duplicate_review),
+        "excluded_record_count": (
+            excluded_short_decomposition
+            + excluded_invalid_decomposition
+            + exact_duplicate_removed
+            + conflicting_duplicate_excluded
+        ),
         "unique_qid_count": len(seen_qids),
-        "unique_question_count": len(seen_questions),
+        "unique_question_count": len(projected),
         "decomposition_step_count": decomposition_steps,
         "mean_decomposition_steps": decomposition_steps / len(projected),
         "true_answer_count": true_answers,
         "false_answer_count": false_answers,
         "excluded_field_record_counts": excluded_counts,
-    }
+    }, duplicate_review
 
 
 def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECTED_COMMIT) -> dict[str, Any]:
@@ -121,8 +160,8 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
 
     train_raw, train_source = _load_array(source_dir / "data/strategyqa/train.json", "train")
     dev_raw, dev_source = _load_array(source_dir / "data/strategyqa/dev.json", "dev")
-    train, train_metrics = _project_rows(train_source, "train")
-    dev, dev_metrics = _project_rows(dev_source, "dev")
+    train, train_metrics, train_duplicates = _project_rows(train_source, "train")
+    dev, dev_metrics, dev_duplicates = _project_rows(dev_source, "dev")
     train_qids = {row["qid"] for row in train}
     dev_qids = {row["qid"] for row in dev}
     train_questions = {" ".join(row["question"].casefold().split()) for row in train}
@@ -135,11 +174,16 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
     output_dir.mkdir(parents=True, exist_ok=True)
     train_jsonl = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in train).encode("utf-8")
     dev_jsonl = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in dev).encode("utf-8")
+    duplicate_report = {"train": train_duplicates, "dev": dev_duplicates}
+    duplicate_report_bytes = json.dumps(
+        duplicate_report, ensure_ascii=False, sort_keys=True, indent=2
+    ).encode("utf-8") + b"\\n"
     for name, data in (
         ("LICENSE", license_bytes),
         ("README.md", readme_bytes),
         ("train-allowed.jsonl", train_jsonl),
         ("dev-allowed.jsonl", dev_jsonl),
+        ("duplicate-review.json", duplicate_report_bytes),
     ):
         target = output_dir / name
         temporary = target.with_suffix(target.suffix + ".tmp")
@@ -180,6 +224,19 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
                 "usage": "frozen_validation_evaluation_only_never_training",
             },
         },
+        "duplicates": {
+            "train": {
+                "duplicate_group_count": train_metrics["duplicate_group_count"],
+                "exact_duplicate_removed_count": train_metrics["excluded_exact_duplicate_count"],
+                "conflicting_duplicate_excluded_count": train_metrics["excluded_conflicting_duplicate_record_count"],
+            },
+            "dev": {
+                "duplicate_group_count": dev_metrics["duplicate_group_count"],
+                "exact_duplicate_removed_count": dev_metrics["excluded_exact_duplicate_count"],
+                "conflicting_duplicate_excluded_count": dev_metrics["excluded_conflicting_duplicate_record_count"],
+            },
+            "review_report_sha256": hashlib.sha256(duplicate_report_bytes).hexdigest(),
+        },
         "leakage_checks": {
             "qid_overlap_train_dev": 0,
             "normalized_question_overlap_train_dev": 0,
@@ -189,6 +246,8 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
             "required_fields": "pass",
             "boolean_answer_labels": "pass",
             "minimum_two_decomposition_steps": "non-multi-step/invalid records excluded and counted",
+            "exact_duplicate_questions": "deduplicated with first source-order record retained",
+            "conflicting_duplicate_questions": "all records in conflicting groups excluded for review",
             "field_allowlist": "pass",
             "semantic_answer_verification": "pending",
             "decomposition_quality_review": "pending",
