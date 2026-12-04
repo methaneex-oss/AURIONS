@@ -111,33 +111,41 @@ def _fulltext_url(resources: Any) -> str | None:
     for resource in resources:
         if not isinstance(resource, dict):
             continue
-        url = resource.get("fulltext_file") or resource.get("text_file")
-        if isinstance(url, str) and url.startswith("https://"):
-            candidates.append(url)
-    candidates.sort(key=lambda url: (0 if url.lower().endswith((".txt", ".text.txt")) else 1, len(url)))
+        for key in ("djvu_text_file", "text_file", "fulltext_file"):
+            url = resource.get(key)
+            if isinstance(url, str) and url.startswith("https://") and url.lower().split("?", 1)[0].endswith(".txt"):
+                candidates.append(url)
+    candidates = list(dict.fromkeys(candidates))
+    candidates.sort(key=lambda url: (0 if "djvu_text_file" in url else 1, len(url)))
     return candidates[0] if candidates else None
 
 
 def _candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     item = row.get("item") if isinstance(row.get("item"), dict) else row
-    lccn = row.get("id") or row.get("number_lccn") or item.get("id") or item.get("url") or item.get("call_number")
+    lccn = row.get("number_lccn") or row.get("id") or item.get("id") or item.get("url") or item.get("call_number")
+    if isinstance(lccn, list):
+        lccn = lccn[0] if lccn else None
     title = item.get("title") or row.get("title")
     creators = _creator_values(row, item)
     dates = _values(row.get("date") or row.get("dates") or item.get("created_published") or item.get("date"))
     languages = _values(row.get("language") or item.get("language"))
     rights = _values(row.get("rights") or item.get("rights"))
-    creator = _creator_dates(creators)
     if not isinstance(lccn, str) or not lccn.strip():
         return None, "missing_item_id"
     if not isinstance(title, str) or not title.strip():
         return None, "missing_title"
-    if not creator:
-        return None, "not_single_known_author"
-    creator_name, birth_year, death_year = creator
-    if death_year > DEATH_YEAR_CUTOFF:
+    if len(creators) != 1:
+        return None, "not_single_creator"
+    creator_name = creators[0]
+    if re.search(r"\\b(translator|translated by|editor|edited by|illustrator|compiler)\\b", creator_name, re.I):
+        return None, "creator_role_not_original_author"
+    creator_details = _creator_dates(creators)
+    birth_year = creator_details[1] if creator_details else None
+    death_year = creator_details[2] if creator_details else None
+    if death_year is not None and death_year > DEATH_YEAR_CUTOFF:
         return None, "author_death_after_nigeria_cutoff"
     date_text = " ".join(dates)
-    year_match = re.search(r"(?<!\d)(1[6-9]\d{2}|20\d{2})(?!\d)", date_text)
+    year_match = re.search(r"(?<!\\d)(1[6-9]\\d{2}|20\\d{2})(?!\\d)", date_text)
     if not year_match:
         return None, "missing_publication_year"
     publication_year = int(year_match.group(1))
@@ -147,16 +155,19 @@ def _candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     if not normalized_languages.intersection({"english", "eng", "en", "en-us"}):
         return None, "not_english"
     rights_text = " ".join(rights).casefold()
-    if "public domain" not in rights_text or not (
-        "free to use" in rights_text
-        or "no known restrictions" in rights_text
-        or "no restrictions on use" in rights_text
+    if rights and (
+        "public domain" not in rights_text
+        or not (
+            "free to use" in rights_text
+            or "no known restrictions" in rights_text
+            or "no restrictions on use" in rights_text
+        )
     ):
-        return None, "rights_statement_not_explicit"
+        return None, "item_rights_not_compatible"
     resources = row.get("resources", item.get("resources"))
     text_url = _fulltext_url(resources)
     if not text_url:
-        return None, "no_fulltext_text_url"
+        return None, "no_metadata_declared_text_file"
     item_url = row.get("url") or row.get("id") or item.get("url") or item.get("id")
     authority_urls = []
     contributor_entries = row.get("contributor") if isinstance(row.get("contributor"), list) else []
@@ -169,9 +180,11 @@ def _candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
         "creator_name": creator_name,
         "creator_birth_year": birth_year,
         "creator_death_year": death_year,
+        "creator_lifespan_status": "catalog_lifespan_present_pending_authority_check" if death_year is not None else "authority_lookup_required",
         "publication_year": publication_year,
         "language": languages,
-        "rights_statement": rights,
+        "item_rights_statement": rights,
+        "rights_basis": "collection_level_public_domain_free_reuse_statement",
         "item_url": item_url,
         "creator_authority_urls": authority_urls,
         "fulltext_url": text_url,
@@ -234,12 +247,12 @@ def discover_loc_candidates(output_dir: Path, *, limit: int = 200) -> dict[str, 
         },
         "filter_policy": {
             "language": "English only",
-            "creator": "exactly one creator with explicit birth/death years in catalog metadata",
-            "nigeria_term_screen": f"creator death year <= {DEATH_YEAR_CUTOFF}",
+            "creator": "exactly one catalog creator; lifespan dates are captured when present and otherwise require authority lookup",
+            "nigeria_term_screen": f"exclude known death years after {DEATH_YEAR_CUTOFF}; unknown lifespans remain candidates pending authority verification",
             "publication_year": f"<= {DEATH_YEAR_CUTOFF}",
             "rights": "explicit public-domain and free-to-use/no-known-restrictions wording",
             "content": "metadata only; no OCR/full text acquired",
-            "limitations": "catalog contributor dates are candidate evidence, not independent authority verification; translations/editorial additions require separate review",
+            "limitations": "collection-level rights statement applies; any item-specific restrictive rights field causes exclusion; unknown author lifespans require authority lookup; translations/editorial additions require separate review",
         },
         "discovery": {
             "metadata_records_scanned": len(rows),
