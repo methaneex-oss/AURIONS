@@ -371,6 +371,8 @@ def write_parquet(
 
 def _iter_admitted_records(records: Iterable[Mapping[str, Any]], admission: Any) -> Iterator[dict[str, Any]]:
     """Stream records only when their source matches the sealed admission result."""
+    if admission.training_purpose != "foundation_pretraining":
+        raise DatasetRecordError("Foundation Corpus v1 export requires foundation_pretraining admission")
     admitted_sources = {}
     for source in admission.sources:
         if source.source_ref in admitted_sources:
