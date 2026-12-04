@@ -259,6 +259,8 @@ def from_openalex(
         tags.append(domain.casefold().replace(" ", "_"))
     if isinstance(field, str) and field:
         tags.append(field.casefold().replace(" ", "_"))
+    # OpenAlex domain and field labels can normalize to the same tag.
+    tags = list(dict.fromkeys(tags))
     return _base_candidate(
         record_id="openalex-" + hashlib.sha256(doi.encode("utf-8")).hexdigest()[:24],
         record_type="knowledge",
