@@ -147,3 +147,12 @@ A reusable deterministic triage component now exists at `ml/python/aurions_ml/co
 The component is CI-verified, but it has not yet been run against a real canonical corpus. It is not a comprehensive PII or sensitive-content classifier. Records shorter than 40 words are exact-deduplicated but not near-duplicate screened; their presence blocks approval pending separate review. Skipped high-frequency bands or candidate-pair budget overflow also mark the scan incomplete. A clean result is triage evidence only, not quality approval or source authorization.
 
 Detailed method and limitations: `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1-QUALITY-SCREENING.md`.
+
+
+## 10. Human conversation and feedback source
+
+OpenAssistant OASST1 is now staged as a candidate source at pinned revision `fdf72ae0827c1cda404aff25b6603abec9e3399b`. The workflow uses only ready-for-export trees and requires English, explicitly human-generated messages, positive review, zero PII/spam/safety labels with repeated ratings, and a minimum human quality rating. Raw user IDs, model names, message IDs, tree IDs and timestamps are not retained; internal IDs are hashed.
+
+The source yielded 441 conversation-path candidates (364 train, 42 validation, 35 held-out) from 1,086 retained messages. The quality scanner found four near-duplicate train pairs, one phone-like held-out flag and eleven short records; all remain blocked pending review. Human quality ratings are feedback signals, not factual verification or evidence-backed corrections.
+
+The source report, pinned license/readme digests, candidate hashes and actual quality-screen results are recorded in `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1-OASST1-QUALITY-REPORT.md`. Apache-2.0 rights scope over contributor content still requires independent review and owner source authorization.
