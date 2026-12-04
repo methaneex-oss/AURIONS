@@ -44,7 +44,7 @@ class CorpusQualityTests(unittest.TestCase):
             {"record_id": "near-b", "text": " ".join(second_tokens)},
         ])
         self.assertEqual(report["near_duplicate_pair_count"], 1)
-        self.assertGreaterEqual(report["near_duplicate_pairs"][0]["shingle_jaccard"], 0.85)
+        self.assertLessEqual(report["near_duplicate_pairs"][0]["simhash_hamming_distance"], 10)
 
     def test_pair_budget_overflow_marks_scan_incomplete(self):
         shared_text = " ".join(["common"] * 60)
@@ -55,7 +55,7 @@ class CorpusQualityTests(unittest.TestCase):
         report = screen_corpus(
             records,
             max_candidate_pairs=1,
-            max_shingle_document_frequency=100,
+            max_band_document_frequency=200,
         )
         self.assertFalse(report["scan_complete"])
         self.assertEqual(report["approval_state"], "blocked_pending_review")
