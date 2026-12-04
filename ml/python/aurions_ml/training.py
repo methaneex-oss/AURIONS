@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
@@ -189,8 +190,11 @@ def train_admitted_dataset(
     )
     if len(tokenizer.encode(split_text["train"])) < context_length + 1:
         raise ValueError("training split is too short to produce one model context after tokenization")
-    if tokenizer.training_corpus_sha256 != split_map["train"].content_sha256:
-        raise RuntimeError("tokenizer training corpus digest does not match the admitted train split")
+    expected_tokenizer_digest = hashlib.sha256(
+        split_text["train"].encode("utf-8")
+    ).hexdigest()
+    if tokenizer.training_corpus_sha256 != expected_tokenizer_digest:
+        raise RuntimeError("tokenizer training corpus digest does not match extracted train text")
     config = DecoderConfig(
         vocab_size=tokenizer.vocab_size,
         context_length=context_length, width=48, heads=4, layers=2, feed_forward_width=128
