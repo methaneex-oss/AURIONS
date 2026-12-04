@@ -233,6 +233,7 @@ def screen_corpus(
         ) else "screen_only_not_quality_approval",
         "limitations": [
             "Regex signals are triage indicators, not comprehensive PII or secret detection.",
+            "Phone detection requires explicit separators in a 3-3-4 pattern; contiguous numeric strings are not classified as phone numbers to avoid arithmetic false positives.",
             "No privacy, sensitive-content, factuality, copyright or licence clearance is established.",
             "SimHash/banding can miss near-duplicate pairs; absence of a flag does not prove uniqueness.",
             "Records below the configured minimum length and skipped high-frequency bands leave near-duplicate coverage incomplete."
