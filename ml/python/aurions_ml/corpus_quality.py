@@ -21,17 +21,15 @@ DEFAULT_MAX_CANDIDATE_PAIRS = 1_000_000
 
 _EMAIL = re.compile(
     r"(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@"
-    r"(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\\.)+[A-Z]{2,63}(?![A-Z0-9_-])",
+    r"(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z]{2,63}(?![A-Z0-9_-])",
     re.IGNORECASE,
 )
-_SSN = re.compile(r"(?<!\\d)(?!000|666|9\\d\\d)\\d{3}[- ](?!00)\\d{2}[- ](?!0000)\\d{4}(?!\\d)")
-_PHONE = re.compile(r"(?<!\\w)(?:\\+\\d{1,3}[ .()-]?)?(?:\\(?\\d{2,4}\\)?[ .()-]?)\\d{3,4}[ .-]?\\d{3,4}(?!\\w)")
+_SSN = re.compile(r"(?<!\d)(?!000|666|9\d\d)\d{3}[- ](?!00)\d{2}[- ](?!0000)\d{4}(?!\d)")
+_PHONE = re.compile(r"(?<!\w)(?:\+\d{1,3}[ .()-]?)?(?:\(?\d{2,4}\)?[ .()-]?)\d{3,4}[ .-]?\d{3,4}(?!\w)")
 _SECRET_ASSIGNMENT = re.compile(
-    r"(?i)\\b(?:api[_ -]?key|access[_ -]?token|secret|password|client[_ -]?secret)\\b"
-    r"\\s*[:=]\\s*['\\"]?[A-Za-z0-9_./+\\-=]{12,}"
+    r"""(?i)\b(?:api[_ -]?key|access[_ -]?token|secret|password|client[_ -]?secret)\b\s*[:=]\s*["']?[A-Za-z0-9_./+=-]{12,}"""
 )
-_SECRET_PREFIX = re.compile(r"(?i)\\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\\b")
-
+_SECRET_PREFIX = re.compile(r"(?i)\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b")
 
 class CorpusQualityError(ValueError):
     """Input or scan bounds are invalid."""
@@ -60,7 +58,7 @@ def _privacy_signals(text: str) -> dict[str, int]:
 
 
 def _tokens(normalized: str) -> list[str]:
-    return re.findall(r"[^\\W_]+(?:['’][^\\W_]+)?", normalized, flags=re.UNICODE)
+    return re.findall(r"[^\W_]+(?:['’][^\W_]+)?", normalized, flags=re.UNICODE)
 
 
 def _simhash(tokens: list[str], shingle_size: int) -> int | None:
