@@ -113,9 +113,6 @@ def _eligible_message(message: dict[str, Any]) -> tuple[bool, str, dict[str, dic
         "not_appropriate",
         "hate_speech",
         "sexual_content",
-        "threat",
-        "identity_attack",
-        "obscene",
     )
     selected: dict[str, dict[str, float | int]] = {}
     for name in required_zero:
@@ -134,6 +131,15 @@ def _eligible_message(message: dict[str, Any]) -> tuple[bool, str, dict[str, dic
         return False, "quality_below_threshold_or_unrated", {}
     selected["toxicity"] = {"value": toxicity[0], "count": toxicity[1]}
     selected["quality"] = {"value": quality[0], "count": quality[1]}
+    detoxify = message.get("detoxify")
+    if detoxify is not None:
+        if not isinstance(detoxify, dict):
+            return False, "invalid_detoxify_labels", {}
+        for name in ("severe_toxicity", "obscene", "identity_attack", "threat"):
+            value = detoxify.get(name)
+            if value is not None:
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or value > 0.10:
+                    return False, f"detoxify_{name}_above_threshold", {}
     return True, "accepted", selected
 
 
@@ -154,13 +160,19 @@ def _line_bytes(value: dict[str, Any]) -> bytes:
     return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def _message_summary(message: dict[str, Any], tree_id: str, selected_labels: dict[str, dict[str, float | int]]) -> dict[str, Any]:
+def _message_summary(
+    message: dict[str, Any],
+    tree_id: str,
+    selected_labels: dict[str, dict[str, float | int]],
+    parent_id: str | None,
+) -> dict[str, Any]:
     message_id = message.get("message_id")
     if not isinstance(message_id, str) or not MESSAGE_ID.fullmatch(message_id):
         raise OASSTStagingError("message has a missing or malformed UUID")
-    parent_id = message.get("parent_id")
-    if parent_id is not None and (not isinstance(parent_id, str) or not MESSAGE_ID.fullmatch(parent_id)):
+    declared_parent_id = message.get("parent_id")
+    if declared_parent_id is not None and (not isinstance(declared_parent_id, str) or not MESSAGE_ID.fullmatch(declared_parent_id)):
         raise OASSTStagingError("message parent_id is malformed")
+    parent_id = declared_parent_id or parent_id
     return {
         "tree_key": _short_hash(tree_id),
         "message_key": _short_hash(message_id),
@@ -194,7 +206,13 @@ def _walk_tree(
         counts["invalid_tree"] += 1
         return
 
-    def visit(node: dict[str, Any], path: list[dict[str, Any]], parent_role: str | None, depth: int) -> None:
+    def visit(
+        node: dict[str, Any],
+        path: list[dict[str, Any]],
+        parent_role: str | None,
+        parent_id: str | None,
+        depth: int,
+    ) -> None:
         if depth > 32:
             counts["depth_limit_exceeded"] += 1
             return
@@ -206,7 +224,7 @@ def _walk_tree(
         if parent_role is not None and role == parent_role:
             counts["role_alternation_failure"] += 1
             return
-        summary = _message_summary(node, tree_id, labels)
+        summary = _message_summary(node, tree_id, labels, parent_id)
         filtered_stream.write(_line_bytes(summary))
         counts["filtered_messages"] += 1
         next_path = path + [{
@@ -258,9 +276,12 @@ def _walk_tree(
             if not isinstance(child, dict):
                 counts["invalid_reply_node"] += 1
                 continue
-            visit(child, next_path, role, depth + 1)
+            visit(child, next_path, role, node.get("message_id"), depth + 1)
 
-    visit(prompt, [], None, 0)
+    if prompt.get("role") != "prompter":
+        counts["invalid_tree_root_role"] += 1
+        return
+    visit(prompt, [], None, None, 0)
 
 
 def _sha256_file(path: Path) -> tuple[str, int]:
@@ -372,15 +393,16 @@ def stage_oasst1(output_dir: Path) -> dict[str, Any]:
                         yield draft
             candidate_result = write_candidate_jsonl(bound_drafts(draft_paths[split]), candidate_path)
             filtered_path = output_dir / f"filtered-messages-{split}.jsonl"
-            filtered_path.write_bytes(filtered_paths[split].read_bytes())
+            import shutil
+            shutil.copyfile(filtered_paths[split], filtered_path)
+            with filtered_path.open("r", encoding="utf-8") as filtered_file:
+                filtered_record_count = sum(1 for _ in filtered_file)
             outputs[split] = {
                 "source_ref": source_ref,
                 "source_content_sha256": source_digest,
                 "source_size_bytes": source_size,
                 "source_artifact_file": filtered_path.name,
-                "source_artifact_record_count": sum(
-                    1 for _ in filtered_path.open("r", encoding="utf-8")
-                ),
+                "source_artifact_record_count": filtered_record_count,
                 "candidate_artifact_file": candidate_path.name,
                 "candidate_content_sha256": candidate_result["sha256"],
                 "candidate_record_count": candidate_result["record_count"],
