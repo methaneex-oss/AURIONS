@@ -82,7 +82,7 @@ The admission result is produced from a sealed manifest and read-only governance
 
 ## 5. Rights and privacy policy
 
-Foundation Corpus v1 currently uses a conservative public-source-only admission profile. A source must have an explicit, verified training permission in the existing governance record; public accessibility or a free download is not sufficient. The licence/terms evidence must be versioned and digest-bound. This is a narrower v1 policy than MD-16's general capability to authorize certain private sources; it deliberately avoids private-source ingestion until a separate source-category policy can enforce the user's exclusion of private conversations without weakening the existing owner-approval controls.
+Foundation Corpus v1 currently uses a conservative public-source-only admission profile. A source must have an explicit, verified training permission in the existing governance record; public accessibility or a free download is not sufficient. The licence/terms evidence must be versioned and digest-bound. This is a Project Builder-proposed v1 restriction, not a separately owner-approved policy decision. It is narrower than MD-16's general capability to authorize certain private sources. It deliberately avoids private-source ingestion until a source-category policy can enforce the user's exclusion of private conversations without weakening the existing owner-approval controls. Project Director confirmation is required before broadening or treating this restriction as a settled long-term source policy.
 
 Private conversations, personal files, credentials, secrets and non-public user data are excluded. The foundation-pretraining admission gate rejects non-public source classifications even when they have separate private-data authorization. The record validator independently requires sensitivity zero.
 
@@ -133,3 +133,8 @@ No data has been acquired, no source has been admitted, no training has been run
 Implement the reproducible preprocessing bridge: ingest only source artifacts whose authorization is recorded, produce structured records under this schema, run quality/PII and exact/near-duplicate checks, assign source-disjoint splits, generate the existing training split artifacts, and create the manifest/report references required by the existing seal and admission lifecycle.
 
 Do not acquire or train on candidate sources until their exact training rights have been reviewed and recorded. Do not bypass the existing admission gate. Keep candidate checkpoints quarantined pending independent task-level evaluation and owner approval.
+
+
+## Owner-specific adaptation boundary
+
+Owner-provided preferences about communication style, explanation depth and interaction behavior are not general foundation-corpus examples. They belong in a separate owner-scoped preference/memory mechanism with consent, provenance, correction, retention and deletion controls. Do not construct this profile by ingesting private conversation dumps. Do not use owner-specific data for model-weight training without separate explicit approval.
