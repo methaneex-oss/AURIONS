@@ -2,7 +2,7 @@
 
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `impl/experience-continuity`  
-**Exact code/test revision:** `597b1fdb78c47c74b687d3ae57a03cf93c05281c`  
+**Exact code/test revision:** `b84383fd93f089b8b1a01f6c92c6126e949f258c`  
 **Test role:** Blind Fresh Tester. Read-only.
 
 ## Blindness requirement
@@ -28,6 +28,7 @@ This is behavioral verification of the source-staging slice. It does not authori
    - confirm Wikidata contains only referenced non-deprecated structured claims and no wiki prose;
    - confirm StrategyQA output contains only the four allowed fields, the Wikipedia paragraph corpus is absent, duplicates are handled, and official test answers remain null;
    - confirm OpenAlex output contains no abstracts, author names, ORCIDs, affiliations, full-text URLs or MAG snapshot data.
+   - LOC metadata discovery: verify the 200-record output digest, 132 catalog lifespan entries, 68 unresolved author identities, and that no OCR/full text or authorization is present.
 5. Re-run applicable C++ Core tests and the owned-model baseline. Do not treat the synthetic smoke checkpoint as real-corpus training.
 6. Test negative paths: malformed source rows, duplicate keys/IDs, split overlap, non-multi-step StrategyQA records, conflicting duplicates, missing licence evidence, invalid source pins and unexpected API fields.
 
