@@ -75,6 +75,26 @@ class CorpusQualityTests(unittest.TestCase):
         self.assertGreater(common["near_duplicate_method"]["skipped_common_band_count"], 0)
         self.assertEqual(common["approval_state"], "blocked_pending_review")
 
+    def test_jsonl_cli_writes_report_without_exposing_source_text(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from aurions_ml.corpus_quality import main
+
+        text = " ".join(f"word{i}" for i in range(80))
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "candidate.jsonl"
+            report_path = Path(directory) / "quality.json"
+            source.write_text(
+                json.dumps({"record_id": "cli-record", "text": text}) + "\\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(main(["--input", str(source), "--output", str(report_path)]), 0)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["record_count"], 1)
+            self.assertNotIn(text, report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["approval_state"], "screen_only_not_quality_approval")
+
     def test_duplicate_ids_and_invalid_bounds_fail_closed(self):
         with self.assertRaises(CorpusQualityError):
             screen_corpus([
