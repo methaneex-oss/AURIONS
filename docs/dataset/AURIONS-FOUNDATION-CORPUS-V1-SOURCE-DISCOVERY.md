@@ -2,7 +2,7 @@
 
 **Snapshot date:** 2026-12-04  
 **Scope:** English-first foundation corpus; public sources only under the current fail-closed Builder profile.  
-**Status:** Discovery evidence only. No source is approved, acquired, admitted, or used for training by this register.
+**Status:** One LOC text item and the GSM8K train/test splits have been acquired to quarantined staging. Neither source is source-authorized, admitted, or used for training.
 
 ## 1. Admission rule
 
@@ -32,7 +32,7 @@ A CC0/public-domain statement is a strong rights basis for reuse for any purpose
 
 ## 3. Initial source strategy
 
-The strongest first acquisition candidates are the narrow CC0 data layers from Wikidata and OpenAlex, plus individually labelled CC0 NASA scientific data. They can supply traceable factual and structured knowledge, but they do not by themselves provide the balanced natural-language, instruction, reasoning, experience and correction corpus the project requires.
+The first language-rich source (one LOC historical biography) and one reasoning source (GSM8K) are now staged as quarantined artifacts. The GSM8K test split is frozen and excluded from training. The strongest next acquisition candidates are the narrow CC0 data layers from Wikidata and OpenAlex, plus individually labelled CC0 NASA scientific data. These can add traceable factual and structured knowledge, but they do not by themselves provide the full instruction, experience and correction corpus required.
 
 Do not inflate corpus size by turning raw triples or bibliographic metadata into repetitive templated text. Any derived question/answer or explanation record must be marked as transformed or synthetic-example material, retain exact supporting source references, and pass independent factual verification. Derived examples must not be represented as human-authored or as direct source text.
 
@@ -114,7 +114,7 @@ The first corpus batch should be deliberately small and inspectable: a limited s
 - Nigeria copyright-term screening rule documented for known authors: **yes; requires item-level verification**.
 - Exact item-level rights clearance: **preliminary high-confidence screen documented; independent legal review pending**.
 - Exact item-level author identity/death verification: **verified against the Johns Hopkins University Libraries archival authority record**.
-- Source acquisition: **one LOC OCR item acquired to quarantined staging**.
+- Source acquisition: **one LOC OCR item and one GSM8K dataset (train/test splits) acquired to quarantined staging**.
 - AURIONS source authorization / owner decision: **not created**.
 - PII/sensitive-content and OCR quality screening: **heuristic pattern scan and OCR-shape assessment executed; full privacy and human content review pending**.
 - Real records admitted: **zero**.
@@ -174,4 +174,4 @@ The dataset card reports that workers re-solved problems to check answer agreeme
 
 The MIT grant is broad and permissive, including use, modification, distribution and sale, and the dataset card labels the dataset MIT. The licence does not literally mention machine-learning training. Under the user's instruction to use only verified licences that permit the intended use, this is a strong candidate pending independent review of the precise licence scope and dataset contents. The license file must be retained with every redistributed copy and all derived records must preserve provenance and attribution.
 
-**Current status:** discovered and rights-screened at repository level; no data file acquired yet; no AURIONS source authorization; no dataset records admitted; no training performed from GSM8K.
+**Current status:** pinned upstream repository and MIT licence inspected; train/test JSONL files acquired to quarantined staging; no AURIONS source authorization; no dataset records admitted; no training performed from GSM8K. The test split is frozen and never used for training.
