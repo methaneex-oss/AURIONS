@@ -74,6 +74,18 @@ class LOCSourceAcquisitionTests(unittest.TestCase):
         self.assertEqual(metrics["windows_alpha_below_0_85"], 0)
         self.assertEqual(metrics["clean_sha256"], __import__("hashlib").sha256(cleaned).hexdigest())
 
+
+    def test_cleaner_keeps_text_when_index_heading_is_not_reliably_detected(self):
+        body = (
+            "The historical account describes the political events and the people involved. "
+            "It provides evidence, context, and commentary in complete English sentences. "
+        ) * 80
+        raw = ("THOMAS JEFFERSON.\\n\\nCHAPTER I.\\nYOUTH.\\n" + body).encode("utf-8")
+        cleaned, metrics = clean_ocr_text(raw)
+        self.assertIn("commentary in complete English sentences", cleaned.decode("utf-8"))
+        self.assertFalse(metrics["index_removed"])
+        self.assertEqual(metrics["excluded_index_characters"], 0)
+
     def test_cleaner_fails_closed_when_structural_markers_are_missing(self):
         with self.assertRaisesRegex(LOCSourceAcquisitionError, "first-chapter marker"):
             clean_ocr_text(b"Unstructured OCR content without the reviewed book markers")
