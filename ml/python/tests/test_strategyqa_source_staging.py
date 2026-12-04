@@ -83,6 +83,31 @@ class StrategyQASourceStagingTests(unittest.TestCase):
             self.assertEqual(manifest["splits"]["train"]["record_count"], 1)
             self.assertEqual(manifest["splits"]["train"]["excluded_short_decomposition_count"], 1)
 
+
+    def test_deduplicates_identical_questions_and_quarantines_conflicts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            train_path = source / "data" / "strategyqa" / "train.json"
+            exact_a = _row("train-a", "Same normalized question?")
+            exact_b = _row("train-b", "  SAME NORMALIZED QUESTION? ")
+            conflict = _row("train-c", "Conflicting question?")
+            conflict_answer = _row("train-d", "Conflicting question?")
+            conflict_answer["answer"] = False
+            unique = _row("train-e", "Unique question?")
+            train_path.write_text(
+                json.dumps([exact_a, exact_b, conflict, conflict_answer, unique]),
+                encoding="utf-8",
+            )
+            output = Path(directory) / "output"
+            manifest = stage_strategyqa(source, output)
+            self.assertEqual(manifest["splits"]["train"]["record_count"], 2)
+            self.assertEqual(manifest["splits"]["train"]["excluded_exact_duplicate_count"], 1)
+            self.assertEqual(manifest["splits"]["train"]["excluded_conflicting_duplicate_record_count"], 2)
+            report = json.loads((output / "duplicate-review.json").read_text())
+            self.assertEqual(len(report["train"]), 2)
+
     def test_rejects_unpinned_source_commit(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"
