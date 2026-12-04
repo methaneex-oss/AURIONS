@@ -69,7 +69,7 @@ class LOCCollectionDiscoveryTests(unittest.TestCase):
         self.assertEqual(_candidate(late)[1], "author_death_after_nigeria_cutoff")
         multiple = _row(2)
         multiple["item"]["contributor_names"].append("Second Author, 1880-1930.")
-        self.assertEqual(_candidate(multiple)[1], "not_single_known_author")
+        self.assertEqual(_candidate(multiple)[1], "not_single_creator")
         french = _row(3)
         french["item"]["language"] = ["fre"]
         self.assertEqual(_candidate(french)[1], "not_english")
