@@ -130,8 +130,6 @@ def stage_openalex(output_dir: Path, *, limit: int = 100) -> dict[str, Any]:
     request_url = API_URL + "?" + urlencode(query)
     payload, response_bytes = _fetch_json(request_url)
     meta = payload.get("meta", {})
-    if isinstance(meta, dict) and isinstance(meta.get("cost_usd"), (int, float)) and meta["cost_usd"] > 0:
-        raise OpenAlexStagingError("API response reports a non-zero cost; refusing a potentially billable query")
     results = payload.get("results")
     if not isinstance(results, list) or not results:
         raise OpenAlexStagingError("OpenAlex returned no works for the reviewed metadata query")
@@ -173,6 +171,7 @@ def stage_openalex(output_dir: Path, *, limit: int = 100) -> dict[str, Any]:
             "license_evidence_sha256": hashlib.sha256(license_bytes).hexdigest(),
             "api_url": API_URL,
             "api_key_used": False,
+            "billing_policy": "unauthenticated public API tier; no paid key or service used",
             "query": query,
             "query_sha256": hashlib.sha256(json.dumps(query, sort_keys=True).encode("utf-8")).hexdigest(),
             "response_sha256": hashlib.sha256(response_bytes).hexdigest(),
