@@ -177,7 +177,7 @@ def stage_strategyqa(source_dir: Path, output_dir: Path, *, commit: str = EXPECT
     duplicate_report = {"train": train_duplicates, "dev": dev_duplicates}
     duplicate_report_bytes = json.dumps(
         duplicate_report, ensure_ascii=False, sort_keys=True, indent=2
-    ).encode("utf-8") + b"\\n"
+    ).encode("utf-8") + b"\n"
     for name, data in (
         ("LICENSE", license_bytes),
         ("README.md", readme_bytes),
