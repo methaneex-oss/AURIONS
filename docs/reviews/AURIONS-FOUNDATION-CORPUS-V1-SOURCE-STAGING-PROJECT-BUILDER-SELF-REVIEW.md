@@ -14,6 +14,7 @@ Build a reproducible, free-only, source-specific staging layer for five candidat
 2. GSM8K arithmetic reasoning.
 3. Wikidata CC0 structured knowledge.
 4. StrategyQA multi-hop reasoning.
+5. OpenAlex CC0 scholarly metadata.
 
 The work stages source bytes and candidate splits with provenance, field restrictions and quality measurements. It does not create source authorizations, sealed manifests, admitted records, or training inputs.
 
