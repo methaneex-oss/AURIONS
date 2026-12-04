@@ -114,19 +114,14 @@ def test_jsonl_rejects_duplicate_ids_and_duplicate_object_keys(tmp_path: Path):
         (lambda item: item.update(language="fr"), "English records only"),
         (lambda item: item.update(sensitivity=1), "public sensitivity level 0"),
         (lambda item: item["source"].update(license_or_terms_sha256="not-a-digest"), "SHA-256"),
-        (lambda item: item["quality"].update(status="pending", review_ref=None), "quality review"),
         (lambda item: item["source"].update(source_artifact_ref="artifact://sha256/" + "f" * 64), "must bind"),
     ],
 )
 def test_record_validation_fails_closed(mutation, message):
     record = _record(1, "train")
     mutation(record)
-    if record["quality"]["status"] == "pending":
-        with pytest.raises(DatasetRecordError, match=""):
-            write_admitted_jsonl([], Path("unused"), _admission([]))
-    else:
-        with pytest.raises(DatasetRecordError, match=message):
-            validate_record(record)
+    with pytest.raises(DatasetRecordError, match=message):
+        validate_record(record)
 
 
 def test_admitted_export_requires_quality_review_and_manifest_match(tmp_path: Path):
@@ -143,9 +138,10 @@ def test_admitted_export_requires_quality_review_and_manifest_match(tmp_path: Pa
     assert not (tmp_path / "must-not-exist.jsonl").exists()
 
     changed = [_record(7, "train"), _record(8, "validation"), _record(9, "held_out")]
+    admission_before_mutation = _admission(changed)
     changed[0]["source"]["authorization_record_digest"] = "e" * 64
     with pytest.raises(DatasetRecordError, match="does not match"):
-        write_admitted_jsonl(changed, tmp_path / "mismatch.jsonl", _admission(changed[:1] + changed[1:]))
+        write_admitted_jsonl(changed, tmp_path / "mismatch.jsonl", admission_before_mutation)
 
 
 def test_admitted_export_rejects_source_level_split_leakage(tmp_path: Path):
