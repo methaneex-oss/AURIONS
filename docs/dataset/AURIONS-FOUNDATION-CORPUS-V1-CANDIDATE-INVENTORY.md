@@ -12,8 +12,9 @@
 | GSM8K | 7,473 problems; 779,321 question/answer words | 1,319 frozen test problems | Multi-step arithmetic reasoning with worked solutions |
 | StrategyQA | 2,044 questions; 68,109 question/decomposition words | 226 frozen dev; 489 unlabeled blind test questions | Multi-hop reasoning and human-written decompositions |
 | Wikidata | 25 entities; 806 referenced non-deprecated claims | Not split yet | CC0 structured factual relations and provenance |
+| OpenAlex | 100 unique scholarly works; DOI/title/topics/citation/reference metadata | Not split yet | CC0 scholarly knowledge graph metadata; abstracts and author personal fields excluded |
 
-The three natural-language training candidates total approximately **924,240 word-like units** before tokenizer-specific tokenization: LOC 76,810 + GSM8K 779,321 + StrategyQA 68,109. This excludes Wikidata's structured JSON and all validation/test material. The count is a reproducible whitespace/word-pattern metric, not a tokenizer token count.
+The three natural-language training candidates total approximately **924,240 word-like units** before tokenizer-specific tokenization: LOC 76,810 + GSM8K 779,321 + StrategyQA 68,109. This excludes Wikidata and OpenAlex structured metadata and all validation/test material. The count is a reproducible whitespace/word-pattern metric, not a tokenizer token count.
 
 ## 2. Exact source reports and artifacts
 
@@ -30,6 +31,10 @@ The three natural-language training candidates total approximately **924,240 wor
 - Wikidata: [Wikidata quality report](AURIONS-FOUNDATION-CORPUS-V1-WIKIDATA-QUALITY-REPORT.md)
   - Workflow run [47330830276](https://github.com/methaneex-oss/AURIONS/actions/runs/47330830276), artifact ID `15838728131`.
   - Structured JSONL SHA-256: `57282ea1689f3c62e5d55fd5b2b3da7c7e075e85f956787dba8d313a80bb6806`.
+
+- OpenAlex: [OpenAlex quality report](AURIONS-FOUNDATION-CORPUS-V1-OPENALEX-QUALITY-REPORT.md)
+  - Workflow run [47332963927](https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927), artifact ID `15840285564`.
+  - 100 metadata records; JSONL SHA-256: `1c3fc7ce933f36446d953dd715ecf4cb52cc1eddea2a098ba14587819635c56e`.
 
 - StrategyQA: [StrategyQA quality report](AURIONS-FOUNDATION-CORPUS-V1-STRATEGYQA-QUALITY-REPORT.md)
   - Workflow run [47331921769](https://github.com/methaneex-oss/AURIONS/actions/runs/47331921769), artifact ID `15839784175`.
