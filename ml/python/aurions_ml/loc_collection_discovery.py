@@ -137,7 +137,7 @@ def _candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     if len(creators) != 1:
         return None, "not_single_creator"
     creator_name = creators[0]
-    if re.search(r"\\b(translator|translated by|editor|edited by|illustrator|compiler)\\b", creator_name, re.I):
+    if re.search(r"\b(translator|translated by|editor|edited by|illustrator|compiler)\b", creator_name, re.I):
         return None, "creator_role_not_original_author"
     creator_details = _creator_dates(creators)
     birth_year = creator_details[1] if creator_details else None
@@ -145,7 +145,7 @@ def _candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     if death_year is not None and death_year > DEATH_YEAR_CUTOFF:
         return None, "author_death_after_nigeria_cutoff"
     date_text = " ".join(dates)
-    year_match = re.search(r"(?<!\\d)(1[6-9]\\d{2}|20\\d{2})(?!\\d)", date_text)
+    year_match = re.search(r"(?<!\d)(1[6-9]\d{2}|20\d{2})(?!\d)", date_text)
     if not year_match:
         return None, "missing_publication_year"
     publication_year = int(year_match.group(1))
