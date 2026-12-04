@@ -165,6 +165,9 @@ def test_admitted_export_rejects_source_level_split_leakage(tmp_path: Path):
 
 def test_parquet_round_trip_or_clear_optional_dependency_error(tmp_path: Path):
     records = [_record(20, "train"), _record(21, "validation"), _record(22, "held_out")]
+    records[2]["context"] = "A later batch supplies a previously null optional field."
+    records[2]["outcome"] = "Verified by an independent calculation."
+    records[2]["feedback"] = "Correction accepted after verification."
     path = tmp_path / "corpus.parquet"
     if importlib.util.find_spec("pyarrow") is None:
         with pytest.raises(DatasetRecordError, match="optional pyarrow"):
