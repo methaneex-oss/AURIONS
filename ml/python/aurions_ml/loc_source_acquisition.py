@@ -209,19 +209,24 @@ def build_staging_manifest(metadata: dict[str, Any], item: dict[str, Any], right
             "text_sha256": hashlib.sha256(data).hexdigest(),
             "text_size_bytes": len(data),
         },
-        "content_metrics": {
+        "raw_content_metrics": {
             "character_count": len(text),
             "word_count": len(words),
             "line_count": text.count("\n") + 1,
             "printable_character_ratio": printable / max(1, len(text)),
             "replacement_character_count": text.count("\ufffd"),
         },
+        "derived_text": {
+            "transformation": "remove OCR-corrupted cover/front matter before first chapter and remove back-of-book index",
+            "transformation_version": "loc-thomas-jefferson-1884-clean-v1",
+            **clean_metrics,
+        },
         "review_state": {
             "rights_screen": "preliminary_pass_pending_independent_legal_review",
-            "ocr_quality": "pending",
+            "ocr_quality": "provisional_heuristic_pass_pending_human_review",
             "factual_quality": "pending",
             "historical_bias_review": "pending",
-            "privacy_sensitive_content_scan": "pending",
+            "privacy_sensitive_content_scan": "heuristic_patterns_clear_full_review_pending",
             "deduplication": "pending",
             "source_authorization": "not_created",
             "dataset_admission": "not_admitted",
