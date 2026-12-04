@@ -81,10 +81,10 @@ The early CI failure was preserved as evidence; the later exact-revision run pas
 **AURIONS owned-model baseline**
 - Run [47325926720](https://github.com/methaneex-oss/AURIONS/actions/runs/47325926720), run #217.
 - Conclusion: **SUCCESS**.
-- Python suite passed, including dataset schema validation, JSONL validation, actual Parquet round-trip and admitted-export checks, existing admission/persistence tests and training-worker regressions.
-- Provider runtime tests passed.
+- Full Python suite: **78 passed, 18 subtests passed**, including dataset schema validation, JSONL validation, actual PyArrow Parquet round-trip and admitted-export checks, existing admission/persistence tests and training-worker regressions.
+- Provider runtime suite: **19 passed, 18 subtests passed**.
 - Model/causal masking/training/inference/resume tests passed.
-- C++ cognition/inference adapter build and admitted-candidate preview passed.
+- C++ cognition/inference adapter build and admitted-candidate preview passed; CTest: **13/13 passed**.
 - Existing synthetic smoke training, local checkpoint inference and quarantined artifact publication passed.
 
 **C++ Core**
