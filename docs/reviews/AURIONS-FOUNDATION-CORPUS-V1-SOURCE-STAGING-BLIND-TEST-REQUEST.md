@@ -2,7 +2,7 @@
 
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `impl/experience-continuity`  
-**Exact code/test revision:** `b84383fd93f089b8b1a01f6c92c6126e949f258c`  
+**Exact code/test revision:** `c88f1ee0f54cb4167078bbd9602a0d62b460263c`  
 **Test role:** Blind Fresh Tester. Read-only.
 
 ## Blindness requirement
@@ -30,7 +30,7 @@ This is behavioral verification of the source-staging slice. It does not authori
    - confirm OpenAlex output contains no abstracts, author names, ORCIDs, affiliations, full-text URLs or MAG snapshot data.
    - LOC metadata discovery: verify the 200-record output digest, 132 catalog lifespan entries, 68 unresolved author identities, and that no OCR/full text or authorization is present.
 5. Re-run applicable C++ Core tests and the owned-model baseline. Do not treat the synthetic smoke checkpoint as real-corpus training.
-6. Test negative paths: malformed source rows, duplicate keys/IDs, split overlap, non-multi-step StrategyQA records, conflicting duplicates, missing licence evidence, invalid source pins and unexpected API fields.
+6. Test negative paths: malformed source rows, duplicate keys/IDs, split overlap, non-multi-step StrategyQA records, conflicting duplicates, missing licence evidence, invalid source pins and unexpected API fields. Also test privacy-pattern value non-disclosure, exact/near duplicate detection, short-record blocking, skipped common bands and candidate-pair budget overflow.
 
 ## Evidence anchors
 
