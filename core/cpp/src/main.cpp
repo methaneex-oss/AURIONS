@@ -422,17 +422,17 @@ void usage();
 }
 
 int run_cognition_provider_check(int argc, char** argv) {
-    const bool allow_cloud = argc == 10 && std::string_view(argv[9]) == "--allow-cloud";
-    if ((argc != 9 && !allow_cloud) ||
-        (std::string_view(argv[7]) != "local" && std::string_view(argv[7]) != "cloud")) {
+    const bool allow_cloud = argc == 9 && std::string_view(argv[8]) == "--allow-cloud";
+    if ((argc != 8 && !allow_cloud) ||
+        (std::string_view(argv[6]) != "local" && std::string_view(argv[6]) != "cloud")) {
         usage();
         return EXIT_FAILURE;
     }
-    const std::string route(argv[7]);
+    const std::string route(argv[6]);
     if (route == "cloud" && !allow_cloud)
         throw std::invalid_argument("cloud provider checks require the explicit --allow-cloud flag");
     const std::string result = run_provider_check_process(
-        argv[3], argv[4], argv[5], route, argv[8]);
+        argv[3], argv[4], argv[5], route, argv[7]);
     std::cout << result << '\n';
     return EXIT_SUCCESS;
 }
@@ -756,6 +756,8 @@ int run_cognition(int argc, char** argv) {
         return run_cognition_preview(argc, argv);
     if (argc >= 3 && std::string_view(argv[2]) == "chat")
         return run_cognition_chat(argc, argv);
+    if (argc >= 3 && std::string_view(argv[2]) == "provider-check")
+        return run_cognition_provider_check(argc, argv);
     if (argc < 5 || argc > 6 || std::string_view(argv[2]) != "context") {
         usage();
         return EXIT_FAILURE;
