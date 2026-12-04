@@ -227,7 +227,13 @@ def discover_loc_candidates(output_dir: Path, *, limit: int = 200) -> dict[str, 
             continue
         candidates.append(candidate)
     # Deterministic selection by item ID, not a claim of statistical representativeness.
-    candidates.sort(key=lambda row: (row["publication_year"], row["creator_death_year"], row["lccn_or_item_id"]))
+    candidates.sort(
+        key=lambda row: (
+            row["publication_year"],
+            row["creator_death_year"] if row["creator_death_year"] is not None else 9999,
+            row["lccn_or_item_id"],
+        )
+    )
     candidates = candidates[:limit]
     if len(candidates) < 5:
         sample = rows[0] if rows else {}
