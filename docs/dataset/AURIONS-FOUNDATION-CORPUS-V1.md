@@ -138,3 +138,12 @@ Do not acquire or train on candidate sources until their exact training rights h
 ## Owner-specific adaptation boundary
 
 Owner-provided preferences about communication style, explanation depth and interaction behavior are not general foundation-corpus examples. They belong in a separate owner-scoped preference/memory mechanism with consent, provenance, correction, retention and deletion controls. Do not construct this profile by ingesting private conversation dumps. Do not use owner-specific data for model-weight training without separate explicit approval.
+
+
+## 9. Privacy and duplicate screening
+
+A reusable deterministic triage component now exists at `ml/python/aurions_ml/corpus_quality.py`. It scans canonical record text for high-level email/identifier/credential patterns, exact normalized duplicates and approximate SimHash near duplicates. Reports contain record IDs and signal counts, not matched personal or secret values.
+
+The component is CI-verified, but it has not yet been run against a real canonical corpus. It is not a comprehensive PII or sensitive-content classifier. Records shorter than 40 words are exact-deduplicated but not near-duplicate screened; their presence blocks approval pending separate review. Skipped high-frequency bands or candidate-pair budget overflow also mark the scan incomplete. A clean result is triage evidence only, not quality approval or source authorization.
+
+Detailed method and limitations: `docs/dataset/AURIONS-FOUNDATION-CORPUS-V1-QUALITY-SCREENING.md`.
