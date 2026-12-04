@@ -72,6 +72,23 @@ def _values(value: Any) -> list[str]:
     return []
 
 
+def _creator_values(row: dict[str, Any], item: dict[str, Any]) -> list[str]:
+    raw = item.get("contributors") or row.get("contributor_names") or row.get("contributor")
+    if isinstance(raw, str):
+        return [raw]
+    values = []
+    if isinstance(raw, list):
+        for entry in raw:
+            if isinstance(entry, str):
+                values.append(entry)
+            elif isinstance(entry, dict):
+                name = entry.get("label") or entry.get("name") or entry.get("display_name")
+                dates = entry.get("dates") or entry.get("life_dates")
+                if isinstance(name, str):
+                    values.append(name + (f", {dates}" if isinstance(dates, str) else ""))
+    return values
+
+
 def _creator_dates(names: list[str]) -> tuple[str, int, int] | None:
     if len(names) != 1:
         return None
@@ -103,12 +120,12 @@ def _fulltext_url(resources: Any) -> str | None:
 
 def _candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     item = row.get("item") if isinstance(row.get("item"), dict) else row
-    lccn = item.get("id") or item.get("url") or item.get("lccn")
-    title = item.get("title")
-    creators = _values(item.get("contributor_names") or item.get("contributor"))
-    dates = _values(item.get("date"))
-    languages = _values(item.get("language"))
-    rights = _values(item.get("rights"))
+    lccn = row.get("id") or row.get("number_lccn") or item.get("id") or item.get("url") or item.get("call_number")
+    title = item.get("title") or row.get("title")
+    creators = _creator_values(row, item)
+    dates = _values(row.get("date") or row.get("dates") or item.get("created_published") or item.get("date"))
+    languages = _values(row.get("language") or item.get("language"))
+    rights = _values(row.get("rights") or item.get("rights"))
     creator = _creator_dates(creators)
     if not isinstance(lccn, str) or not lccn.strip():
         return None, "missing_item_id"
@@ -140,9 +157,10 @@ def _candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     text_url = _fulltext_url(resources)
     if not text_url:
         return None, "no_fulltext_text_url"
-    item_url = item.get("url") or item.get("id")
+    item_url = row.get("url") or row.get("id") or item.get("url") or item.get("id")
     authority_urls = []
-    for value in item.get("contributor", []) if isinstance(item.get("contributor"), list) else []:
+    contributor_entries = row.get("contributor") if isinstance(row.get("contributor"), list) else []
+    for value in contributor_entries:
         if isinstance(value, dict) and isinstance(value.get("id"), str):
             authority_urls.append(value["id"])
     return {
@@ -192,7 +210,9 @@ def discover_loc_candidates(output_dir: Path, *, limit: int = 200) -> dict[str, 
             f"only {len(candidates)} items passed conservative metadata filters; "
             f"rejected={dict(rejected)}; "
             f"sample_keys={list(sample)[:20] if isinstance(sample, dict) else []}; "
-            f"item_keys={list(item_sample)[:30] if isinstance(item_sample, dict) else []}"
+            f"item_keys={list(item_sample)[:30] if isinstance(item_sample, dict) else []}; "
+            f"sample_values={{key: sample.get(key) for key in ('id','number_lccn','title','contributor','contributor_names','date','dates','language','rights','resources')}}; "
+            f"item_values={{key: item_sample.get(key) for key in ('call_number','contributors','created_published','date','format','language','medium','notes','title')}}"
         )
 
     output_dir.mkdir(parents=True, exist_ok=True)
