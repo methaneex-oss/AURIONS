@@ -80,7 +80,7 @@ class LOCSourceAcquisitionTests(unittest.TestCase):
             "The historical account describes the political events and the people involved. "
             "It provides evidence, context, and commentary in complete English sentences. "
         ) * 80
-        raw = ("THOMAS JEFFERSON.\\n\\nCHAPTER I.\\nYOUTH.\\n" + body).encode("utf-8")
+        raw = ("THOMAS JEFFERSON.\n\nCHAPTER I.\nYOUTH.\n" + body).encode("utf-8")
         cleaned, metrics = clean_ocr_text(raw)
         self.assertIn("commentary in complete English sentences", cleaned.decode("utf-8"))
         self.assertFalse(metrics["index_removed"])
