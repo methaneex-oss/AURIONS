@@ -71,7 +71,13 @@ def _extract_official_test_archive(path: Path) -> tuple[bytes, str, list[dict[st
     return raw, members[0], rows, archive_digest.hexdigest()
 
 
-def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
+def _project_rows(
+    rows: list[dict[str, Any]],
+    split: str,
+    *,
+    allow_unlabeled: bool = False,
+    require_multistep: bool = True,
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
     candidates = []
     seen_qids = set()
     excluded_counts = {field: 0 for field in EXCLUDED_FIELDS}
@@ -92,21 +98,35 @@ def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str
         seen_qids.add(qid)
         if not isinstance(question, str) or not question.strip():
             raise StrategyQAStagingError(f"{split} record {index} has an empty question")
-        if not isinstance(answer, bool):
-            raise StrategyQAStagingError(f"{split} record {index} answer must be boolean")
+        if isinstance(answer, bool):
+            normalized_answer = answer
+        elif allow_unlabeled and answer is None:
+            normalized_answer = None
+        elif allow_unlabeled and isinstance(answer, str) and answer.casefold() in {"yes", "no"}:
+            normalized_answer = answer.casefold() == "yes"
+        else:
+            raise StrategyQAStagingError(
+                f"{split} record {index} answer must be boolean"
+                + (f" or null/yes/no for unlabeled evaluation, got {answer!r}" if allow_unlabeled else "")
+            )
         for field in EXCLUDED_FIELDS:
             if field in row:
                 excluded_counts[field] += 1
         if not isinstance(decomposition, list) or len(decomposition) < 2:
-            excluded_short_decomposition += 1
-            continue
-        if not all(isinstance(step, str) and step.strip() for step in decomposition):
+            if require_multistep:
+                excluded_short_decomposition += 1
+                continue
+            decomposition = []
+        elif not all(isinstance(step, str) and step.strip() for step in decomposition):
+            if require_multistep:
+                excluded_invalid_decomposition += 1
+                continue
             excluded_invalid_decomposition += 1
-            continue
+            decomposition = []
         candidates.append({
             "qid": qid,
             "question": question,
-            "answer": answer,
+            "answer": normalized_answer,
             "decomposition": decomposition,
             "_normalized_question": " ".join(question.casefold().split()),
         })
@@ -148,8 +168,9 @@ def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str
     if not projected:
         raise StrategyQAStagingError(f"{split} has no records after multi-step and duplicate filtering")
     decomposition_steps = sum(len(row["decomposition"]) for row in projected)
-    true_answers = sum(int(row["answer"]) for row in projected)
-    false_answers = len(projected) - true_answers
+    true_answers = sum(row["answer"] is True for row in projected)
+    false_answers = sum(row["answer"] is False for row in projected)
+    unlabeled_answers = sum(row["answer"] is None for row in projected)
     return projected, {
         "raw_record_count": len(rows),
         "record_count": len(projected),
@@ -170,6 +191,8 @@ def _project_rows(rows: list[dict[str, Any]], split: str) -> tuple[list[dict[str
         "mean_decomposition_steps": decomposition_steps / len(projected),
         "true_answer_count": true_answers,
         "false_answer_count": false_answers,
+        "unlabeled_answer_count": unlabeled_answers,
+        "decomposition_missing_or_omitted_count": sum(not row["decomposition"] for row in projected),
         "excluded_field_record_counts": excluded_counts,
     }, duplicate_review
 
@@ -206,7 +229,9 @@ def stage_strategyqa(
     test_duplicates = []
     if test_archive is not None:
         test_raw, test_member, test_source, test_archive_sha256 = _extract_official_test_archive(test_archive)
-        test, test_metrics, test_duplicates = _project_rows(test_source, "test")
+        test, test_metrics, test_duplicates = _project_rows(
+            test_source, "test", allow_unlabeled=True, require_multistep=False
+        )
 
     split_records = {"train": train, "dev": dev}
     if test is not None:
@@ -290,7 +315,7 @@ def stage_strategyqa(
                     "source_file_sha256": hashlib.sha256(test_raw).hexdigest(),
                     "staged_jsonl_sha256": hashlib.sha256(test_jsonl).hexdigest(),
                     "staged_jsonl_bytes": len(test_jsonl),
-                    "usage": "frozen_heldout_evaluation_only_never_training",
+                    "usage": "frozen_blind_evaluation_only_never_training",
                 }
             } if test is not None else {}),
         },
@@ -325,6 +350,7 @@ def stage_strategyqa(
             "conflicting_duplicate_questions": "all records in conflicting groups excluded for review",
             "field_allowlist": "pass",
             "semantic_answer_verification": "pending",
+            "official_test_gold_labels": "may_be_unavailable; unlabeled items require blind evaluation",
             "decomposition_quality_review": "pending",
             "benchmark_contamination_audit": "pending",
         },
