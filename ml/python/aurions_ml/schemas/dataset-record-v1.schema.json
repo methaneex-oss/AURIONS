@@ -101,8 +101,8 @@
         "source_ref",
         "source_content_sha256",
         "source_artifact_ref",
-        "origin_uri",
-        "acquired_at_utc",
+        "source_origin",
+        "source_origin",
         "license_or_terms_ref",
         "license_or_terms_sha256",
         "authorization_id",
@@ -124,15 +124,6 @@
           "type": "string",
           "pattern": "^artifact://sha256/[0-9a-f]{64}$"
         },
-        "origin_uri": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2048
-        },
-        "acquired_at_utc": {
-          "type": "string",
-          "format": "date-time"
-        },
         "license_or_terms_ref": {
           "type": "string",
           "minLength": 1,
@@ -145,7 +136,7 @@
         "authorization_id": {
           "type": "string",
           "format": "uuid",
-        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "authorization_record_digest": {
           "type": "string",
@@ -162,6 +153,31 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 512
+          }
+        },
+        "source_origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "acquisition_method",
+            "origin_ref",
+            "acquired_at"
+          ],
+          "properties": {
+            "acquisition_method": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "origin_ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "acquired_at": {
+              "type": "string",
+              "format": "date-time"
+            }
           }
         }
       }
