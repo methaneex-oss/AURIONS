@@ -15,7 +15,7 @@ The corpus supports four complementary record classes:
 - `reasoning`: problems with independently checkable solution evidence.
 - `experience` and `feedback`: observations, predictions, outcomes and corrections.
 
-Domain tags are descriptive metadata, not hard-coded cognitive behaviour. English is the only admitted language in v1. Communication style is represented as contextual task behaviour, not one fixed persona.
+Domain tags are descriptive metadata, not hard-coded cognitive behaviour. English is the only admitted language in v1; this narrows the initial release without superseding the longer-term multilingual direction in MD-06 and MD-14. Communication style is represented as contextual task behaviour, not one fixed persona.
 
 The dataset is only one learning input. Persistent memory, evidence-linked beliefs, strategy feedback, task governance, tool authorization and observed outcomes remain owned by their existing AURIONS subsystems.
 
@@ -52,7 +52,7 @@ The contract requires:
 - Quality-review state, score and review reference.
 - Optional task/context/reference answer/reasoning evidence/outcome/feedback, domain tags and split assignment.
 
-The JSON Schema is the published interchange contract. The Python validator enforces the same field set and additional cross-field invariants that JSON Schema alone cannot express, including source-artifact URI/digest binding, canonical UUID formatting, UTC-only timestamps and public-sensitivity restrictions. A test checks that the schema's field sets remain aligned with the runtime record contract.
+The JSON Schema is the published interchange contract. The Python validator enforces the same field set and additional cross-field invariants that JSON Schema alone cannot express, including source-artifact URI/digest binding, canonical UUID formatting, timezone-qualified source timestamps and public-sensitivity restrictions. A test checks field-set alignment and validates positive/negative records against the Draft 2020-12 schema.
 
 The record format is deliberately not a replacement for the existing governance tables. A record's embedded rights references are claims to be checked, not proof that rights were granted.
 
@@ -71,9 +71,9 @@ The record format is deliberately not a replacement for the existing governance 
 
 1. Every record to have an approved quality review.
 2. Every record to be public sensitivity level zero.
-3. Exact matching of source identity, source digest, source artifact, origin URI, licence/terms reference and digest, authorization ID and digest, owner decision reference and transformation lineage.
+3. Exact matching of source identity, source digest, source artifact, source-origin object, licence/terms reference and digest, authorization ID and digest, owner decision reference and transformation lineage.
 4. An explicit train, validation or held-out assignment.
-5. Source-level split separation: one source may not appear in multiple splits.
+5. Source-level split separation: one source identity or identical source-content digest may not appear in multiple splits.
 6. Non-empty coverage of all three splits.
 
 Admitted exports stream records through the writers rather than retaining the entire medium-sized corpus in memory. A failed record or failed final split-coverage check prevents the temporary output from replacing the destination.
