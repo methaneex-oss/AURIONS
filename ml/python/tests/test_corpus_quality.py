@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import unittest
+
+from aurions_ml.corpus_quality import CorpusQualityError, normalize_text, screen_corpus
+
+
+class CorpusQualityTests(unittest.TestCase):
+    def test_normalization_is_unicode_case_and_whitespace_stable(self):
+        self.assertEqual(normalize_text("  ＡURIONS\n  DATA "), "aurions data")
+
+    def test_privacy_signals_are_counted_without_emitting_matched_values(self):
+        report = screen_corpus([{
+            "record_id": "privacy-1",
+            "text": "Contact jane.doe@example.org or call +1 212 555 0198. SSN 123-45-6789. api_key=sk_test_secret_value_12345",
+        }])
+        self.assertEqual(report["privacy_flagged_record_count"], 1)
+        signals = report["privacy_flags"][0]["signal_counts"]
+        self.assertEqual(signals["email_like"], 1)
+        self.assertEqual(signals["ssn_like"], 1)
+        self.assertGreaterEqual(signals["phone_or_numeric_identifier_like"], 1)
+        self.assertEqual(signals["credential_assignment_like"], 1)
+        serialized = str(report)
+        self.assertNotIn("jane.doe@example.org", serialized)
+        self.assertNotIn("123-45-6789", serialized)
+        self.assertNotIn("sk_test_secret_value_12345", serialized)
+        self.assertEqual(report["approval_state"], "blocked_pending_review")
+
+    def test_exact_duplicates_are_detected_after_normalization(self):
+        report = screen_corpus([
+            {"record_id": "a", "text": "A short source passage with enough words to make a useful record."},
+            {"record_id": "b", "text": "  A SHORT source passage with enough words to make a useful record.  "},
+        ])
+        self.assertEqual(report["exact_duplicate_group_count"], 1)
+        self.assertEqual(report["exact_duplicate_groups"][0]["record_ids"], ["a", "b"])
+        self.assertEqual(report["approval_state"], "blocked_pending_review")
+
+    def test_near_duplicates_are_flagged_for_human_review(self):
+        first = " ".join(f"token{i}" for i in range(80))
+        second_tokens = [f"token{i}" for i in range(80)]
+        second_tokens[40] = "replacement"
+        report = screen_corpus([
+            {"record_id": "near-a", "text": first},
+            {"record_id": "near-b", "text": " ".join(second_tokens)},
+        ])
+        self.assertEqual(report["near_duplicate_pair_count"], 1)
+        self.assertGreaterEqual(report["near_duplicate_pairs"][0]["shingle_jaccard"], 0.85)
+
+    def test_pair_budget_overflow_marks_scan_incomplete(self):
+        records = [
+            {"record_id": f"r{i}", "text": " ".join(f"shared{i}" for i in range(50)) + " common words repeated here"}
+            for i in range(8)
+        ]
+        report = screen_corpus(
+            records,
+            max_candidate_pairs=1,
+            max_shingle_document_frequency=100,
+        )
+        self.assertFalse(report["scan_complete"])
+        self.assertEqual(report["approval_state"], "blocked_pending_review")
+
+    def test_duplicate_ids_and_invalid_bounds_fail_closed(self):
+        with self.assertRaises(CorpusQualityError):
+            screen_corpus([
+                {"record_id": "same", "text": "one two three"},
+                {"record_id": "same", "text": "four five six"},
+            ])
+        with self.assertRaises(CorpusQualityError):
+            screen_corpus([], shingle_size=2)
+
+
+if __name__ == "__main__":
+    unittest.main()
