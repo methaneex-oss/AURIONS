@@ -2,19 +2,20 @@
 
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `impl/experience-continuity`  
-**Code/test revision under review:** `c88f1ee0f54cb4167078bbd9602a0d62b460263c`  
+**Code/test revision under review:** `9e42d60e8d393cc9194aedd4619e5fa56e7dbbb1`  
 **Base infrastructure revision:** `9009d612dd8b227247a32e7ddb6932f16e138d91`  
 **Review role:** Project Builder self-review; not Independent Reviewer clearance, Blind Fresh Tester verdict, or Project Director acceptance.
 
 ## 1. Bounded objective
 
-Build a reproducible, free-only, source-specific staging layer for five candidate source families plus a metadata-only LOC expansion pilot that complement the existing AURIONS Foundation Corpus v1 record and admission infrastructure:
+Build a reproducible, free-only, source-specific staging layer for six candidate source families plus a metadata-only LOC expansion pilot that complement the existing AURIONS Foundation Corpus v1 record and admission infrastructure:
 
 1. Library of Congress historical prose.
 2. GSM8K arithmetic reasoning.
 3. Wikidata CC0 structured knowledge.
 4. StrategyQA multi-hop reasoning.
 5. OpenAlex CC0 scholarly metadata.
+6. OpenAssistant OASST1 human-generated conversation and human-rating signals.
 
 The work stages source bytes and candidate splits with provenance, field restrictions and quality measurements. It does not create source authorizations, sealed manifests, admitted records, or training inputs.
 
@@ -56,6 +57,29 @@ The work stages source bytes and candidate splits with provenance, field restric
   - Extracts only the official `strategyqa_test.json` member from the official archive. It does not extract or stage the Wikipedia paragraph files.
   - Keeps the official test set as an unlabeled blind question set; no gold answers are invented.
 
+- `ml/python/aurions_ml/oasst_source_staging.py`
+  - Pins OpenAssistant/OASST1 revision `fdf72ae0827c1cda404aff25b6603abec9e3399b` and captures the dataset card and Apache-2.0 LICENSE digests.
+  - Uses only ready-for-export conversation trees; requires English, explicit human-generated status, positive review, no deletion, at least three human reviews, zero PII/spam/language-mismatch/safety labels and quality >= 0.70.
+  - Excludes raw user IDs, model names, message/tree IDs and timestamps; retained internal IDs are SHA-256-derived.
+  - Splits by complete conversation tree into 80/10/10 hash partitions and emits separate filtered-source and unadmitted candidate artifacts.
+  - Preserves human rating summaries as feedback signals; does not claim factual verification or correction evidence.
+  - Runs the corpus privacy/exact/near-duplicate scanner over all three candidate splits.
+
+- `ml/python/aurions_ml/candidate_corpus.py`
+  - Converts GSM8K, StrategyQA, Wikidata, OpenAlex and LOC content into strict unadmitted candidate records.
+  - Preserves source refs, source-content digests, split, language, record type and structured task/answer/reasoning/feedback fields.
+  - Rejects malformed final-answer markers, insufficient structured claims, invalid DOIs and duplicate candidate IDs.
+  - Candidate JSONL remains explicitly not admitted and not training-authorized.
+
+- `ml/python/aurions_ml/candidate_record_binding.py`
+  - Binds a staged candidate only to exactly one matching source identity and digest in an existing `AdmissionResult`.
+  - Copies source origin, licence, authorization, owner approval and transformation lineage from the admitted source.
+  - Defaults quality to pending and rejects mismatched sources/splits; it cannot create an admission result or source approval.
+
+- `ml/python/aurions_ml/__init__.py`
+  - Lazily imports model classes so dataset/provenance utilities do not require PyTorch merely to import the package.
+  - Existing model exports remain available on explicit access.
+
 - `ml/python/aurions_ml/corpus_quality.py`
   - Scans record text for email-like, phone/numeric-identifier-like, SSN-like and common credential patterns.
   - Emits only record IDs and signal counts; it does not emit matched values.
@@ -80,7 +104,7 @@ The work stages source bytes and candidate splits with provenance, field restric
 
 ### Workflows and tests
 
-Five source-specific GitHub Actions workflows stage the LOC, GSM8K, Wikidata, StrategyQA and OpenAlex candidates as quarantined artifacts. A sixth LOC collection-discovery workflow scans the official 1,000-record metadata sample and emits 200 additional metadata-only candidates; it does not download text. Unit tests cover metadata identity, rights gates, deterministic cleanup, JSONL validation, arithmetic annotation evaluation, split leakage, field allowlists, duplicate handling, blind-test extraction, metadata-only OpenAlex output and LOC metadata-shape handling.
+Six source-specific GitHub Actions workflows stage LOC, GSM8K, Wikidata, StrategyQA, OpenAlex and OASST1 candidates as quarantined artifacts. A seventh LOC collection-discovery workflow scans the official 1,000-record metadata sample and emits 200 additional metadata-only candidates; it does not download text. Unit tests cover metadata identity, rights gates, deterministic cleanup, JSONL validation, arithmetic annotation evaluation, split leakage, field allowlists, duplicate handling, blind-test extraction, metadata-only OpenAlex output and LOC metadata-shape handling.
 
 ## 3. Staged source evidence
 
@@ -161,7 +185,8 @@ The source staging implementation is bounded and reproducible, but the corpus is
 - Wikidata semantic fact/reference verification and representative sampling: **pending**.
 - OpenAlex semantic metadata verification and representative topic sampling: **pending**.
 - StrategyQA answer/decomposition verification and question-quality review: **pending**.
-- The deterministic privacy/exact/near-duplicate triage component is implemented and CI-verified, but has not been run against canonical real-corpus records.
+- The deterministic privacy/exact/near-duplicate triage component is implemented and CI-verified. It has been run against OASST1 candidate splits, but not yet against all canonical source candidates.
+- OASST1: 441 conversation candidates (364 train, 42 validation, 35 held-out); the quality screen found four near-duplicate train pairs, one phone-like held-out flag, and eleven short records. All remain blocked pending human review.
 - Human review of privacy signals, short records and near-duplicate candidates: **pending**.
 - Cross-source benchmark-contamination audit: **pending**.
 - Candidate record conversion to the canonical AURIONS v1 record schema: **not started**.
@@ -178,8 +203,9 @@ All staged artifacts are quarantined GitHub workflow artifacts with 14-day reten
 - Provider runtime: **19 passed, 18 subtests passed**.
 - C++ Core matrix: [47333150936](https://github.com/methaneex-oss/AURIONS/actions/runs/47333150936) — **SUCCESS** on a later docs-only branch head; GCC/Ubuntu 24.04, GCC/Ubuntu 22.04, GCC/ASan+UBSan/Ubuntu 24.04, and Clang/Ubuntu 24.04 all passed; CTest **13/13 passed**.
 - Source staging workflows: LOC [47329550424](https://github.com/methaneex-oss/AURIONS/actions/runs/47329550424), GSM8K [47330258091](https://github.com/methaneex-oss/AURIONS/actions/runs/47330258091), Wikidata [47330830276](https://github.com/methaneex-oss/AURIONS/actions/runs/47330830276), StrategyQA [47331921769](https://github.com/methaneex-oss/AURIONS/actions/runs/47331921769), OpenAlex [47332963927](https://github.com/methaneex-oss/AURIONS/actions/runs/47332963927), and LOC metadata discovery [47344523144](https://github.com/methaneex-oss/AURIONS/actions/runs/47344523144) — all **SUCCESS**.
-- Latest owned-model baseline [47346141797](https://github.com/methaneex-oss/AURIONS/actions/runs/47346141797), exact code/test revision `c88f1ee0f54cb4167078bbd9602a0d62b460263c`: **SUCCESS**; full Python suite **118 passed, 18 subtests passed**; provider runtime **19 passed, 18 subtests passed**.
-- Privacy and duplicate screening tests cover privacy-value non-disclosure, exact duplicates, near-duplicate triage, pair-budget overflow, short-record blocking and duplicate-ID rejection.
-- C++ Core matrix [47346141662](https://github.com/methaneex-oss/AURIONS/actions/runs/47346141662): **SUCCESS**; GCC/Ubuntu 24.04, GCC/Ubuntu 22.04, GCC/ASan+UBSan/Ubuntu 24.04 and Clang/Ubuntu 24.04 passed; CTest **13/13 passed**.
+- Latest owned-model baseline [47348507887](https://github.com/methaneex-oss/AURIONS/actions/runs/47348507887), exact code/test revision `9e42d60e8d393cc9194aedd4619e5fa56e7dbbb1`: **SUCCESS**; full Python suite **136 passed, 18 subtests passed**; provider runtime **19 passed, 18 subtests passed**.
+- Privacy/duplicate tests cover privacy-value non-disclosure, exact duplicates, near-duplicate triage, pair-budget overflow, short-record blocking, JSONL CLI and duplicate-ID rejection.
+- OASST1 staging [47348507931](https://github.com/methaneex-oss/AURIONS/actions/runs/47348507931): **SUCCESS**; filtered 1,086 messages into 441 candidates and ran all three split quality scans.
+- C++ Core matrix [47348507919](https://github.com/methaneex-oss/AURIONS/actions/runs/47348507919): **SUCCESS**; GCC/Ubuntu 24.04, GCC/Ubuntu 22.04, GCC/ASan+UBSan/Ubuntu 24.04 and Clang/Ubuntu 24.04 passed; CTest **13/13 passed**.
 
 The source code and tests at the exact code/test head are CI-verified. This is Builder verification only. No independent verdict, source authorization, dataset admission, real-corpus training, model activation, or Project Director acceptance is claimed.
