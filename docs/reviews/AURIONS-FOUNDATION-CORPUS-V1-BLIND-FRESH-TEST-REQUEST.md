@@ -183,3 +183,12 @@ Test exact revision \`bdc8631e625b885c2e1483598d88ac3884e69955\`. Add \`training
 Verify deterministic bytes and SHA-256; approved/public/original-source enforcement; type-specific instruction/reasoning/experience/feedback requirements; held-out reasoning without gold labels; metadata omission; all-three-splits requirements; global duplicate IDs; source-ref/content-digest split isolation; and no promotion of invalid records. Verify that the renderer only prepares artifacts and cannot create admission, authorization or seals. Confirm the later manifest must bind each rendered artifact into derived-artifact and source transformation lineage.
 
 Exact-head CI: baseline [47407907441](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907441) SUCCESS (150 Python tests, 18 subtests; provider 19 tests, 18 subtests); C++ Core [47407907351](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907351) SUCCESS (13/13 CTest).
+
+
+---
+
+## Addendum — content-addressed renderer storage blind tests
+
+At exact revision \`3c9ba4fb817c780054e4b5ba8a1175810638d520\`, independently test \`store_rendered_training_splits\`: missing/extra splits, altered content digest, incorrect split identity, zero records, artifact-store round-trip, returned SHA-256 and byte size. Confirm it does not register a manifest or bypass source lineage/admission.
+
+Exact-head CI: baseline [47408730575](https://github.com/methaneex-oss/AURIONS/actions/runs/47408730575) SUCCESS (151 passed / 18 subtests; provider 19 / 18); C++ Core [47408730621](https://github.com/methaneex-oss/AURIONS/actions/runs/47408730621) SUCCESS (CTest 13/13).

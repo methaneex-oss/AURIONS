@@ -122,3 +122,12 @@ Review current exact revision \`bdc8631e625b885c2e1483598d88ac3884e69955\` again
 Assess approved/public/original-source gates; type-specific field requirements; blind held-out reasoning behavior; deterministic serialization; metadata exclusion; all-split non-emptiness; global ID and source/digest split isolation; and the renderer's handoff to manifest construction. It must not create source authorization or bypass admission. Confirm that output artifacts are registered in both \`derived_artifact_refs\` and source \`transformation_lineage_refs\` before sealing.
 
 Exact-head CI: baseline [47407907441](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907441) SUCCESS (150 Python tests, 18 subtests; provider 19 tests, 18 subtests); C++ Core [47407907351](https://github.com/methaneex-oss/AURIONS/actions/runs/47407907351) SUCCESS (13/13 CTest).
+
+
+---
+
+## Addendum — content-addressed renderer storage review
+
+Review exact current code/test revision \`3c9ba4fb817c780054e4b5ba8a1175810638d520\`. Include \`store_rendered_training_splits\`: exact three-split enforcement, deterministic content hash, record count, ArtifactStore persistence, receipt digest/size verification, and whether it avoids implying that an artifact-store write is a manifest registration or admission. Confirm manifest and source-lineage registration remain mandatory before sealing.
+
+Exact-head CI: baseline [47408730575](https://github.com/methaneex-oss/AURIONS/actions/runs/47408730575) SUCCESS (151 passed / 18 subtests; provider 19 / 18); C++ Core [47408730621](https://github.com/methaneex-oss/AURIONS/actions/runs/47408730621) SUCCESS (CTest 13/13).

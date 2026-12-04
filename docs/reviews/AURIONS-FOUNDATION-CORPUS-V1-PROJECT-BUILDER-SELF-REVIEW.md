@@ -220,3 +220,17 @@ The renderer is a pre-manifest transformation, not an admission bypass. Its outp
 The current training implementation remains a tiny random-initialized decoder smoke path (width 48, 2 layers, context 2048, 512-token vocabulary, 60 default steps), not a capable foundation model. This renderer does not change that architecture or establish JARVIS/FRIDAY-level capability.
 
 **Builder verdict:** deterministic renderer implemented and exact-head CI-verified. Source authorization, manifest/seal assembly, real-corpus training and independent clearance remain pending.
+
+
+---
+
+## Follow-on self-review — content-addressed renderer artifacts
+
+**Exact code/test revision:** \`3c9ba4fb817c780054e4b5ba8a1175810638d520\`  
+**Base:** \`bdc8631e625b885c2e1483598d88ac3884e69955\`
+
+Added \`store_rendered_training_splits\`. It requires exactly the three rendered splits, verifies each in-memory SHA-256 and non-empty record count, stores bytes through the existing content-addressed \`ArtifactStore\`, then verifies the returned artifact digest and size. It returns refs only; it does not write manifest rows or seals. The caller must register each returned artifact in manifest \`derived_artifact_refs\` and the relevant source \`transformation_lineage_refs\`.
+
+Exact-head CI: baseline [47408730575](https://github.com/methaneex-oss/AURIONS/actions/runs/47408730575) SUCCESS; Python **151 passed, 18 subtests passed**; provider **19 passed, 18 subtests passed**; C++ adapter and quarantined synthetic smoke passed. C++ Core [47408730621](https://github.com/methaneex-oss/AURIONS/actions/runs/47408730621) SUCCESS; CTest **13/13**.
+
+**Builder verdict:** renderer and content-addressed artifact storage are implemented and CI-verified. Manifest authoring/sealing, source-specific authorization, real AdmissionResults and real-corpus training remain unimplemented/not started.
