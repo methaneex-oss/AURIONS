@@ -36,6 +36,19 @@ class GSM8KQualityAuditTests(unittest.TestCase):
         self.assertEqual(len(report["near_duplicate_question_pairs"]["train"]), 1)
         self.assertTrue(report["near_duplicate_question_pairs"]["train"][0]["review_required"])
 
+    def test_rejects_short_unrelated_questions_as_near_duplicates(self):
+        report = _duplicate_report({
+            "train": [
+                {"record_id": "train:1", "question": "Are anchovies associated with Italian food?", "answer": "yes"},
+                {"record_id": "train:2", "question": "Is hair a good source of protein for body building?", "answer": "yes"},
+            ],
+            "test": [
+                {"record_id": "test:1", "question": "Would a honey badger fit inside an oven?", "answer": "no"},
+            ],
+        })
+        self.assertEqual(report["near_duplicate_question_pairs"]["train"], [])
+        self.assertEqual(report["cross_split_near_duplicate_question_pairs"], [])
+
     def test_quality_summary_flags_privacy_without_echoing_value(self):
         summary = _quality_summary([{
             "record_id": "train:1",
