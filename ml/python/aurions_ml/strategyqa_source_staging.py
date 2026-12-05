@@ -16,6 +16,7 @@ from typing import Any
 
 EXPECTED_COMMIT = "1ba1e97452e189569357876f2854b01357ffbe37"
 MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 ALLOWED_FIELDS = ("qid", "question", "answer", "decomposition")
 EXCLUDED_FIELDS = ("facts", "term", "description", "evidence")
 
@@ -57,6 +58,8 @@ def _load_array(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]]]:
 
 def _extract_official_test_archive(path: Path) -> tuple[bytes, str, list[dict[str, Any]], str]:
     try:
+        if path.stat().st_size > MAX_ARCHIVE_BYTES:
+            raise StrategyQAStagingError("official test archive exceeds 64 MiB limit")
         archive_digest = hashlib.sha256()
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
