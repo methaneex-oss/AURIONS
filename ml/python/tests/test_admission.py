@@ -278,6 +278,9 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     with pytest.raises(ValueError, match="policy_version_ref"):
         load_candidate_model_from_bytes(malformed_buffer.getvalue())
 
+    # Restore valid lineage before isolating the held-out evidence rejection.
+    checkpoint["dataset_lineage"]["policy_version_ref"] = POLICY_REF
+
     # The admitted-data checkpoint is now consumable by the local model path,
     # but remains quarantined and cannot enter the active-model path.
     from aurions_ml.inference import generate, load_candidate_model
