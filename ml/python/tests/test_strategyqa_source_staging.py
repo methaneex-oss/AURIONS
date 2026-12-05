@@ -99,6 +99,32 @@ class StrategyQASourceStagingTests(unittest.TestCase):
                 with self.assertRaisesRegex(StrategyQAStagingError, "must remain unlabeled"):
                     stage_strategyqa(source, Path(directory) / "output", test_archive=archive_path)
 
+    def test_rejects_unreviewed_source_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            train_path = source / "data" / "strategyqa" / "train.json"
+            row = _row("train-1", "Does A imply B?")
+            row["contact_email"] = "person@example.com"
+            train_path.write_text(json.dumps([row]), encoding="utf-8")
+            with self.assertRaisesRegex(StrategyQAStagingError, "unreviewed source fields"):
+                stage_strategyqa(source, Path(directory) / "output")
+
+    def test_rejects_duplicate_json_object_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            train_path = source / "data" / "strategyqa" / "train.json"
+            train_path.write_text(
+                '[{"qid":"first","qid":"second","question":"Does A imply B?",'
+                '"answer":true,"decomposition":["Step one","Step two"]}]',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(StrategyQAStagingError, "duplicate JSON key"):
+                stage_strategyqa(source, Path(directory) / "output")
+
     def test_rejects_train_dev_qid_leakage(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"
