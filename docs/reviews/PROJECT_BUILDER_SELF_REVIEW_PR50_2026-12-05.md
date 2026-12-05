@@ -3,7 +3,7 @@
 **Review role:** Project Builder (self-review only; not an Independent Reviewer verdict)  
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `fix/training-text-and-heldout-isolation-20261204`  
-**Review target at this checkpoint:** `fd23c7ff0544aebd59c227c11527c1fafdc2c9b3`  
+**Review target at this checkpoint:** `5ae53d0aec52ad69be7fecaa769dbf4fed96f69f`  
 **PR:** [#50](https://github.com/methaneex-oss/AURIONS/pull/50)  
 **Independent handoff:** [Issue #51](https://github.com/methaneex-oss/AURIONS/issues/51)
 
@@ -91,7 +91,7 @@ The code-level corrections below are implemented. The remaining blockers are not
 
 ## 4. Cross-component integration review
 
-- **Admission and worker:** `admission.py` reads governance and memory databases read-only and checks sealed manifest state, source authorization, owner/model/project/dataset/policy scopes, approval evidence, expiry, revocation, private/public classification, source digests, and the three split references. The standalone `training_worker.py` CLI performs admission, records the admission decision, then calls the trainer. Training re-hashes source and split artifacts again. The worker is not yet connected to the C++ supervisor/worker dispatch path; it requires an operator to supply the approved database, manifest, scope and policy references.
+- **Admission and worker:** `admission.py` reads governance and memory databases read-only and checks sealed manifest state, source authorization, owner/model/project/dataset/policy scopes, approval evidence, expiry, revocation, private/public classification, source digests, and the three split references. The standalone `training_worker.py` CLI performs admission, records the admission decision, then calls the trainer. Training re-hashes source and split artifacts again. The worker is not yet connected to the C++ supervisor/worker dispatch path; it requires an operator to supply the approved database, manifest, scope and policy references. The new `test_training_worker.py` verifies the admission → decision-recording → training order and proves that an admission failure stops before recording or training.
 - **Canonical records:** `dataset_records.py` requires complete provenance and approved quality for admitted export. It requires explicit splits and blocks a source or identical source content from appearing in multiple splits.
 - **Renderer:** `training_text_renderer.py` requires quality status `approved`, public sensitivity level 0, and `original_source`; synthetic records are not silently relabeled or admitted.
 - **Artifact storage:** `artifact_store.py` uses SHA-256-addressed immutable paths and re-verifies bytes on read.
