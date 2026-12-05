@@ -2,9 +2,11 @@ name: AURIONS GSM8K reasoning source staging
 
 on:
   push:
-    branches: ["impl/**"]
+    branches: ["impl/**", "fix/**"]
     paths:
       - "ml/python/aurions_ml/gsm8k_source_staging.py"
+      - "ml/python/aurions_ml/gsm8k_quality_audit.py"
+      - "ml/python/tests/test_gsm8k_quality_audit.py"
       - ".github/workflows/gsm8k-source-staging.yml"
   workflow_dispatch:
 
@@ -35,11 +37,24 @@ jobs:
         run: |
           test "$(git -C _sources/gsm8k rev-parse HEAD)" = "3101c7d5072418e28b9008a6636bde82a006892c"
 
+      - name: Test GSM8K staging and quality audit
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m unittest discover -s ml/python/tests -p test_gsm8k_source_staging.py -v
+          python -m unittest discover -s ml/python/tests -p test_gsm8k_quality_audit.py -v
+
       - name: Validate and stage the train and frozen test splits
         run: |
           python ml/python/aurions_ml/gsm8k_source_staging.py \
             --source-dir _sources/gsm8k \
             --output-dir artifacts/gsm8k
+
+      - name: Audit staged quality, privacy signals, and split leakage
+        run: |
+          python ml/python/aurions_ml/gsm8k_quality_audit.py \
+            --source-dir artifacts/gsm8k \
+            --output artifacts/gsm8k/quality-audit.json
 
       - name: Publish quarantined GSM8K source artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -47,4 +62,4 @@ jobs:
           name: aurions-gsm8k-quarantined-source
           path: artifacts/gsm8k/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90

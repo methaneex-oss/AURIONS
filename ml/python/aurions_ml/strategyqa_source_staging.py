@@ -15,7 +15,9 @@ from pathlib import Path
 from typing import Any
 
 EXPECTED_COMMIT = "1ba1e97452e189569357876f2854b01357ffbe37"
+EXPECTED_TEST_ARCHIVE_SHA256 = "4911d85eb6721a93bed7645419df77e721808b32b9785dee14ad80e6249e0a90"
 MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 ALLOWED_FIELDS = ("qid", "question", "answer", "decomposition")
 EXCLUDED_FIELDS = ("facts", "term", "description", "evidence")
 
@@ -24,11 +26,22 @@ class StrategyQAStagingError(RuntimeError):
     """StrategyQA source files failed the field-allowlist staging checks."""
 
 
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise StrategyQAStagingError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
 def _parse_array_bytes(raw: bytes, split: str) -> list[dict[str, Any]]:
     if len(raw) > MAX_FILE_BYTES:
         raise StrategyQAStagingError(f"{split} source file exceeds 16 MiB limit")
     try:
-        rows = json.loads(raw.decode("utf-8"))
+        rows = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
+    except StrategyQAStagingError:
+        raise
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise StrategyQAStagingError(f"{split} source is not valid UTF-8 JSON") from error
     if not isinstance(rows, list) or not rows:
@@ -48,6 +61,8 @@ def _load_array(path: Path, split: str) -> tuple[bytes, list[dict[str, Any]]]:
 
 def _extract_official_test_archive(path: Path) -> tuple[bytes, str, list[dict[str, Any]], str]:
     try:
+        if path.stat().st_size > MAX_ARCHIVE_BYTES:
+            raise StrategyQAStagingError("official test archive exceeds 64 MiB limit")
         archive_digest = hashlib.sha256()
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -67,6 +82,9 @@ def _extract_official_test_archive(path: Path) -> tuple[bytes, str, list[dict[st
             raw = archive.read(members[0])
     except (OSError, zipfile.BadZipFile) as error:
         raise StrategyQAStagingError(f"cannot read official StrategyQA test archive: {error}") from error
+    actual_archive_sha256 = archive_digest.hexdigest()
+    if actual_archive_sha256 != EXPECTED_TEST_ARCHIVE_SHA256:
+        raise StrategyQAStagingError("official StrategyQA test archive digest differs from the pinned reviewed archive")
     rows = _parse_array_bytes(raw, "official test")
     return raw, members[0], rows, archive_digest.hexdigest()
 
@@ -87,10 +105,21 @@ def _project_rows(
     true_answers = 0
     false_answers = 0
     for index, row in enumerate(rows, start=1):
+        unknown_fields = set(row) - set(ALLOWED_FIELDS) - set(EXCLUDED_FIELDS)
+        if unknown_fields:
+            raise StrategyQAStagingError(
+                f"{split} record {index} has unreviewed source fields: {', '.join(sorted(unknown_fields))}"
+            )
         qid = row.get("qid")
         question = row.get("question")
         answer = row.get("answer")
         decomposition = row.get("decomposition")
+        if allow_unlabeled and decomposition not in (None, []):
+            raise StrategyQAStagingError(
+                f"{split} record {index} must not contain a decomposition in the blind held-out split"
+            )
+        if allow_unlabeled:
+            decomposition = []
         if not isinstance(qid, str) or not qid.strip():
             raise StrategyQAStagingError(f"{split} record {index} has an invalid qid")
         if qid in seen_qids:
@@ -98,12 +127,14 @@ def _project_rows(
         seen_qids.add(qid)
         if not isinstance(question, str) or not question.strip():
             raise StrategyQAStagingError(f"{split} record {index} has an empty question")
-        if isinstance(answer, bool):
-            normalized_answer = answer
-        elif allow_unlabeled and answer is None:
+        if allow_unlabeled:
+            if answer is not None:
+                raise StrategyQAStagingError(
+                    f"{split} record {index} must remain unlabeled; answer labels are forbidden"
+                )
             normalized_answer = None
-        elif allow_unlabeled and isinstance(answer, str) and answer.casefold() in {"yes", "no"}:
-            normalized_answer = answer.casefold() == "yes"
+        elif isinstance(answer, bool):
+            normalized_answer = answer
         else:
             raise StrategyQAStagingError(
                 f"{split} record {index} answer must be boolean"
@@ -157,12 +188,10 @@ def _project_rows(
             status = "conflicting_duplicate_group_excluded_all"
         duplicate_review.append({
             "split": split,
-            "normalized_question": normalized,
+            "normalized_question_sha256": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
             "status": status,
-            "records": [
-                {key: value for key, value in row.items() if not key.startswith("_")}
-                for row in group
-            ],
+            "record_ids": [row["qid"] for row in group],
+            "record_count": len(group),
         })
 
     if not projected:
