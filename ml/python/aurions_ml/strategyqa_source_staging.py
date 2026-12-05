@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 EXPECTED_COMMIT = "1ba1e97452e189569357876f2854b01357ffbe37"
+EXPECTED_TEST_ARCHIVE_SHA256 = "4911d85eb6721a93bed7645419df77e721808b32b9785dee14ad80e6249e0a90"
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 ALLOWED_FIELDS = ("qid", "question", "answer", "decomposition")
@@ -79,6 +80,9 @@ def _extract_official_test_archive(path: Path) -> tuple[bytes, str, list[dict[st
             raw = archive.read(members[0])
     except (OSError, zipfile.BadZipFile) as error:
         raise StrategyQAStagingError(f"cannot read official StrategyQA test archive: {error}") from error
+    actual_archive_sha256 = archive_digest.hexdigest()
+    if actual_archive_sha256 != EXPECTED_TEST_ARCHIVE_SHA256:
+        raise StrategyQAStagingError("official StrategyQA test archive digest differs from the pinned reviewed archive")
     rows = _parse_array_bytes(raw, "official test")
     return raw, members[0], rows, archive_digest.hexdigest()
 
