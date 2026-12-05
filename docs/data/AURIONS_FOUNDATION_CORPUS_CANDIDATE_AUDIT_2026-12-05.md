@@ -1,0 +1,96 @@
+# AURIONS Foundation Corpus Candidate Audit — 2026-12-05
+
+## Executive decision
+
+**Not ready for general-purpose foundation training.** The first acquisition and screening pass is complete, and the training-window sampler has been corrected and covered by tests. The resulting candidate package is useful for a small, controlled learning pilot, but it is not yet a clean, independently approved corpus and is too narrow for the stated English-general, knowledge-and-reasoning objective.
+
+No source authorization records were created. No canonical training records were admitted. No dataset manifest was sealed. No real-corpus training was started. The only model checkpoint produced by CI is explicitly synthetic-only and quarantined.
+
+## Acquired and verified source artifacts
+
+All five source-staging workflows completed successfully on the training branch. The artifacts below were downloaded and their ZIP SHA-256 digests were independently checked against the GitHub artifact digests. Retention is 90 days (through 2027-03-05).
+
+| Source | Staged material | Candidate split use | Artifact evidence |
+|---|---:|---|---|
+| GSM8K | 7,473 train; 1,319 test | Train / frozen held-out | [Run 47566869178](https://github.com/methaneex-oss/AURIONS/actions/runs/47566869178), artifact 15952174157, SHA-256 b9e9c43dc404a7c2202b65e29b586ebcb86ba433127894e76070b50c335ea71f |
+| StrategyQA | 2,044 train; 226 dev; 489 unlabeled test | Train / validation / blind held-out | [Run 47566877913](https://github.com/methaneex-oss/AURIONS/actions/runs/47566877913), artifact 15952566306, SHA-256 32add0617f585b3709fe45ebf4e26d222a30f4437c6709c5b08a4d02474c601a |
+| Library of Congress | One cleaned 1884 Thomas Jefferson biography; 76,810 words | Train-only candidate | [Run 47566873496](https://github.com/methaneex-oss/AURIONS/actions/runs/47566873496), artifact 15951879729, SHA-256 19f2f216200b2aefa4c124a6cacbe08d4fbf68ad11e6c0cd4525c8664282aed7 |
+| Wikidata | 24 non-human entities; 470 referenced claims | Structured-knowledge candidate only | [Run 47566882289](https://github.com/methaneex-oss/AURIONS/actions/runs/47566882289), artifact 15952327622, SHA-256 24be3645c34b02fbc4e42d18b73dfa85e1ec2177234aeb00f56ed4a2b7053471 |
+| OpenAlex | 100 scholarly metadata records; no abstracts or author fields | Exclude from initial language-model text | [Run 47566885892](https://github.com/methaneex-oss/AURIONS/actions/runs/47566885892), artifact 15952054486, SHA-256 4c7f7dc94a8d2edfbb006fa750e4d9a5ea935e81aeb89ff921f882c939222fde |
+
+The GSM8K, StrategyQA, LOC, and Wikidata artifacts remain quarantined candidates. OpenAlex is retained as metadata evidence, not treated as a prose corpus. OASST1 was not acquired or included, per Project Director instruction. Synthetic sources such as SmolTalk and Cosmopedia were not forced into the original-source renderer.
+
+## Quality and leakage findings
+
+### GSM8K
+
+- 7,473 train and 1,319 test records; all records have the required fields and final-answer markers.
+- 23,716 train and 4,282 test arithmetic annotations were independently evaluated by the staging validator; zero arithmetic-annotation mismatches.
+- Zero exact duplicate questions within either split; zero normalized train/test question overlap.
+- The added full scan completed with zero privacy-pattern flags and zero skipped near-duplicate buckets.
+- Two train-only near-duplicate candidates remain for independent adjudication:
+  - train:02484 / train:06692: strong template duplicate (token-set Jaccard 0.931); likely retain one and exclude the other after reviewer confirmation.
+  - train:01180 / train:02400: similar wording (Jaccard 0.840), but the questions differ; do not auto-delete either.
+- The dataset card/paper reports a residual answer-disagreement rate of approximately 1.7%; item-level independent solution verification and benchmark-contamination review remain pending.
+- The official test split is frozen and never used for training.
+
+### StrategyQA
+
+- 2,044 train, 226 dev, and 489 test records. Test labels and decompositions are absent; it remains blind held-out material.
+- The staging allowlist retains only qid, question, answer, and decomposition. Wikipedia-derived facts, term, description, and evidence fields were excluded.
+- Two records in one conflicting duplicate train-question group were excluded; one exact duplicate test question was deduplicated; 15 short-decomposition records were excluded.
+- No exact question overlap across staged splits. A complete cross-split near-duplicate screen, with a minimum 12-token and 0.80 token-set-Jaccard gate to avoid short-question false positives, found no qualifying near duplicates. No privacy-pattern flags were found.
+- Semantic answer verification, decomposition-quality review, and benchmark-contamination review remain pending.
+
+### Library of Congress
+
+- One source only: *Thomas Jefferson* (1884), by John Torrey Morse.
+- The cleaned text contains 76,810 words. OCR heuristics report a 1.0 printable-character ratio, no replacement/control/NUL characters, no low-alpha windows, and no email/phone/SSN-pattern hits.
+- Front matter and a reliably detected index were removed. The text still contains historical line-wrap hyphenation and a small number of repeated lines; it is not a broad or fully normalized language corpus.
+- The Library of Congress item states that the collection is public domain and free to use/reuse. Rights review is still preliminary; independent review of the source statement and jurisdiction evidence remains pending. Historical-bias review is also pending.
+
+### Wikidata
+
+- 24 accepted non-human entities and 470 referenced claims; English labels; deprecated claims and wiki-article prose excluded.
+- The sample is the first bounded result set from a live SPARQL query, not a representative sample. The result can change as Wikidata changes.
+- Duplicate-claim review, external-reference verification, and semantic fact verification remain pending. It is too small to materially solve the language-corpus shortfall.
+
+### OpenAlex
+
+- 100 unique-DOI records, limited to titles and scholarly metadata. Abstracts, author names, ORCIDs, affiliations, and full-text URLs were excluded.
+- This is a top-cited, non-random pilot sample, not a language corpus; exclude it from the initial language-model text.
+- The one unauthenticated list request reported cost_usd: 0.0001. It used no API key and no paid service. OpenAlex documents a free no-key daily allowance; the reported amount is usage against that allowance, not evidence of a paid charge. No paid API plan or prepaid credits were used.
+
+## Candidate split plan
+
+Subject to independent review and Director authorization:
+
+- **Train:** GSM8K train; StrategyQA train; the LOC text; optionally a separately reviewed structured Wikidata representation.
+- **Validation:** StrategyQA dev.
+- **Held-out:** GSM8K test and unlabeled StrategyQA test. Neither test split enters training or tokenizer fitting.
+- **Exclude from initial language-model text:** OpenAlex metadata. Do not use OASST1. Do not relabel synthetic sources as original-source material.
+
+This plan respects source-file separation: each acquired split is a distinct source artifact. No record-level authorization, quality approval, or sealed-manifest admission has been fabricated.
+
+## Training-pipeline self-review
+
+The Builder found and corrected a real sampling defect: the previous fixed stride selected heavily overlapping context windows, so many steps revisited almost the same token span. Training now uses deterministic, seeded corpus-wide window sampling; bounded permutations are used for corpora up to one million windows, with bounded random sampling for larger corpora. Tests cover reproducibility, corpus coverage, and cycling behavior.
+
+The current owned model is still a small randomly initialized decoder: 2 Transformer layers, width 48, context 2,048, and approximately 167,104 parameters at vocabulary size 512. train_admitted_dataset defaults to 60 steps and caps runs at 500 steps. It implements only foundation_pretraining; instruction SFT is not implemented. A trained checkpoint remains quarantined and non-activatable.
+
+The full model-baseline workflow passed on the code revision that introduced the sampler: Python model/admission/training/inference tests, C++ build and tests, C++ candidate-preview integration, synthetic-only checkpoint production, and local inference. That CI run used synthetic test data; it did not train on the acquired source artifacts.
+
+At 500 steps, the current worker processes at most 500 sampled windows of 2,048 token positions. That is a controlled pilot, not evidence of a generally capable language model. The acquired prose/reasoning material is roughly 866,245 word-like units before optional structured Wikidata material; the current mix is still dominated by grade-school mathematics and a small multi-hop QA set. It lacks broad, diverse, contemporary English prose and conversational coverage. It is not enough to claim the requested general-purpose capability.
+
+## Larger-corpus candidate not admitted
+
+WikiText-103 is a plausible scale candidate: its dataset card describes over 100 million tokens and 1,801,350 training examples. It was not acquired because its repository metadata lists CC-BY-SA-3.0 and GFDL tags while the dataset metadata/README also describes CC-BY-SA 4.0. That licensing discrepancy, together with the need for a fresh privacy, quality, and benchmark-contamination audit, prevents calling it a clean admitted source today. See the [dataset card](https://huggingface.co/datasets/Salesforce/wikitext) and [dataset metadata](https://huggingface.co/datasets/Salesforce/wikitext/tree/main).
+
+## Gates still open
+
+1. Independent Reviewer: verify source provenance/terms, GSM8K residual-error and duplicate findings, StrategyQA semantic quality, LOC rights/OCR/bias, and Wikidata claim quality.
+2. Blind Fresh Tester: execute the exact-head acquisition, quality-screen, split-isolation, training-window-sampling, and quarantined-checkpoint tests without relying on Builder conclusions.
+3. Project Director: after those reports, decide which source artifacts to authorize, whether to exclude Wikidata/LOC, and whether to approve a bounded 500-step pilot or require a larger broad-English corpus first.
+4. Only after authorization records, approved record-level quality, a sealed manifest, and a successful admission result may real-corpus training start.
+
+**Current state:** acquisition completed; source artifacts hash-verified; Builder self-tests passed at the recorded code revision; corpus quality and rights approvals pending; dataset not admitted; real training not started.
