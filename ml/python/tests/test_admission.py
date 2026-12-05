@@ -232,7 +232,20 @@ def test_denies_manifest_from_different_active_policy_snapshot(tmp_path: Path):
         )
 
 
-def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path):
+def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import aurions_ml.training as training_module
+
+    evaluation_input_pointers = []
+    original_evaluate = training_module._evaluate
+
+    def record_evaluation(model, inputs, targets):
+        evaluation_input_pointers.append(inputs.data_ptr())
+        return original_evaluate(model, inputs, targets)
+
+    monkeypatch.setattr(training_module, "_evaluate", record_evaluation)
+
     artifact_store = ArtifactStore(tmp_path / "artifacts")
     paths = build_databases(tmp_path, artifact_store=artifact_store)
     admission = admit(paths)
@@ -242,7 +255,13 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     assert result.candidate_status == "quarantined"
     assert result.activation_eligible is False
     assert result.final_validation_loss < result.initial_validation_loss
-    assert result.held_out_loss < result.initial_held_out_loss
+    assert result.initial_held_out_loss is None
+    assert result.held_out_loss > 0
+    # Two validation evaluations bracket training; held-out is evaluated once,
+    # only after the validation-based acceptance decision.
+    assert len(evaluation_input_pointers) == 3
+    assert evaluation_input_pointers[0] == evaluation_input_pointers[1]
+    assert evaluation_input_pointers[2] != evaluation_input_pointers[1]
     stored = artifact_store.get_bytes(
         result.checkpoint.uri, expected_sha256=result.checkpoint.sha256
     )
@@ -252,6 +271,8 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     assert checkpoint["dataset_lineage"]["manifest_id"] == str(MANIFEST)
     assert checkpoint["dataset_lineage"]["admission_id"] == "admission:verified-test"
     assert checkpoint["dataset_lineage"]["policy_version_ref"] == POLICY_REF
+    assert checkpoint["training"]["held_out_evaluation"] == "single_final_evaluation_only"
+    assert "initial_held_out_loss" not in checkpoint["training"]
     assert len(checkpoint["dataset_lineage"]["sources"]) == 1
     assert {item["split_type"] for item in checkpoint["dataset_lineage"]["splits"]} == {
         "train", "validation", "held_out"
@@ -275,6 +296,9 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     with pytest.raises(ValueError, match="policy_version_ref"):
         load_candidate_model_from_bytes(malformed_buffer.getvalue())
 
+    # Restore valid lineage before isolating the held-out evidence rejection.
+    checkpoint["dataset_lineage"]["policy_version_ref"] = POLICY_REF
+
     # The admitted-data checkpoint is now consumable by the local model path,
     # but remains quarantined and cannot enter the active-model path.
     from aurions_ml.inference import generate, load_candidate_model
@@ -283,6 +307,15 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     candidate_path.write_bytes(stored)
     loaded_model, _ = load_candidate_model(candidate_path)
     assert loaded_model.training is False
+
+    # The loader accepts the single-final held-out evidence contract without
+    # requiring a baseline held-out score or claiming held-out improvement.
+    checkpoint["training"].pop("held_out_evaluation")
+    invalid_evidence_buffer = io.BytesIO()
+    torch.save(checkpoint, invalid_evidence_buffer)
+    with pytest.raises(ValueError, match="single final held-out evaluation"):
+        load_candidate_model_from_bytes(invalid_evidence_buffer.getvalue())
+
     generated = generate(candidate_path, "AURIONS", max_new_tokens=8)
     assert generated.startswith("AURIONS")
     with pytest.raises(ValueError, match="prompt exceeds candidate context length"):
@@ -322,3 +355,4 @@ def test_foundation_pretraining_rejects_private_sources_even_with_explicit_autho
     )
     with pytest.raises(AdmissionDenied, match="Foundation Corpus v1 excludes private/personal sources"):
         admit(paths)
+

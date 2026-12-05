@@ -23,7 +23,7 @@ class TrainingResult:
     steps: int
     initial_validation_loss: float
     final_validation_loss: float
-    initial_held_out_loss: float
+    initial_held_out_loss: float | None
     held_out_loss: float
     admission_manifest_id: str
     admission_id: str
@@ -170,7 +170,6 @@ def train_admitted_dataset(
     model = DecoderOnlyTransformer(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003, weight_decay=0.01)
     initial_validation_loss = _evaluate(model, validation_x, validation_y)
-    initial_held_out_loss = _evaluate(model, held_out_x, held_out_y)
 
     model.train()
     sample_count = len(train_x)
@@ -189,17 +188,13 @@ def train_admitted_dataset(
         optimizer.step()
 
     final_validation_loss = _evaluate(model, validation_x, validation_y)
-    held_out_loss = _evaluate(model, held_out_x, held_out_y)
     if not final_validation_loss < initial_validation_loss:
         raise RuntimeError(
             "training failed to improve validation loss: "
             f"{initial_validation_loss:.6f} -> {final_validation_loss:.6f}"
         )
-    if not held_out_loss < initial_held_out_loss:
-        raise RuntimeError(
-            "training failed to improve held-out loss: "
-            f"{initial_held_out_loss:.6f} -> {held_out_loss:.6f}"
-        )
+    # Held-out is evaluated once, after all validation-based training decisions.
+    held_out_loss = _evaluate(model, held_out_x, held_out_y)
 
     payload = {
         "format": "aurions-model-checkpoint-v1",
@@ -228,8 +223,8 @@ def train_admitted_dataset(
             "steps": steps,
             "initial_validation_loss": initial_validation_loss,
             "final_validation_loss": final_validation_loss,
-            "initial_held_out_loss": initial_held_out_loss,
             "held_out_loss": held_out_loss,
+            "held_out_evaluation": "single_final_evaluation_only",
             "corpus_kind": "admitted-manifest-artifacts",
             "data_scope": "manifest-authorized-splits-only",
         },
@@ -254,7 +249,7 @@ def train_admitted_dataset(
         steps=steps,
         initial_validation_loss=initial_validation_loss,
         final_validation_loss=final_validation_loss,
-        initial_held_out_loss=initial_held_out_loss,
+        initial_held_out_loss=None,
         held_out_loss=held_out_loss,
         admission_manifest_id=admission.manifest_id,
         admission_id=admission_id,
