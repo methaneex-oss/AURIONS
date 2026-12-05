@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from dataclasses import dataclass
+from functools import wraps
 
 import torch
 import torch.nn.functional as F
@@ -11,6 +12,22 @@ import torch.nn.functional as F
 from .admission import AdmissionResult
 from .artifact_store import ArtifactIntegrityError, ArtifactRef, ArtifactStore
 from .model import ByteBPETokenizer, DecoderConfig, DecoderOnlyTransformer
+
+
+def _preserve_torch_runtime(function):
+    """Keep training's deterministic CPU setup and RNG seed local to this call."""
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        deterministic = torch.are_deterministic_algorithms_enabled()
+        thread_count = torch.get_num_threads()
+        rng_state = torch.get_rng_state()
+        try:
+            return function(*args, **kwargs)
+        finally:
+            torch.set_rng_state(rng_state)
+            torch.use_deterministic_algorithms(deterministic)
+            torch.set_num_threads(thread_count)
+    return wrapped
 
 
 @dataclass(frozen=True)
@@ -57,9 +74,17 @@ def _sample_training_window_indices(sample_count: int, steps: int, seed: int) ->
             order = torch.randperm(sample_count, generator=generator)
             selected.extend(order[:min(remaining, sample_count)].tolist())
         else:
-            selected.extend(
-                torch.randint(sample_count, (remaining,), generator=generator).tolist()
-            )
+            # Floyd's algorithm samples without replacement in O(remaining)
+            # memory, avoiding a corpus-sized permutation for large datasets.
+            take = min(remaining, sample_count)
+            chosen: set[int] = set()
+            cycle: list[int] = []
+            for upper in range(sample_count - take, sample_count):
+                candidate = int(torch.randint(upper + 1, (1,), generator=generator).item())
+                value = upper if candidate in chosen else candidate
+                chosen.add(value)
+                cycle.append(value)
+            selected.extend(cycle)
     return selected
 
 
@@ -94,6 +119,7 @@ def _evaluate(
     return total_loss / total_tokens
 
 
+@_preserve_torch_runtime
 def train_admitted_dataset(
     admission: AdmissionResult,
     artifact_store: ArtifactStore,
