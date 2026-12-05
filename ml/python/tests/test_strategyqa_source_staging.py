@@ -31,7 +31,7 @@ def _row(qid: str, question: str):
 def _stage_with_test_archive(source: Path, output: Path, archive_path: Path):
     digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
     with patch("aurions_ml.strategyqa_source_staging.EXPECTED_TEST_ARCHIVE_SHA256", digest):
-        return _stage_with_test_archive(source, output, archive_path)
+        return stage_strategyqa(source, output, test_archive=archive_path)
 
 
 def _fixture(root: Path, train_qid: str = "train-1", dev_qid: str = "dev-1"):
