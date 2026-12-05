@@ -215,6 +215,10 @@ class StrategyQASourceStagingTests(unittest.TestCase):
             self.assertEqual(manifest["splits"]["train"]["excluded_conflicting_duplicate_record_count"], 2)
             report = json.loads((output / "duplicate-review.json").read_text())
             self.assertEqual(len(report["train"]), 2)
+            serialized_review = json.dumps(report)
+            self.assertNotIn("Same normalized question", serialized_review)
+            self.assertNotIn("Conflicting question", serialized_review)
+            self.assertIn("record_ids", report["train"][0])
 
     def test_rejects_unpinned_source_commit(self):
         with tempfile.TemporaryDirectory() as directory:
