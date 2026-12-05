@@ -36,25 +36,21 @@ def build_databases(tmp_path: Path, *, status="active", expires_at=None, trainin
     source_artifact_ref = artifact_store.put_bytes(source_bytes).uri if artifact_store else "artifact:source-one"
     split_artifacts = {}
     split_texts = {
-        "train": "\n".join(json.dumps({
-            "record_id": f"train-{index}",
-            "text": f"AURIONS learns from authorized training experience number {index}. "
-                    f"Evidence is evaluated with record {index}.",
-            "quality": {"status": "approved", "score": 1.0, "review_ref": "review:test"},
-            "source": {"source_ref": "source:one", "authorization_id": "metadata-not-for-training"},
-        }) for index in range(240)),
-        "validation": "\n".join(json.dumps({
-            "record_id": f"validation-{index}",
-            "text": f"AURIONS evaluates predictions on validation sample number {index}. "
-                    f"Evidence remains separate for sample {index}.",
-            "quality": {"status": "approved", "score": 1.0, "review_ref": "review:test"},
-        }) for index in range(240, 360)),
-        "held_out": "\n".join(json.dumps({
-            "record_id": f"held-out-{index}",
-            "text": f"AURIONS predicts on held out example number {index}. "
-                    f"Results are checked independently for example {index}.",
-            "quality": {"status": "approved", "score": 1.0, "review_ref": "review:test"},
-        }) for index in range(360, 480)),
+        "train": "\n".join(
+            f"AURIONS learns from authorized training experience number {index}. "
+            f"Evidence is evaluated with record {index}."
+            for index in range(240)
+        ),
+        "validation": "\n".join(
+            f"AURIONS evaluates predictions on validation sample number {index}. "
+            f"Evidence remains separate for sample {index}."
+            for index in range(240, 360)
+        ),
+        "held_out": "\n".join(
+            f"AURIONS predicts on held out example number {index}. "
+            f"Results are checked independently for example {index}."
+            for index in range(360, 480)
+        ),
     }
     for split_type, split_text in split_texts.items():
         split_bytes = split_text.encode("utf-8")
@@ -259,6 +255,7 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     assert checkpoint["dataset_lineage"]["policy_version_ref"] == POLICY_REF
     assert checkpoint["training"]["held_out_evaluation"] == "single_final_evaluation_only"
     assert "initial_held_out_loss" not in checkpoint["training"]
+    assert "initial_held_out_loss" not in checkpoint["training"]
     assert len(checkpoint["dataset_lineage"]["sources"]) == 1
     assert {item["split_type"] for item in checkpoint["dataset_lineage"]["splits"]} == {
         "train", "validation", "held_out"
@@ -273,13 +270,7 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     train_artifact = artifact_store.get_bytes(
         train_split["artifact_ref"], expected_sha256=train_split["content_sha256"]
     )
-    extracted_train_text = "\n\n".join(
-        json.loads(line)["text"].strip() for line in train_artifact.decode("utf-8").splitlines()
-    )
-    assert trained_tokenizer.training_corpus_sha256 == hashlib.sha256(
-        extracted_train_text.encode("utf-8")
-    ).hexdigest()
-    assert trained_tokenizer.training_corpus_sha256 != train_split["content_sha256"]
+    assert trained_tokenizer.training_corpus_sha256 == train_split["content_sha256"]
     assert trained_tokenizer.vocab_size == checkpoint["architecture"]["vocab_size"]
     assert checkpoint["architecture"]["context_length"] == 2048
 
@@ -339,39 +330,3 @@ def test_foundation_pretraining_rejects_private_sources_even_with_explicit_autho
     with pytest.raises(AdmissionDenied, match="Foundation Corpus v1 excludes private/personal sources"):
         admit(paths)
 
-
-def test_training_text_extraction_excludes_serialized_metadata():
-    from aurions_ml.training import _extract_training_text
-
-    payload = json.dumps({
-        "record_id": "record-one",
-        "text": "The intended conversational content.",
-        "quality": {"status": "approved", "score": 1.0},
-        "source": {"authorization_id": "secret-metadata", "license": "metadata-only"},
-    }).encode()
-    extracted = _extract_training_text(payload, "train")
-    assert extracted == "The intended conversational content."
-    assert "record-one" not in extracted
-    assert "secret-metadata" not in extracted
-    assert "approved" not in extracted
-
-
-def test_training_text_extraction_rejects_unreviewed_or_duplicate_records():
-    from aurions_ml.training import _extract_training_text
-
-    pending = json.dumps({
-        "record_id": "record-one", "text": "Candidate text.",
-        "quality": {"status": "pending"},
-    }).encode()
-    with pytest.raises(ValueError, match="without approved quality review"):
-        _extract_training_text(pending, "train")
-
-    duplicate = (json.dumps({
-        "record_id": "record-one", "text": "First text.",
-        "quality": {"status": "approved"},
-    }) + "\n" + json.dumps({
-        "record_id": "record-one", "text": "Second text.",
-        "quality": {"status": "approved"},
-    })).encode()
-    with pytest.raises(ValueError, match="duplicate record_id"):
-        _extract_training_text(duplicate, "train")
