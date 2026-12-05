@@ -22,10 +22,10 @@ HAMMING_THRESHOLD = 10
 MAX_BAND_DOCUMENT_FREQUENCY = 200
 MAX_CANDIDATE_PAIRS = 5_000_000
 MIN_WORDS_FOR_REVIEW = 40
-_EMAIL = re.compile(r"(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\\.)+[A-Z]{2,63}(?![A-Z0-9_-])", re.I)
-_PHONE = re.compile(r"(?<![\\w-])(?:\\+\\d{1,3}[ .()-]?)?\\(?\\d{3}\\)?[ .()-]\\d{3}[ .-]\\d{4}(?!\\w)")
-_SSN = re.compile(r"(?<!\\d)(?!000|666|9\\d\\d)\\d{3}[- ](?!00)\\d{2}[- ](?!0000)\\d{4}(?!\\d)")
-_SECRET = re.compile(r"(?i)\\b(?:api[_ -]?key|access[_ -]?token|secret|password|client[_ -]?secret)\\b\\s*[:=]\\s*[\\"']?[A-Za-z0-9_./+=-]{12,}")
+_EMAIL = re.compile(r"(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z]{2,63}(?![A-Z0-9_-])", re.I)
+_PHONE = re.compile(r"(?<![\w-])(?:\+\d{1,3}[ .()-]?)?\(?\d{3}\)?[ .()-]\d{3}[ .-]\d{4}(?!\w)")
+_SSN = re.compile(r"(?<!\d)(?!000|666|9\d\d)\d{3}[- ](?!00)\d{2}[- ](?!0000)\d{4}(?!\d)")
+_SECRET = re.compile(r"(?i)\b(?:api[_ -]?key|access[_ -]?token|secret|password|client[_ -]?secret)\b\s*[:=]\s*[\"']?[A-Za-z0-9_./+=-]{12,}")
 
 
 class AuditError(ValueError):
@@ -37,7 +37,7 @@ def normalize(text: str) -> str:
 
 
 def tokens(text: str) -> list[str]:
-    return re.findall(r"[^\\W_]+(?:['’][^\\W_]+)?", normalize(text), flags=re.UNICODE)
+    return re.findall(r"[^\W_]+(?:['’][^\W_]+)?", normalize(text), flags=re.UNICODE)
 
 
 def simhash(text: str) -> int | None:
@@ -152,10 +152,10 @@ def _duplicate_report(rows_by_split: dict[str, list[dict[str, str]]]) -> dict[st
 
 
 def _quality_summary(rows: list[dict[str, str]]) -> dict[str, Any]:
-    lengths = [len(tokens(row["question"] + "\\n" + row["answer"])) for row in rows]
+    lengths = [len(tokens(row["question"] + "\n" + row["answer"])) for row in rows]
     privacy_flags = []
     for row in rows:
-        text = row["question"] + "\\n" + row["answer"]
+        text = row["question"] + "\n" + row["answer"]
         signals = {
             "email_like": len(_EMAIL.findall(text)),
             "phone_or_numeric_identifier_like": len(_PHONE.findall(text)),
@@ -165,7 +165,7 @@ def _quality_summary(rows: list[dict[str, str]]) -> dict[str, Any]:
         signals = {key: value for key, value in signals.items() if value}
         if signals:
             privacy_flags.append({"record_id": row["record_id"], "signal_counts": signals, "review_required": True})
-    markers = sum(bool(re.search(r"(?m)^####\\s*\\S+\\s*$", row["answer"])) for row in rows)
+    markers = sum(bool(re.search(r"(?m)^####\s*\S+\s*$", row["answer"])) for row in rows)
     annotation_count = sum(row["answer"].count("<<") for row in rows)
     return {
         "record_count": len(rows),
@@ -211,7 +211,7 @@ def audit_gsm8k(source_dir: Path, output: Path) -> dict[str, Any]:
     ) else "screen_complete_pending_human_quality_approval"
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.name + ".tmp")
-    temporary.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     temporary.replace(output)
     return report
 
