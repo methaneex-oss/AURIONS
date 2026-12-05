@@ -24,12 +24,21 @@ class StrategyQAStagingError(RuntimeError):
     """StrategyQA source files failed the field-allowlist staging checks."""
 
 
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise StrategyQAStagingError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
 def _parse_array_bytes(raw: bytes, split: str) -> list[dict[str, Any]]:
     if len(raw) > MAX_FILE_BYTES:
         raise StrategyQAStagingError(f"{split} source file exceeds 16 MiB limit")
     try:
-        rows = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        rows = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
+    except (UnicodeDecodeError, json.JSONDecodeError, StrategyQAStagingError) as error:
         raise StrategyQAStagingError(f"{split} source is not valid UTF-8 JSON") from error
     if not isinstance(rows, list) or not rows:
         raise StrategyQAStagingError(f"{split} source must be a non-empty JSON array")
@@ -87,6 +96,11 @@ def _project_rows(
     true_answers = 0
     false_answers = 0
     for index, row in enumerate(rows, start=1):
+        unknown_fields = set(row) - set(ALLOWED_FIELDS) - set(EXCLUDED_FIELDS)
+        if unknown_fields:
+            raise StrategyQAStagingError(
+                f"{split} record {index} has unreviewed source fields: {', '.join(sorted(unknown_fields))}"
+            )
         qid = row.get("qid")
         question = row.get("question")
         answer = row.get("answer")
