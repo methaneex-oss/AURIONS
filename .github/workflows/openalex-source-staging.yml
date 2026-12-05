@@ -40,4 +40,4 @@ jobs:
           name: aurions-openalex-cc0-quarantined-source
           path: artifacts/openalex/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
