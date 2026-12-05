@@ -4,7 +4,7 @@
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `fix/training-text-and-heldout-isolation-20261204`  
 **Code self-review target:** `8100c817753063f82d06698349d2815984ce1964`  
-**Final exact-head verification:** `0dc7dd73a3050fd3ce7d471dcfa0b5731051aafe`  
+**Final exact-head verification:** `2c83d8239edcee134ba15f7db066135a52d07ff1`  
 **PR:** [#50](https://github.com/methaneex-oss/AURIONS/pull/50)  
 **Independent handoff:** [Issue #51](https://github.com/methaneex-oss/AURIONS/issues/51)
 
@@ -141,18 +141,21 @@ The acquired candidate material is roughly 866,245 word-like units before option
 
 ## 7. Final exact-head verification evidence
 
-**Exact SHA:** `0dc7dd73a3050fd3ce7d471dcfa0b5731051aafe`  
-**CI run:** [47570013112](https://github.com/methaneex-oss/AURIONS/actions/runs/47570013112) — SUCCESS  
-**Schema contract run:** [47570018694](https://github.com/methaneex-oss/AURIONS/actions/runs/47570018694) — SUCCESS
+**Exact SHA:** `2c83d8239edcee134ba15f7db066135a52d07ff1`  
+**Model/integration CI:** [47570250147](https://github.com/methaneex-oss/AURIONS/actions/runs/47570250147) — SUCCESS  
+**Schema contract CI:** [47570253923](https://github.com/methaneex-oss/AURIONS/actions/runs/47570253923) — SUCCESS
+
+The model/integration workflow at this exact SHA completed successfully. Its job log records:
 
 - Provider runtime: 19 tests passed, 18 subtests passed.
 - Complete Python ML suite: 180 tests passed, 21 subtests passed.
-- C++ build succeeded; CTest passed 13/13.
-- C++ to quarantined-candidate preview succeeded.
-- Synthetic-only checkpoint training (60 steps), reload validation, and local inference succeeded.
-- The quarantined CI artifact [15953483708](https://github.com/methaneex-oss/AURIONS/actions/runs/47570013112) has SHA-256 `7179cde01684fcd1a750a428fe47a931153796fe2d7f8c9ffc55f77ba12d4672`; I downloaded it, verified the digest and ZIP integrity, and inspected both checkpoints.
-- The `aurions-synthetic-baseline.pt` checkpoint identifies itself as `synthetic-training-smoke-only`, is quarantined and has `activation_eligible=false`.
-- The `aurions-admitted-candidate.pt` is also only a test fixture: its lineage explicitly identifies `acquisition_method=synthetic_generation` and `origin_ref=test-fixture:source-one`; it is quarantined and has `activation_eligible=false`. It was not trained on GSM8K, StrategyQA, LOC, Wikidata or OpenAlex.
+- C++ build and candidate-preview integration steps succeeded.
+- CTest: 13/13 tests passed.
+- Synthetic-only checkpoint production and local checkpoint inference succeeded.
+- The current run published `aurions-quarantined-model-checkpoints`, artifact [15954205611](https://github.com/methaneex-oss/AURIONS/actions/runs/47570250147), size 2,463,270 bytes, expiring 2026-12-19. It was produced by the workflow's synthetic-only smoke-checkpoint path. **The ZIP bytes for this newer artifact have not been independently re-hashed in this review.**
+- The predecessor exact-head artifact [15953483708](https://github.com/methaneex-oss/AURIONS/actions/runs/47570013112) was downloaded and verified at SHA-256 `7179cde01684fcd1a750a428fe47a931153796fe2d7f8c9ffc55f77ba12d4672`; both checkpoints were inspected. That artifact is from the preceding code/documentation checkpoint, not the current run.
+- In that inspected predecessor artifact, `aurions-synthetic-baseline.pt` identified itself as `synthetic-training-smoke-only`, was quarantined and had `activation_eligible=false`.
+- Its `aurions-admitted-candidate.pt` was also only a test fixture: lineage identified `acquisition_method=synthetic_generation` and `origin_ref=test-fixture:source-one`; it was quarantined and had `activation_eligible=false`. It was not trained on GSM8K, StrategyQA, LOC, Wikidata or OpenAlex.
 
 This is successful Builder CI and synthetic integration evidence. It is not real-corpus training, source authorization, dataset admission or checkpoint activation.
 
