@@ -2,7 +2,7 @@ name: AURIONS OpenAlex CC0 metadata source staging
 
 on:
   push:
-    branches: ["impl/**"]
+    branches: ["impl/**", "fix/**"]
     paths:
       - "ml/python/aurions_ml/openalex_source_staging.py"
       - ".github/workflows/openalex-source-staging.yml"
