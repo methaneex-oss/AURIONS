@@ -274,6 +274,7 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(
     monkeypatch.setattr(training_module, "_evaluate", record_evaluation)
     rng_before = training_module.torch.get_rng_state().clone()
     deterministic_before = training_module.torch.are_deterministic_algorithms_enabled()
+    warn_only_before = training_module.torch.is_deterministic_algorithms_warn_only_enabled()
     thread_count_before = training_module.torch.get_num_threads()
 
     artifact_store = ArtifactStore(tmp_path / "artifacts")
@@ -289,6 +290,7 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(
     assert result.held_out_loss > 0
     assert training_module.torch.equal(training_module.torch.get_rng_state(), rng_before)
     assert training_module.torch.are_deterministic_algorithms_enabled() == deterministic_before
+    assert training_module.torch.is_deterministic_algorithms_warn_only_enabled() == warn_only_before
     assert training_module.torch.get_num_threads() == thread_count_before
     # Two validation evaluations bracket training; held-out is evaluated once,
     # only after the validation-based acceptance decision.
