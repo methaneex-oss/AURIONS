@@ -5,6 +5,8 @@ on:
     branches: ["impl/**", "fix/**"]
     paths:
       - "ml/python/aurions_ml/strategyqa_source_staging.py"
+      - "ml/python/aurions_ml/strategyqa_quality_audit.py"
+      - "ml/python/tests/test_strategyqa_quality_audit.py"
       - ".github/workflows/strategyqa-source-staging.yml"
   workflow_dispatch:
 
@@ -41,12 +43,23 @@ jobs:
             https://storage.googleapis.com/ai2i/strategyqa/data/strategyqa_dataset.zip \
             --output _sources/strategyqa/official-dataset.zip
 
+      - name: Test StrategyQA quality and leakage audit
+        env:
+          PYTHONPATH: ml/python
+        run: python -m unittest discover -s ml/python/tests -p test_strategyqa_quality_audit.py -v
+
       - name: Stage only the reviewed field allowlist
         run: |
           python ml/python/aurions_ml/strategyqa_source_staging.py \
             --source-dir _sources/strategyqa \
             --test-archive _sources/strategyqa/official-dataset.zip \
             --output-dir artifacts/strategyqa
+
+      - name: Audit StrategyQA quality, privacy signals, and split leakage
+        run: |
+          python ml/python/aurions_ml/strategyqa_quality_audit.py \
+            --source-dir artifacts/strategyqa \
+            --output artifacts/strategyqa/quality-audit.json
 
       - name: Publish quarantined StrategyQA artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
