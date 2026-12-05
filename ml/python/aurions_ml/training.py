@@ -135,8 +135,10 @@ def train_admitted_dataset(
     """
     if admission.training_purpose != "foundation_pretraining":
         raise ValueError("only the foundation_pretraining objective is implemented")
-    if steps < 2 or steps > 500:
-        raise ValueError("steps must be between 2 and 500")
+    if type(steps) is not int or steps < 2 or steps > 500:
+        raise ValueError("steps must be an integer between 2 and 500")
+    if type(seed) is not int:
+        raise ValueError("seed must be an integer")
     if not admission_id:
         raise ValueError("admission_id is required")
     split_map = {split.split_type: split for split in admission.splits}
@@ -189,7 +191,8 @@ def train_admitted_dataset(
             "content_sha256": split.content_sha256,
         })
 
-    torch.manual_seed(seed)
+    # Seed only the CPU generator used by this CPU training path.
+    torch.random.default_generator.manual_seed(seed)
     torch.use_deterministic_algorithms(True)
     torch.set_num_threads(1)
     # Learn merges from the training split only. Validation and held-out text
