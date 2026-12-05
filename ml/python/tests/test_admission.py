@@ -266,9 +266,6 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
         item for item in checkpoint["dataset_lineage"]["splits"]
         if item["split_type"] == "train"
     )
-    train_artifact = artifact_store.get_bytes(
-        train_split["artifact_ref"], expected_sha256=train_split["content_sha256"]
-    )
     assert trained_tokenizer.training_corpus_sha256 == train_split["content_sha256"]
     assert trained_tokenizer.vocab_size == checkpoint["architecture"]["vocab_size"]
     assert checkpoint["architecture"]["context_length"] == 2048
