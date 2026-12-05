@@ -140,7 +140,54 @@ def test_training_worker_stops_if_just_in_time_revalidation_fails():
             raise AssertionError("training worker continued after failed revalidation")
 
     assert admit.call_count == 2
-    record.assert_called_once()
+    record.assert_not_called()
+    train.assert_not_called()
+
+
+def test_training_worker_rejects_changed_admission_snapshot():
+    initial = _admission_fixture()
+    changed = AdmissionResult(
+        manifest_id=initial.manifest_id,
+        manifest_digest="c" * 64,
+        owner_ref=initial.owner_ref,
+        model_family_ref=initial.model_family_ref,
+        training_purpose=initial.training_purpose,
+        policy_version_ref=initial.policy_version_ref,
+        sources=initial.sources,
+        splits=initial.splits,
+        derived_artifact_refs=initial.derived_artifact_refs,
+    )
+    argv = [
+        "training_worker",
+        "--governance-db", "/data/governance.sqlite",
+        "--memory-db", "/data/memory.sqlite",
+        "--artifact-store", "/data/artifacts",
+        "--manifest-id", initial.manifest_id,
+        "--owner-ref", initial.owner_ref,
+        "--model-family-ref", initial.model_family_ref,
+        "--training-purpose", "foundation_pretraining",
+        "--project-ref", "project:aurions",
+        "--dataset-scope-ref", "dataset:foundation-v1",
+        "--policy-version-ref", initial.policy_version_ref,
+        "--rights-policy-snapshot-ref", "artifact://sha256/" + "b" * 64,
+        "--rights-policy-snapshot-digest", "b" * 64,
+        "--worker-job-ref", "worker-job:pilot-1",
+    ]
+    record = Mock()
+    train = Mock()
+    with (
+        patch.object(sys, "argv", argv),
+        patch.object(training_worker, "admit_dataset", side_effect=[initial, changed]),
+        patch.object(training_worker, "record_admission_decision", record),
+        patch.object(training_worker, "train_admitted_dataset", train),
+    ):
+        try:
+            training_worker.main()
+        except Exception as error:
+            assert "admission scope changed" in str(error)
+        else:
+            raise AssertionError("training worker accepted a changed admission snapshot")
+    record.assert_not_called()
     train.assert_not_called()
 
 
