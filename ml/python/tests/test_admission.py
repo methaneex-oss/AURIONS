@@ -355,6 +355,15 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(
         generate(candidate_path, "Z" * 2300, max_new_tokens=1)
 
 
+def test_training_rejects_non_integer_controls(tmp_path: Path):
+    artifact_store = ArtifactStore(tmp_path / "artifacts")
+    admission = admit(build_databases(tmp_path, artifact_store=artifact_store))
+    with pytest.raises(ValueError, match="steps must be an integer"):
+        train_admitted_dataset(admission, artifact_store, admission_id="admission:test", steps=2.5)
+    with pytest.raises(ValueError, match="seed must be an integer"):
+        train_admitted_dataset(admission, artifact_store, admission_id="admission:test", steps=2, seed=1.5)
+
+
 def test_training_rejects_unimplemented_objective(tmp_path: Path):
     from dataclasses import replace
 
