@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from aurions_ml import training_worker
-from aurions_ml.admission import AdmissionResult
+from aurions_ml.admission import AdmissionDenied, AdmissionResult
 
 
 def _admission_fixture() -> AdmissionResult:
@@ -183,7 +183,7 @@ def test_training_worker_rejects_changed_admission_snapshot():
     ):
         try:
             training_worker.main()
-        except Exception as error:
+        except AdmissionDenied as error:
             assert "admission scope changed" in str(error)
         else:
             raise AssertionError("training worker accepted a changed admission snapshot")
