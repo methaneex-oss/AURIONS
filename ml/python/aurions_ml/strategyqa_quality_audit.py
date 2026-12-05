@@ -33,6 +33,35 @@ class AuditError(ValueError):
     pass
 
 
+def _verify_staged_inputs(source_dir: Path) -> tuple[bytes, dict[str, Any]]:
+    """Fail closed if staged StrategyQA bytes no longer match their manifest."""
+    manifest_path = source_dir / "staging-manifest.json"
+    try:
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        source = manifest["source"]
+        splits = manifest["splits"]
+        for name, digest_field in (("LICENSE", "license_sha256"), ("README.md", "readme_sha256")):
+            expected = source[digest_field]
+            actual = hashlib.sha256((source_dir / name).read_bytes()).hexdigest()
+            if not isinstance(expected, str) or actual != expected:
+                raise AuditError(f"{name} digest does not match the staging manifest")
+        for split, filename in (
+            ("train", "train-allowed.jsonl"),
+            ("dev", "dev-allowed.jsonl"),
+            ("test", "test-allowed.jsonl"),
+        ):
+            expected = splits[split]["staged_jsonl_sha256"]
+            actual = hashlib.sha256((source_dir / filename).read_bytes()).hexdigest()
+            if not isinstance(expected, str) or actual != expected:
+                raise AuditError(f"{split} staged split digest does not match the staging manifest")
+    except AuditError:
+        raise
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as error:
+        raise AuditError(f"invalid or incomplete StrategyQA staging manifest: {type(error).__name__}") from error
+    return manifest_bytes, manifest
+
+
 def normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
@@ -240,6 +269,7 @@ def split_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def audit_strategyqa(source_dir: Path, output: Path) -> dict[str, Any]:
+    manifest_bytes, _ = _verify_staged_inputs(source_dir)
     rows = {
         "train": read_split(source_dir / "train-allowed.jsonl", "train"),
         "validation": read_split(source_dir / "dev-allowed.jsonl", "validation"),
@@ -247,7 +277,8 @@ def audit_strategyqa(source_dir: Path, output: Path) -> dict[str, Any]:
     }
     report = {
         "schema_version": SCHEMA_VERSION,
-        "source_staging_manifest_sha256": hashlib.sha256((source_dir / "staging-manifest.json").read_bytes()).hexdigest(),
+        "source_staging_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+        "staged_input_digests_verified": True,
         "splits": {split: split_summary(items) for split, items in rows.items()},
         "duplicate_screen": duplicate_report(rows),
         "review_state": {
