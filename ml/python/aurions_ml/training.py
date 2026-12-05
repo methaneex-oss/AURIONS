@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
-import json
 import math
 from dataclasses import dataclass
 
@@ -29,47 +27,6 @@ class TrainingResult:
     held_out_loss: float
     admission_manifest_id: str
     admission_id: str
-
-
-def _extract_training_text(content: bytes, split_type: str) -> str:
-    """Extract only approved canonical record text from admitted JSONL bytes.
-
-    Provenance, authorization, quality metadata and JSON serialization are never
-    model input. The admission layer remains responsible for source authorization.
-    """
-    try:
-        decoded = content.decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise ArtifactIntegrityError(f"{split_type} split is not valid UTF-8 JSONL") from error
-    records: list[str] = []
-    seen_ids: set[str] = set()
-    for line_number, raw_line in enumerate(decoded.splitlines(), start=1):
-        if not raw_line.strip():
-            raise ValueError(f"{split_type} split contains a blank JSONL line at {line_number}")
-        try:
-            record = json.loads(raw_line)
-        except json.JSONDecodeError as error:
-            raise ValueError(
-                f"{split_type} split contains invalid JSON at line {line_number}"
-            ) from error
-        if not isinstance(record, dict):
-            raise ValueError(f"{split_type} split record at line {line_number} must be an object")
-        record_id = record.get("record_id")
-        text = record.get("text")
-        if not isinstance(record_id, str) or not record_id.strip():
-            raise ValueError(f"{split_type} split record at line {line_number} has no record_id")
-        if record_id in seen_ids:
-            raise ValueError(f"{split_type} split contains duplicate record_id: {record_id}")
-        seen_ids.add(record_id)
-        quality = record.get("quality")
-        if not isinstance(quality, dict) or quality.get("status") != "approved":
-            raise ValueError(f"{split_type} split contains a record without approved quality review")
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError(f"{split_type} split record {record_id} has no non-empty text")
-        records.append(text.strip())
-    if not records:
-        raise ValueError(f"{split_type} split contains no training records")
-    return "\n\n".join(records)
 
 
 def _make_windows(text: str, tokenizer: ByteBPETokenizer, context: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -169,7 +126,13 @@ def train_admitted_dataset(
     for split_type in ("train", "validation", "held_out"):
         split = split_map[split_type]
         content = artifact_store.get_bytes(split.artifact_ref, expected_sha256=split.content_sha256)
-        split_text[split_type] = _extract_training_text(content, split_type)
+        try:
+            decoded = content.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise ArtifactIntegrityError(f"{split_type} split is not valid UTF-8 text") from error
+        if not decoded.strip():
+            raise ValueError(f"{split_type} split is empty")
+        split_text[split_type] = decoded
         split_lineage.append({
             "split_type": split_type,
             "artifact_ref": split.artifact_ref,
@@ -190,11 +153,8 @@ def train_admitted_dataset(
     )
     if len(tokenizer.encode(split_text["train"])) < context_length + 1:
         raise ValueError("training split is too short to produce one model context after tokenization")
-    expected_tokenizer_digest = hashlib.sha256(
-        split_text["train"].encode("utf-8")
-    ).hexdigest()
-    if tokenizer.training_corpus_sha256 != expected_tokenizer_digest:
-        raise RuntimeError("tokenizer training corpus digest does not match extracted train text")
+    if tokenizer.training_corpus_sha256 != split_map["train"].content_sha256:
+        raise RuntimeError("tokenizer training corpus digest does not match the admitted train split")
     config = DecoderConfig(
         vocab_size=tokenizer.vocab_size,
         context_length=context_length, width=48, heads=4, layers=2, feed_forward_width=128
@@ -210,7 +170,7 @@ def train_admitted_dataset(
     model = DecoderOnlyTransformer(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003, weight_decay=0.01)
     initial_validation_loss = _evaluate(model, validation_x, validation_y)
-    # Held-out data cannot influence optimization or model selection.
+
     model.train()
     sample_count = len(train_x)
     stride = 7
@@ -233,9 +193,7 @@ def train_admitted_dataset(
             "training failed to improve validation loss: "
             f"{initial_validation_loss:.6f} -> {final_validation_loss:.6f}"
         )
-    # One-time final held-out evaluation after all training decisions.
-    held_out_loss = _evaluate(model, held_out_x, held_out_y)
-
+    # Held-out is evaluated once, after all validation-based training decisions.\n    held_out_loss = _evaluate(model, held_out_x, held_out_y)\n
     payload = {
         "format": "aurions-model-checkpoint-v1",
         "artifact_kind": "dataset-trained-candidate",
