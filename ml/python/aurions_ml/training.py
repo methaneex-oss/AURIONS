@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import math
 from dataclasses import dataclass
 
 import torch
@@ -37,6 +36,31 @@ def _make_windows(text: str, tokenizer: ByteBPETokenizer, context: int) -> tuple
     # copy of the entire corpus. This keeps larger admitted datasets tractable.
     windows = tokens.unfold(0, context + 1, 1)
     return windows[:, :context], windows[:, 1:]
+
+
+def _sample_training_window_indices(sample_count: int, steps: int, seed: int) -> list[int]:
+    """Choose deterministic, corpus-wide training windows without adjacent-window bias."""
+    if type(sample_count) is not int or sample_count < 1:
+        raise ValueError("sample_count must be a positive integer")
+    if type(steps) is not int or steps < 1:
+        raise ValueError("steps must be a positive integer")
+    generator = torch.Generator(device="cpu")
+    generator.manual_seed(seed)
+    selected: list[int] = []
+    # A bounded permutation avoids repeatedly training on almost identical
+    # overlapping windows when the admitted corpus is smaller than one million
+    # windows. For larger corpora, draw a bounded random sample without
+    # allocating a corpus-sized permutation tensor.
+    while len(selected) < steps:
+        remaining = steps - len(selected)
+        if sample_count <= 1_000_000:
+            order = torch.randperm(sample_count, generator=generator)
+            selected.extend(order[:min(remaining, sample_count)].tolist())
+        else:
+            selected.extend(
+                torch.randint(sample_count, (remaining,), generator=generator).tolist()
+            )
+    return selected
 
 
 def _evaluate(
@@ -173,11 +197,8 @@ def train_admitted_dataset(
 
     model.train()
     sample_count = len(train_x)
-    stride = 7
-    while math.gcd(stride, sample_count) != 1:
-        stride += 1
-    for step in range(steps):
-        index = (step * stride) % sample_count
+    training_window_indices = _sample_training_window_indices(sample_count, steps, seed + 1)
+    for index in training_window_indices:
         batch_x = train_x[index : index + 1]
         batch_y = train_y[index : index + 1]
         optimizer.zero_grad(set_to_none=True)
