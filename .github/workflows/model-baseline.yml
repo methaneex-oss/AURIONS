@@ -1,4 +1,5 @@
 name: AURIONS owned model baseline
+run-name: AURIONS exact-head Builder verification
 
 on:
   push:
