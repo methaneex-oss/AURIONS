@@ -172,6 +172,16 @@ def test_training_window_sampler_is_seeded_and_spans_the_corpus():
     assert first != list(range(500))
 
 
+def test_large_training_window_sampler_is_seeded_and_samples_without_replacement():
+    first = _sample_training_window_indices(2_000_001, 500, 991)
+    second = _sample_training_window_indices(2_000_001, 500, 991)
+    assert first == second
+    assert len(first) == 500
+    assert len(set(first)) == 500
+    assert min(first) < 100_000
+    assert max(first) > 1_900_000
+
+
 def test_training_window_sampler_cycles_without_adjacent_stride_bias():
     selected = _sample_training_window_indices(4, 10, 7)
     assert len(selected) == 10
@@ -262,6 +272,9 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(
         return original_evaluate(model, inputs, targets)
 
     monkeypatch.setattr(training_module, "_evaluate", record_evaluation)
+    rng_before = training_module.torch.get_rng_state().clone()
+    deterministic_before = training_module.torch.are_deterministic_algorithms_enabled()
+    thread_count_before = training_module.torch.get_num_threads()
 
     artifact_store = ArtifactStore(tmp_path / "artifacts")
     paths = build_databases(tmp_path, artifact_store=artifact_store)
@@ -274,6 +287,9 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(
     assert result.final_validation_loss < result.initial_validation_loss
     assert result.initial_held_out_loss is None
     assert result.held_out_loss > 0
+    assert training_module.torch.equal(training_module.torch.get_rng_state(), rng_before)
+    assert training_module.torch.are_deterministic_algorithms_enabled() == deterministic_before
+    assert training_module.torch.get_num_threads() == thread_count_before
     # Two validation evaluations bracket training; held-out is evaluated once,
     # only after the validation-based acceptance decision.
     assert len(evaluation_input_pointers) == 3
