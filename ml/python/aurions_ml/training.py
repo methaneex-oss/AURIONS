@@ -193,7 +193,9 @@ def train_admitted_dataset(
             "training failed to improve validation loss: "
             f"{initial_validation_loss:.6f} -> {final_validation_loss:.6f}"
         )
-    # Held-out is evaluated once, after all validation-based training decisions.\n    held_out_loss = _evaluate(model, held_out_x, held_out_y)\n
+    # Held-out is evaluated once, after all validation-based training decisions.
+    held_out_loss = _evaluate(model, held_out_x, held_out_y)
+
     payload = {
         "format": "aurions-model-checkpoint-v1",
         "artifact_kind": "dataset-trained-candidate",
