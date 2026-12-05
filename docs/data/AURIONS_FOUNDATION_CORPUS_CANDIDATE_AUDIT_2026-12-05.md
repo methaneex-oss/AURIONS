@@ -13,7 +13,7 @@ All five source-staging workflows completed successfully on the training branch.
 | Source | Staged material | Candidate split use | Artifact evidence |
 |---|---:|---|---|
 | GSM8K | 7,473 train; 1,319 test | Train / frozen held-out | [Run 47566869178](https://github.com/methaneex-oss/AURIONS/actions/runs/47566869178), artifact 15952174157, SHA-256 b9e9c43dc404a7c2202b65e29b586ebcb86ba433127894e76070b50c335ea71f |
-| StrategyQA | 2,044 train; 226 dev; 489 unlabeled test | Train / validation / blind held-out | [Run 47566877913](https://github.com/methaneex-oss/AURIONS/actions/runs/47566877913), artifact 15952566306, SHA-256 32add0617f585b3709fe45ebf4e26d222a30f4437c6709c5b08a4d02474c601a |
+| StrategyQA | 2,044 train; 226 dev; 489 unlabeled test | Train / validation / blind held-out | [Run 47567329676](https://github.com/methaneex-oss/AURIONS/actions/runs/47567329676), artifact 15952528255, SHA-256 9cca351a624267ece86e753a3c2ea30ff668773b017a801accc045d703d4b98f |
 | Library of Congress | One cleaned 1884 Thomas Jefferson biography; 76,810 words | Train-only candidate | [Run 47566873496](https://github.com/methaneex-oss/AURIONS/actions/runs/47566873496), artifact 15951879729, SHA-256 19f2f216200b2aefa4c124a6cacbe08d4fbf68ad11e6c0cd4525c8664282aed7 |
 | Wikidata | 24 non-human entities; 470 referenced claims | Structured-knowledge candidate only | [Run 47566882289](https://github.com/methaneex-oss/AURIONS/actions/runs/47566882289), artifact 15952327622, SHA-256 24be3645c34b02fbc4e42d18b73dfa85e1ec2177234aeb00f56ed4a2b7053471 |
 | OpenAlex | 100 scholarly metadata records; no abstracts or author fields | Exclude from initial language-model text | [Run 47566885892](https://github.com/methaneex-oss/AURIONS/actions/runs/47566885892), artifact 15952054486, SHA-256 4c7f7dc94a8d2edfbb006fa750e4d9a5ea935e81aeb89ff921f882c939222fde |
@@ -39,7 +39,7 @@ The GSM8K, StrategyQA, LOC, and Wikidata artifacts remain quarantined candidates
 - 2,044 train, 226 dev, and 489 test records. Test labels and decompositions are absent; it remains blind held-out material.
 - The staging allowlist retains only qid, question, answer, and decomposition. Wikipedia-derived facts, term, description, and evidence fields were excluded.
 - Two records in one conflicting duplicate train-question group were excluded; one exact duplicate test question was deduplicated; 15 short-decomposition records were excluded.
-- No exact question overlap across staged splits. A complete cross-split near-duplicate screen, with a minimum 12-token and 0.80 token-set-Jaccard gate to avoid short-question false positives, found no qualifying near duplicates. No privacy-pattern flags were found.
+- No exact question or qid overlap within or across staged splits. The complete cross-split near-duplicate screen, with a minimum 12-token and 0.80 token-set-Jaccard gate to avoid short-question false positives, found no qualifying near duplicates. No privacy-pattern flags were found. The reproducible StrategyQA quality-audit script and JSON report are included in the latest quarantined artifact.
 - Semantic answer verification, decomposition-quality review, and benchmark-contamination review remain pending.
 
 ### Library of Congress
