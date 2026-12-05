@@ -83,6 +83,22 @@ class StrategyQASourceStagingTests(unittest.TestCase):
             self.assertTrue(manifest["source"]["official_test_archive_sha256"])
             self.assertNotIn("Wikipedia paragraph text", (output / "test-allowed.jsonl").read_text())
 
+    def test_rejects_labeled_answers_in_blind_test_archive(self):
+        for answer in (True, "yes", "no"):
+            with self.subTest(answer=answer), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / "source"
+                source.mkdir()
+                _fixture(source)
+                archive_path = Path(directory) / "official.zip"
+                with zipfile.ZipFile(archive_path, "w") as archive:
+                    archive.writestr("strategyqa_test.json", json.dumps([{
+                        "qid": "test-1",
+                        "question": "Does G imply H?",
+                        "answer": answer,
+                    }]))
+                with self.assertRaisesRegex(StrategyQAStagingError, "must remain unlabeled"):
+                    stage_strategyqa(source, Path(directory) / "output", test_archive=archive_path)
+
     def test_rejects_train_dev_qid_leakage(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"
