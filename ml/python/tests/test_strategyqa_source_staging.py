@@ -125,6 +125,22 @@ class StrategyQASourceStagingTests(unittest.TestCase):
             with self.assertRaisesRegex(StrategyQAStagingError, "duplicate JSON key"):
                 stage_strategyqa(source, Path(directory) / "output")
 
+    def test_rejects_decomposition_in_blind_test_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            archive_path = Path(directory) / "official.zip"
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("strategyqa_test.json", json.dumps([{
+                    "qid": "test-1",
+                    "question": "Does G imply H?",
+                    "answer": None,
+                    "decomposition": ["Leaked rationale step one", "Leaked rationale step two"],
+                }]))
+            with self.assertRaisesRegex(StrategyQAStagingError, "must not contain a decomposition"):
+                stage_strategyqa(source, Path(directory) / "output", test_archive=archive_path)
+
     def test_rejects_train_dev_qid_leakage(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"
