@@ -255,7 +255,6 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     assert checkpoint["dataset_lineage"]["policy_version_ref"] == POLICY_REF
     assert checkpoint["training"]["held_out_evaluation"] == "single_final_evaluation_only"
     assert "initial_held_out_loss" not in checkpoint["training"]
-    assert "initial_held_out_loss" not in checkpoint["training"]
     assert len(checkpoint["dataset_lineage"]["sources"]) == 1
     assert {item["split_type"] for item in checkpoint["dataset_lineage"]["splits"]} == {
         "train", "validation", "held_out"
