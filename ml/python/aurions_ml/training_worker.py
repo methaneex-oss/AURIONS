@@ -51,11 +51,9 @@ def main() -> None:
         rights_policy_snapshot_ref=args.rights_policy_snapshot_ref,
         rights_policy_snapshot_digest=args.rights_policy_snapshot_digest,
     )
-    admission_id = record_admission_decision(
-        args.memory_db, admission,
-        policy_version_ref=args.policy_version_ref,
-        worker_job_ref=args.worker_job_ref,
-    )
+    # Re-read governance and manifest state before recording acceptance
+    # or invoking the trainer. A stale initial result must not be recorded as
+    # the effective admission decision.
     # Re-read governance and manifest state immediately before invoking the
     # trainer so a revocation/expiry/scope change after the initial admission
     # check cannot silently proceed on the stale AdmissionResult.
@@ -73,6 +71,11 @@ def main() -> None:
     if _admission_snapshot(revalidated_admission) != _admission_snapshot(admission):
         raise AdmissionDenied("admission scope changed before training; refusing stale admission")
     admission = revalidated_admission
+    admission_id = record_admission_decision(
+        args.memory_db, admission,
+        policy_version_ref=args.policy_version_ref,
+        worker_job_ref=args.worker_job_ref,
+    )
     result = train_admitted_dataset(
         admission, ArtifactStore(args.artifact_store),
         admission_id=admission_id, steps=args.steps, seed=args.seed,
