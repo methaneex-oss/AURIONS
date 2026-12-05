@@ -187,7 +187,7 @@ def test_training_worker_rejects_changed_admission_snapshot():
             assert "admission scope changed" in str(error)
         else:
             raise AssertionError("training worker accepted a changed admission snapshot")
-    record.assert_called_once()
+    record.assert_not_called()
     train.assert_not_called()
 
 
