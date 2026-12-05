@@ -140,7 +140,7 @@ def test_training_worker_stops_if_just_in_time_revalidation_fails():
             raise AssertionError("training worker continued after failed revalidation")
 
     assert admit.call_count == 2
-    record.assert_called_once()
+    record.assert_not_called()
     train.assert_not_called()
 
 
