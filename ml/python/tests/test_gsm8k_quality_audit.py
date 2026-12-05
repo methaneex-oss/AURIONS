@@ -65,6 +65,38 @@ class GSM8KQualityAuditTests(unittest.TestCase):
         })
         self.assertEqual(report["exact_normalized_question_overlap_train_test_count"], 1)
 
+    def test_audit_requires_review_for_exact_cross_split_overlap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train_bytes = (json.dumps({
+                "question": "Will water freeze at zero Celsius?", "answer": "#### yes"
+            }) + "\n").encode("utf-8")
+            test_bytes = (json.dumps({
+                "question": "Will water freeze at zero Celsius?", "answer": "#### yes"
+            }) + "\n").encode("utf-8")
+            license_bytes, readme_bytes = b"MIT License\n", b"README\n"
+            (root / "train.jsonl").write_bytes(train_bytes)
+            (root / "test.jsonl").write_bytes(test_bytes)
+            (root / "LICENSE").write_bytes(license_bytes)
+            (root / "README.md").write_bytes(readme_bytes)
+            import hashlib
+            manifest = {
+                "source": {
+                    "license_sha256": hashlib.sha256(license_bytes).hexdigest(),
+                    "readme_sha256": hashlib.sha256(readme_bytes).hexdigest(),
+                },
+                "splits": {
+                    "train": {"sha256": hashlib.sha256(train_bytes).hexdigest()},
+                    "test": {"sha256": hashlib.sha256(test_bytes).hexdigest()},
+                },
+            }
+            (root / "staging-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            report = audit_gsm8k(root, root / "report.json")
+            self.assertEqual(
+                report["duplicate_screen"]["exact_normalized_question_overlap_train_test_count"], 1
+            )
+            self.assertEqual(report["screening_state"], "review_required")
+
     def test_audit_rejects_staged_bytes_that_do_not_match_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
