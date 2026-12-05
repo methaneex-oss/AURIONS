@@ -80,7 +80,7 @@ class StrategyQASourceStagingTests(unittest.TestCase):
                 }]))
                 archive.writestr("strategyqa_train_paragraphs.json", "Wikipedia paragraph text must not be staged")
             output = Path(directory) / "output"
-            manifest = stage_strategyqa(source, output, test_archive=archive_path)
+            manifest = _stage_with_test_archive(source, output, archive_path)
             test_row = json.loads((output / "test-allowed.jsonl").read_text().splitlines()[0])
             self.assertEqual(set(test_row), {"qid", "question", "answer", "decomposition"})
             self.assertEqual(manifest["splits"]["test"]["record_count"], 1)
@@ -147,7 +147,7 @@ class StrategyQASourceStagingTests(unittest.TestCase):
                     "decomposition": ["Leaked rationale step one", "Leaked rationale step two"],
                 }]))
             with self.assertRaisesRegex(StrategyQAStagingError, "must not contain a decomposition"):
-                stage_strategyqa(source, Path(directory) / "output", test_archive=archive_path)
+                _stage_with_test_archive(source, Path(directory) / "output", archive_path)
 
     def test_rejects_unpinned_official_test_archive(self):
         with tempfile.TemporaryDirectory() as directory:
