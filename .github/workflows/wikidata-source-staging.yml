@@ -2,7 +2,7 @@ name: AURIONS Wikidata CC0 structured source staging
 
 on:
   push:
-    branches: ["impl/**"]
+    branches: ["impl/**", "fix/**"]
     paths:
       - "ml/python/aurions_ml/wikidata_source_staging.py"
       - ".github/workflows/wikidata-source-staging.yml"
