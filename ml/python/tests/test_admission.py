@@ -286,6 +286,15 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     candidate_path.write_bytes(stored)
     loaded_model, _ = load_candidate_model(candidate_path)
     assert loaded_model.training is False
+
+    # The loader accepts the single-final held-out evidence contract without
+    # requiring a baseline held-out score or claiming held-out improvement.
+    checkpoint["training"].pop("held_out_evaluation")
+    invalid_evidence_buffer = io.BytesIO()
+    torch.save(checkpoint, invalid_evidence_buffer)
+    with pytest.raises(ValueError, match="single final held-out evaluation"):
+        load_candidate_model_from_bytes(invalid_evidence_buffer.getvalue())
+
     generated = generate(candidate_path, "AURIONS", max_new_tokens=8)
     assert generated.startswith("AURIONS")
     with pytest.raises(ValueError, match="prompt exceeds candidate context length"):
