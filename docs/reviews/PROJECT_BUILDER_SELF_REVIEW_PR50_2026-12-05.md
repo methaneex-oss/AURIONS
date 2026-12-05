@@ -3,7 +3,8 @@
 **Review role:** Project Builder (self-review only; not an Independent Reviewer verdict)  
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `fix/training-text-and-heldout-isolation-20261204`  
-**Review target at this checkpoint:** `8100c817753063f82d06698349d2815984ce1964`  
+**Code self-review target:** `8100c817753063f82d06698349d2815984ce1964`  
+**Final exact-head verification:** `0dc7dd73a3050fd3ce7d471dcfa0b5731051aafe`  
 **PR:** [#50](https://github.com/methaneex-oss/AURIONS/pull/50)  
 **Independent handoff:** [Issue #51](https://github.com/methaneex-oss/AURIONS/issues/51)
 
@@ -20,7 +21,7 @@ Review covered the complete PR diff against base commit `c65da8150a1f0244565aac7
 
 ## 2. Builder verdict
 
-**PARTIALLY CLEAR — in-scope defects found during self-review were corrected; final exact-head CI was still running at the target SHA above. Real-corpus training is not ready or authorized.**
+**PARTIALLY CLEAR — all eleven in-scope defects found during Builder self-review were corrected and final exact-head CI passed. Real-corpus training is not ready or authorized.**
 
 The code-level corrections below are implemented. The remaining blockers are not matters that a Builder may silently waive: source authorization and record-quality approval require owner decisions; end-to-end worker dispatch and general-purpose model readiness remain unimplemented capabilities.
 
@@ -138,7 +139,24 @@ The acquired candidate material is roughly 866,245 word-like units before option
 5. **Corpus adequacy remains insufficient.** The mix is dominated by grade-school mathematics and a small multi-hop QA set plus one historical biography. It lacks diverse contemporary English prose and conversational coverage. A bounded pilot could demonstrate the data path; it cannot establish the intended general-purpose capability.
 6. **Independent review and blind testing remain separate mandatory gates.** Builder CI and this self-review do not substitute for those roles.
 
-## 7. Training and activation boundary
+## 7. Final exact-head verification evidence
+
+**Exact SHA:** `0dc7dd73a3050fd3ce7d471dcfa0b5731051aafe`  
+**CI run:** [47570013112](https://github.com/methaneex-oss/AURIONS/actions/runs/47570013112) — SUCCESS  
+**Schema contract run:** [47570018694](https://github.com/methaneex-oss/AURIONS/actions/runs/47570018694) — SUCCESS
+
+- Provider runtime: 19 tests passed, 18 subtests passed.
+- Complete Python ML suite: 180 tests passed, 21 subtests passed.
+- C++ build succeeded; CTest passed 13/13.
+- C++ to quarantined-candidate preview succeeded.
+- Synthetic-only checkpoint training (60 steps), reload validation, and local inference succeeded.
+- The quarantined CI artifact [15953483708](https://github.com/methaneex-oss/AURIONS/actions/runs/47570013112) has SHA-256 `7179cde01684fcd1a750a428fe47a931153796fe2d7f8c9ffc55f77ba12d4672`; I downloaded it, verified the digest and ZIP integrity, and inspected both checkpoints.
+- The `aurions-synthetic-baseline.pt` checkpoint identifies itself as `synthetic-training-smoke-only`, is quarantined and has `activation_eligible=false`.
+- The `aurions-admitted-candidate.pt` is also only a test fixture: its lineage explicitly identifies `acquisition_method=synthetic_generation` and `origin_ref=test-fixture:source-one`; it is quarantined and has `activation_eligible=false`. It was not trained on GSM8K, StrategyQA, LOC, Wikidata or OpenAlex.
+
+This is successful Builder CI and synthetic integration evidence. It is not real-corpus training, source authorization, dataset admission or checkpoint activation.
+
+## 8. Training and activation boundary
 
 At this review checkpoint:
 
