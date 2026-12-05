@@ -12,8 +12,8 @@ All five source-staging workflows completed successfully on the training branch.
 
 | Source | Staged material | Candidate split use | Artifact evidence |
 |---|---:|---|---|
-| GSM8K | 7,473 train; 1,319 test | Train / frozen held-out | [Run 47566869178](https://github.com/methaneex-oss/AURIONS/actions/runs/47566869178), artifact 15952174157, SHA-256 b9e9c43dc404a7c2202b65e29b586ebcb86ba433127894e76070b50c335ea71f |
-| StrategyQA | 2,044 train; 226 dev; 489 unlabeled test | Train / validation / blind held-out | [Run 47567329676](https://github.com/methaneex-oss/AURIONS/actions/runs/47567329676), artifact 15952528255, SHA-256 9cca351a624267ece86e753a3c2ea30ff668773b017a801accc045d703d4b98f |
+| GSM8K | 7,473 train; 1,319 test | Train / frozen held-out | [Run 47568813562](https://github.com/methaneex-oss/AURIONS/actions/runs/47568813562), artifact 15952104907, SHA-256 89e5d5c5d0175f708c1b7bb28a3c66804badbb1873a126c597a364c6cbe8865d |
+| StrategyQA | 2,044 train; 226 dev; 489 unlabeled test | Train / validation / blind held-out | [Run 47568996993](https://github.com/methaneex-oss/AURIONS/actions/runs/47568996993), artifact 15952459127, SHA-256 1b4c8334bcfa323de2b87d9f30b45e6f44500aef26cad4554ce52397ac488824 |
 | Library of Congress | One cleaned 1884 Thomas Jefferson biography; 76,810 words | Train-only candidate | [Run 47566873496](https://github.com/methaneex-oss/AURIONS/actions/runs/47566873496), artifact 15951879729, SHA-256 19f2f216200b2aefa4c124a6cacbe08d4fbf68ad11e6c0cd4525c8664282aed7 |
 | Wikidata | 24 non-human entities; 470 referenced claims | Structured-knowledge candidate only | [Run 47566882289](https://github.com/methaneex-oss/AURIONS/actions/runs/47566882289), artifact 15952327622, SHA-256 24be3645c34b02fbc4e42d18b73dfa85e1ec2177234aeb00f56ed4a2b7053471 |
 | OpenAlex | 100 scholarly metadata records; no abstracts or author fields | Exclude from initial language-model text | [Run 47566885892](https://github.com/methaneex-oss/AURIONS/actions/runs/47566885892), artifact 15952054486, SHA-256 4c7f7dc94a8d2edfbb006fa750e4d9a5ea935e81aeb89ff921f882c939222fde |
