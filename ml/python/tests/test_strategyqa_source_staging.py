@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
@@ -24,6 +26,12 @@ def _row(qid: str, question: str):
         "decomposition": ["What is the first intermediate fact?", "Does it imply the answer?"],
         "evidence": [["Wikipedia paragraph id"]],
     }
+
+
+def _stage_with_test_archive(source: Path, output: Path, archive_path: Path):
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    with patch("aurions_ml.strategyqa_source_staging.EXPECTED_TEST_ARCHIVE_SHA256", digest):
+        return _stage_with_test_archive(source, output, archive_path)
 
 
 def _fixture(root: Path, train_qid: str = "train-1", dev_qid: str = "dev-1"):
@@ -97,7 +105,7 @@ class StrategyQASourceStagingTests(unittest.TestCase):
                         "answer": answer,
                     }]))
                 with self.assertRaisesRegex(StrategyQAStagingError, "must remain unlabeled"):
-                    stage_strategyqa(source, Path(directory) / "output", test_archive=archive_path)
+                    _stage_with_test_archive(source, Path(directory) / "output", archive_path)
 
     def test_rejects_unreviewed_source_fields(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -140,6 +148,20 @@ class StrategyQASourceStagingTests(unittest.TestCase):
                 }]))
             with self.assertRaisesRegex(StrategyQAStagingError, "must not contain a decomposition"):
                 stage_strategyqa(source, Path(directory) / "output", test_archive=archive_path)
+
+    def test_rejects_unpinned_official_test_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            archive_path = Path(directory) / "official.zip"
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("strategyqa_test.json", json.dumps([{
+                    "qid": "test-1", "question": "Does G imply H?", "answer": None,
+                }]))
+            with patch("aurions_ml.strategyqa_source_staging.EXPECTED_TEST_ARCHIVE_SHA256", "0" * 64):
+                with self.assertRaisesRegex(StrategyQAStagingError, "digest differs from the pinned"):
+                    stage_strategyqa(source, Path(directory) / "output", test_archive=archive_path)
 
     def test_rejects_train_dev_qid_leakage(self):
         with tempfile.TemporaryDirectory() as directory:
