@@ -20,13 +20,14 @@ def _preserve_torch_runtime(function):
     @wraps(function)
     def wrapped(*args, **kwargs):
         deterministic = torch.are_deterministic_algorithms_enabled()
+        warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
         thread_count = torch.get_num_threads()
         rng_state = torch.get_rng_state()
         try:
             return function(*args, **kwargs)
         finally:
             torch.set_rng_state(rng_state)
-            torch.use_deterministic_algorithms(deterministic)
+            torch.use_deterministic_algorithms(deterministic, warn_only=warn_only)
             torch.set_num_threads(thread_count)
     return wrapped
 
