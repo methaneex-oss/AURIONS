@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 from dataclasses import dataclass
 from functools import wraps
 
@@ -245,6 +246,10 @@ def train_admitted_dataset(
         )
     # Held-out is evaluated once, after all validation-based training decisions.
     held_out_loss = _evaluate(model, held_out_x, held_out_y)
+    if not all(math.isfinite(value) for value in (
+        initial_validation_loss, final_validation_loss, held_out_loss
+    )):
+        raise RuntimeError("training produced non-finite validation or held-out loss")
 
     payload = {
         "format": "aurions-model-checkpoint-v1",
