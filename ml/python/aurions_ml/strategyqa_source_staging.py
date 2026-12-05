@@ -98,12 +98,14 @@ def _project_rows(
         seen_qids.add(qid)
         if not isinstance(question, str) or not question.strip():
             raise StrategyQAStagingError(f"{split} record {index} has an empty question")
-        if isinstance(answer, bool):
-            normalized_answer = answer
-        elif allow_unlabeled and answer is None:
+        if allow_unlabeled:
+            if answer is not None:
+                raise StrategyQAStagingError(
+                    f"{split} record {index} must remain unlabeled; answer labels are forbidden"
+                )
             normalized_answer = None
-        elif allow_unlabeled and isinstance(answer, str) and answer.casefold() in {"yes", "no"}:
-            normalized_answer = answer.casefold() == "yes"
+        elif isinstance(answer, bool):
+            normalized_answer = answer
         else:
             raise StrategyQAStagingError(
                 f"{split} record {index} answer must be boolean"
