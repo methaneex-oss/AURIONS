@@ -3,7 +3,7 @@
 **Review role:** Project Builder (self-review only; not an Independent Reviewer verdict)  
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `fix/training-text-and-heldout-isolation-20261204`  
-**Review target at this checkpoint:** `8ce139ae75d0be7d2b49779f88b107e00c2c32b5`  
+**Review target at this checkpoint:** `8100c817753063f82d06698349d2815984ce1964`  
 **PR:** [#50](https://github.com/methaneex-oss/AURIONS/pull/50)  
 **Independent handoff:** [Issue #51](https://github.com/methaneex-oss/AURIONS/issues/51)
 
@@ -100,12 +100,12 @@ The code-level corrections below are implemented. The remaining blockers are not
 
 **Severity:** High  
 **Defect:** The standalone worker checked authorization once, recorded the admission decision, then proceeded to training using the original result. A revocation, expiry or manifest/scope change between those operations could leave the worker using stale admission state.  
-**Correction:** The worker now re-reads the governance and manifest state immediately before invoking the trainer, canonicalizes source/split ordering, and refuses to proceed if the admission snapshot changed. Added tests proving two checks occur and a failed second check blocks training. This narrows the time-of-check/time-of-use window; it does not provide an atomic cross-database transaction or replace C++ supervisor dispatch/recovery.  
-**Evidence:** `training_worker.py`, `test_training_worker.py`; commits `9a9fcbd123cadd4432a85d2375c6bac3dd95c50d`, `f03ce1f0211f014ed1e9f878e129f34089933452`, `890a4b1f364a185fe79313bdad8f9b74b7fc7161`, `8ce139ae75d0be7d2b49779f88b107e00c2c32b5`.
+**Correction:** The worker now re-reads governance and manifest state immediately after the initial check and before recording admission acceptance or invoking the trainer, canonicalizes source/split ordering, and refuses to proceed if the admission snapshot changed. A failed recheck is neither recorded as an admitted decision nor trained. Added tests for recheck failure and changed snapshots. This narrows the time-of-check/time-of-use window; it does not provide an atomic cross-database transaction or replace C++ supervisor dispatch/recovery.  
+**Evidence:** `training_worker.py`, `test_training_worker.py`; commits `9a9fcbd123cadd4432a85d2375c6bac3dd95c50d`, `f03ce1f0211f014ed1e9f878e129f34089933452`, `890a4b1f364a185fe79313bdad8f9b74b7fc7161`, `8ce139ae75d0be7d2b49779f88b107e00c2c32b5`, `ff60e671cb0acedbe2a4f2bbbb4fd70970f52af6`, `8100c817753063f82d06698349d2815984ce1964`.
 
 ## 4. Cross-component integration review
 
-- **Admission and worker:** `admission.py` reads governance and memory databases read-only and checks sealed manifest state, source authorization, owner/model/project/dataset/policy scopes, approval evidence, expiry, revocation, private/public classification, source digests, and the three split references. The standalone `training_worker.py` CLI performs admission, records the admission decision, then re-reads and compares admission state immediately before training. Training re-hashes source and split artifacts again. The worker is not yet connected to the C++ supervisor/worker dispatch path; it requires an operator to supply the approved database, manifest, scope and policy references. The new `test_training_worker.py` verifies initial admission, just-in-time revalidation, and refusal to train if revalidation fails.
+- **Admission and worker:** `admission.py` reads governance and memory databases read-only and checks sealed manifest state, source authorization, owner/model/project/dataset/policy scopes, approval evidence, expiry, revocation, private/public classification, source digests, and the three split references. The standalone `training_worker.py` CLI performs admission, re-reads and compares admission state immediately before recording the admission decision, then records and invokes training. Training re-hashes source and split artifacts again. The worker is not yet connected to the C++ supervisor/worker dispatch path; it requires an operator to supply the approved database, manifest, scope and policy references. The new `test_training_worker.py` verifies initial admission, just-in-time revalidation, and refusal to train if revalidation fails.
 - **Canonical records:** `dataset_records.py` requires complete provenance and approved quality for admitted export. It requires explicit splits and blocks a source or identical source content from appearing in multiple splits.
 - **Renderer:** `training_text_renderer.py` requires quality status `approved`, public sensitivity level 0, and `original_source`; synthetic records are not silently relabeled or admitted.
 - **Artifact storage:** `artifact_store.py` uses SHA-256-addressed immutable paths and re-verifies bytes on read.
