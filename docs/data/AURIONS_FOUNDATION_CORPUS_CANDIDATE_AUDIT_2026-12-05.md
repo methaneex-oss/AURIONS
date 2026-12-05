@@ -74,7 +74,7 @@ This plan respects source-file separation: each acquired split is a distinct sou
 
 ## Training-pipeline self-review
 
-The Builder found and corrected a real sampling defect: the previous fixed stride selected heavily overlapping context windows, so many steps revisited almost the same token span. Training now uses deterministic, seeded corpus-wide window sampling; bounded permutations are used for corpora up to one million windows, with bounded random sampling for larger corpora. Tests cover reproducibility, corpus coverage, and cycling behavior.
+The Builder found and corrected a real sampling defect: the previous fixed stride selected heavily overlapping context windows, so many steps revisited almost the same token span. Training now uses deterministic, seeded corpus-wide window sampling; bounded permutations are used for corpora up to one million windows, with Floyd's deterministic sampling without replacement for larger corpora, using O(steps) auxiliary memory. Tests cover reproducibility, corpus coverage, cycling behavior, large-corpus uniqueness, runtime-state restoration, and non-integer control rejection.
 
 The current owned model is still a small randomly initialized decoder: 2 Transformer layers, width 48, context 2,048, and approximately 167,104 parameters at vocabulary size 512. train_admitted_dataset defaults to 60 steps and caps runs at 500 steps. It implements only foundation_pretraining; instruction SFT is not implemented. A trained checkpoint remains quarantined and non-activatable.
 
@@ -85,6 +85,12 @@ At 500 steps, the current worker processes at most 500 sampled windows of 2,048 
 ## Larger-corpus candidate not admitted
 
 WikiText-103 is a plausible scale candidate: its dataset card describes over 100 million tokens and 1,801,350 training examples. It was not acquired because its repository metadata lists CC-BY-SA-3.0 and GFDL tags while the dataset metadata/README also describes CC-BY-SA 4.0. That licensing discrepancy, together with the need for a fresh privacy, quality, and benchmark-contamination audit, prevents calling it a clean admitted source today. See the [dataset card](https://huggingface.co/datasets/Salesforce/wikitext) and [dataset metadata](https://huggingface.co/datasets/Salesforce/wikitext/tree/main).
+
+## Project Builder self-review
+
+The complete Project Builder self-review is recorded in [PROJECT_BUILDER_SELF_REVIEW_PR50_2026-12-05.md](../reviews/PROJECT_BUILDER_SELF_REVIEW_PR50_2026-12-05.md). It records nine defects found and corrected during Builder scrutiny, including exact split-leakage decision handling, staged-input digest verification, blind-test label/rationale exclusion, StrategyQA schema hardening and archive pinning, large-corpus sampling, PyTorch process-state restoration, finite metric checks, and non-finite arithmetic annotation rejection.
+
+The self-review also records remaining non-Builder-waivable gates: no source authorization/admission/sealed manifest, no worker-dispatch integration, a small prototype model, limited eight-window evaluation, and insufficient breadth for general-purpose training.
 
 ## Gates still open
 
