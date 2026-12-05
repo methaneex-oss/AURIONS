@@ -43,10 +43,12 @@ jobs:
             https://storage.googleapis.com/ai2i/strategyqa/data/strategyqa_dataset.zip \
             --output _sources/strategyqa/official-dataset.zip
 
-      - name: Test StrategyQA quality and leakage audit
+      - name: Test StrategyQA staging and quality audit
         env:
           PYTHONPATH: ml/python
-        run: python -m unittest discover -s ml/python/tests -p test_strategyqa_quality_audit.py -v
+        run: |
+          python -m unittest discover -s ml/python/tests -p test_strategyqa_source_staging.py -v
+          python -m unittest discover -s ml/python/tests -p test_strategyqa_quality_audit.py -v
 
       - name: Stage only the reviewed field allowlist
         run: |
