@@ -34,6 +34,31 @@ class AuditError(ValueError):
     pass
 
 
+def _verify_staged_inputs(source_dir: Path) -> tuple[bytes, dict[str, Any]]:
+    """Fail closed if staged source bytes no longer match their manifest."""
+    manifest_path = source_dir / "staging-manifest.json"
+    try:
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        source = manifest["source"]
+        splits = manifest["splits"]
+        for name, digest_field in (("LICENSE", "license_sha256"), ("README.md", "readme_sha256")):
+            expected = source[digest_field]
+            actual = hashlib.sha256((source_dir / name).read_bytes()).hexdigest()
+            if not isinstance(expected, str) or actual != expected:
+                raise AuditError(f"{name} digest does not match the staging manifest")
+        for split in ("train", "test"):
+            expected = splits[split]["sha256"]
+            actual = hashlib.sha256((source_dir / f"{split}.jsonl").read_bytes()).hexdigest()
+            if not isinstance(expected, str) or actual != expected:
+                raise AuditError(f"{split} split digest does not match the staging manifest")
+    except AuditError:
+        raise
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as error:
+        raise AuditError(f"invalid or incomplete GSM8K staging manifest: {type(error).__name__}") from error
+    return manifest_bytes, manifest
+
+
 def normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
@@ -198,13 +223,15 @@ def _quality_summary(rows: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def audit_gsm8k(source_dir: Path, output: Path) -> dict[str, Any]:
+    manifest_bytes, _ = _verify_staged_inputs(source_dir)
     rows = {
         "train": read_split(source_dir / "train.jsonl", "train"),
         "test": read_split(source_dir / "test.jsonl", "test"),
     }
     report = {
         "schema_version": SCHEMA_VERSION,
-        "source_staging_manifest_sha256": hashlib.sha256((source_dir / "staging-manifest.json").read_bytes()).hexdigest(),
+        "source_staging_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+        "staged_input_digests_verified": True,
         "splits": {split: _quality_summary(items) for split, items in rows.items()},
         "duplicate_screen": _duplicate_report(rows),
         "review_state": {
@@ -219,6 +246,7 @@ def audit_gsm8k(source_dir: Path, output: Path) -> dict[str, Any]:
         any(item["privacy_flagged_record_count"] for item in report["splits"].values())
         or any(report["duplicate_screen"]["exact_duplicate_question_groups"].values())
         or any(report["duplicate_screen"]["near_duplicate_question_pairs"].values())
+        or report["duplicate_screen"]["exact_normalized_question_overlap_train_test_count"] > 0
         or report["duplicate_screen"]["cross_split_near_duplicate_question_pairs"]
         or not report["duplicate_screen"]["scan_complete"]
     ) else "screen_complete_pending_human_quality_approval"
