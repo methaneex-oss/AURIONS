@@ -2,7 +2,7 @@ name: AURIONS owned model baseline
 
 on:
   push:
-    branches: ["impl/**"]
+    branches: ["impl/**", "fix/**"]
     paths:
       - "ml/python/**"
       - "core/cpp/**"
