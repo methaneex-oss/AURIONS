@@ -37,10 +37,12 @@ jobs:
         run: |
           test "$(git -C _sources/gsm8k rev-parse HEAD)" = "3101c7d5072418e28b9008a6636bde82a006892c"
 
-      - name: Test the GSM8K quality audit
+      - name: Test GSM8K staging and quality audit
         env:
           PYTHONPATH: ml/python
-        run: python -m unittest discover -s ml/python/tests -p test_gsm8k_quality_audit.py -v
+        run: |
+          python -m unittest discover -s ml/python/tests -p test_gsm8k_source_staging.py -v
+          python -m unittest discover -s ml/python/tests -p test_gsm8k_quality_audit.py -v
 
       - name: Validate and stage the train and frozen test splits
         run: |
