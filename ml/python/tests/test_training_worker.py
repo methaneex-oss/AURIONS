@@ -33,7 +33,7 @@ def test_training_worker_performs_admission_before_training_and_emits_json(capsy
         held_out_loss=4.5,
         checkpoint=FakeArtifactRef("artifact://sha256/" + "a" * 64, "a" * 64, 128),
     )
-    admit = Mock(return_value=admission)
+    admit = Mock(side_effect=[admission, admission])
     record = Mock(return_value="admission:recorded")
     train = Mock(return_value=result)
 
@@ -65,7 +65,7 @@ def test_training_worker_performs_admission_before_training_and_emits_json(capsy
     ):
         training_worker.main()
 
-    admit.assert_called_once()
+    assert admit.call_count == 2
     record.assert_called_once_with(
         Path("/data/memory.sqlite"),
         admission,
@@ -85,6 +85,48 @@ def test_training_worker_performs_admission_before_training_and_emits_json(capsy
     assert output["admission_id"] == "admission:recorded"
     assert output["training_result"]["initial_validation_loss"] == 5.0
     assert output["training_result"]["checkpoint"]["sha256"] == "a" * 64
+
+
+def test_training_worker_stops_if_just_in_time_revalidation_fails():
+    admission = object()
+    argv = [
+        "training_worker",
+        "--governance-db", "/data/governance.sqlite",
+        "--memory-db", "/data/memory.sqlite",
+        "--artifact-store", "/data/artifacts",
+        "--manifest-id", "00000000-0000-4000-8000-000000000001",
+        "--owner-ref", "owner:aurions",
+        "--model-family-ref", "model:aurions-v1",
+        "--training-purpose", "foundation_pretraining",
+        "--project-ref", "project:aurions",
+        "--dataset-scope-ref", "dataset:foundation-v1",
+        "--policy-version-ref", "policy:dataset-rights-v1",
+        "--rights-policy-snapshot-ref", "artifact://sha256/" + "b" * 64,
+        "--rights-policy-snapshot-digest", "b" * 64,
+        "--worker-job-ref", "worker-job:pilot-1",
+    ]
+    record = Mock(return_value="admission:recorded")
+    train = Mock()
+
+    with (
+        patch.object(sys, "argv", argv),
+        patch.object(
+            training_worker, "admit_dataset",
+            side_effect=[admission, RuntimeError("authorization revoked before training")],
+        ) as admit,
+        patch.object(training_worker, "record_admission_decision", record),
+        patch.object(training_worker, "train_admitted_dataset", train),
+    ):
+        try:
+            training_worker.main()
+        except RuntimeError as error:
+            assert str(error) == "authorization revoked before training"
+        else:
+            raise AssertionError("training worker continued after failed revalidation")
+
+    assert admit.call_count == 2
+    record.assert_called_once()
+    train.assert_not_called()
 
 
 def test_training_worker_stops_before_recording_or_training_when_admission_fails():
