@@ -40,4 +40,4 @@ jobs:
           name: aurions-wikidata-cc0-quarantined-source
           path: artifacts/wikidata/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
