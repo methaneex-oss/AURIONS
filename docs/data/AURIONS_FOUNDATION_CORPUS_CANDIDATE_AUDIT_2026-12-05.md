@@ -12,8 +12,8 @@ All five source-staging workflows completed successfully on the training branch.
 
 | Source | Staged material | Candidate split use | Artifact evidence |
 |---|---:|---|---|
-| GSM8K | 7,473 train; 1,319 test | Train / frozen held-out | [Run 47568813562](https://github.com/methaneex-oss/AURIONS/actions/runs/47568813562), artifact 15952104907, SHA-256 89e5d5c5d0175f708c1b7bb28a3c66804badbb1873a126c597a364c6cbe8865d |
-| StrategyQA | 2,044 train; 226 dev; 489 unlabeled test | Train / validation / blind held-out | [Run 47568996993](https://github.com/methaneex-oss/AURIONS/actions/runs/47568996993), artifact 15952459127, SHA-256 1b4c8334bcfa323de2b87d9f30b45e6f44500aef26cad4554ce52397ac488824 |
+| GSM8K | 7,473 train; 1,319 test | Train / frozen held-out | [Run 47569423480](https://github.com/methaneex-oss/AURIONS/actions/runs/47569423480), artifact 15952684624, SHA-256 b8c7b858014670d06cea57fc1e143b9eb77f92338f7ec78b1020cf144cbc743b |
+| StrategyQA | 2,044 train; 226 dev; 489 unlabeled test | Train / validation / blind held-out | [Run 47569431893](https://github.com/methaneex-oss/AURIONS/actions/runs/47569431893), artifact 15952369768, SHA-256 11db6c078f1d9eb21bc8b7ee96d3e1fff2f42cb6fa0cec905e15ca313cf54a9d |
 | Library of Congress | One cleaned 1884 Thomas Jefferson biography; 76,810 words | Train-only candidate | [Run 47566873496](https://github.com/methaneex-oss/AURIONS/actions/runs/47566873496), artifact 15951879729, SHA-256 19f2f216200b2aefa4c124a6cacbe08d4fbf68ad11e6c0cd4525c8664282aed7 |
 | Wikidata | 24 non-human entities; 470 referenced claims | Structured-knowledge candidate only | [Run 47566882289](https://github.com/methaneex-oss/AURIONS/actions/runs/47566882289), artifact 15952327622, SHA-256 24be3645c34b02fbc4e42d18b73dfa85e1ec2177234aeb00f56ed4a2b7053471 |
 | OpenAlex | 100 scholarly metadata records; no abstracts or author fields | Exclude from initial language-model text | [Run 47566885892](https://github.com/methaneex-oss/AURIONS/actions/runs/47566885892), artifact 15952054486, SHA-256 4c7f7dc94a8d2edfbb006fa750e4d9a5ea935e81aeb89ff921f882c939222fde |
@@ -39,7 +39,7 @@ The GSM8K, StrategyQA, LOC, and Wikidata artifacts remain quarantined candidates
 - 2,044 train, 226 dev, and 489 test records. Test labels and decompositions are absent; it remains blind held-out material.
 - The staging allowlist retains only qid, question, answer, and decomposition. Wikipedia-derived facts, term, description, and evidence fields were excluded.
 - Two records in one conflicting duplicate train-question group were excluded; one exact duplicate test question was deduplicated; 15 short-decomposition records were excluded.
-- No exact question or qid overlap within or across staged splits. The complete cross-split near-duplicate screen, with a minimum 12-token and 0.80 token-set-Jaccard gate to avoid short-question false positives, found no qualifying near duplicates. No privacy-pattern flags were found. The reproducible StrategyQA quality-audit script and JSON report are included in the latest quarantined artifact.
+- No exact question or qid overlap within or across staged splits. The complete cross-split near-duplicate screen, with a minimum 12-token and 0.80 token-set-Jaccard gate to avoid short-question false positives, found no qualifying near duplicates. No privacy-pattern flags were found. The reproducible StrategyQA quality-audit script and JSON report are included in the latest quarantined artifact. The duplicate-review sidecar contains only record IDs and normalized-question digests, not duplicate question/answer/decomposition text.
 - Semantic answer verification, decomposition-quality review, and benchmark-contamination review remain pending.
 
 ### Library of Congress
