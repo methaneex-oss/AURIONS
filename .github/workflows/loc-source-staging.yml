@@ -52,4 +52,4 @@ jobs:
             artifacts/loc-unk83015035-staging-manifest.json
             artifacts/loc-unk83015035-preflight.json
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
