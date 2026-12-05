@@ -73,15 +73,14 @@ def load_candidate_model_from_bytes(
         training = payload.get("training")
         if not isinstance(training, dict):
             raise ValueError("dataset-trained candidate is missing training evidence")
-        for field in ("initial_validation_loss", "final_validation_loss",
-                      "initial_held_out_loss", "held_out_loss"):
+        for field in ("initial_validation_loss", "final_validation_loss", "held_out_loss"):
             value = training.get(field)
             if not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ValueError(f"candidate training evidence has invalid {field}")
+        if training.get("held_out_evaluation") != "single_final_evaluation_only":
+            raise ValueError("candidate training evidence does not declare single final held-out evaluation")
         if not training["final_validation_loss"] < training["initial_validation_loss"]:
             raise ValueError("candidate has no demonstrated validation-loss improvement")
-        if not training["held_out_loss"] < training["initial_held_out_loss"]:
-            raise ValueError("candidate has no demonstrated held-out-loss improvement")
     tokenizer_metadata = payload.get("tokenizer", {})
     if not isinstance(tokenizer_metadata, dict):
         raise ValueError("checkpoint tokenizer metadata is malformed")
