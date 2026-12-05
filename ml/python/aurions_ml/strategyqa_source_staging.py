@@ -105,6 +105,12 @@ def _project_rows(
         question = row.get("question")
         answer = row.get("answer")
         decomposition = row.get("decomposition")
+        if allow_unlabeled and decomposition not in (None, []):
+            raise StrategyQAStagingError(
+                f"{split} record {index} must not contain a decomposition in the blind held-out split"
+            )
+        if allow_unlabeled:
+            decomposition = []
         if not isinstance(qid, str) or not qid.strip():
             raise StrategyQAStagingError(f"{split} record {index} has an invalid qid")
         if qid in seen_qids:
