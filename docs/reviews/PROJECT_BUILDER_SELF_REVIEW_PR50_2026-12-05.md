@@ -104,7 +104,7 @@ The code-level corrections below are implemented. The remaining blockers are not
 - **Artifact storage:** `artifact_store.py` uses SHA-256-addressed immutable paths and re-verifies bytes on read.
 - **Inference and activation:** `inference.py` accepts quarantined candidates for preview only and rejects activation-eligible checkpoints. The C++ integration job is a candidate-preview test, not active-model replacement.
 - **Held-out contract:** The real-data training function performs two validation evaluations, makes the validation-loss acceptance decision, then evaluates held-out once. It does not calculate or require a held-out baseline score.
-- **Workflow accuracy:** CI run naming now explicitly says model tests and synthetic-checkpoint smoke verification; it no longer suggests that CI has performed real-corpus training.
+- **Workflow accuracy:** CI run naming now explicitly says model tests and synthetic-checkpoint smoke verification; it no longer suggests that CI has performed real-corpus training. The GSM8K and StrategyQA acquisition workflows also execute their source-staging unit tests and quality-audit tests before publishing quarantined source artifacts.
 
 ## 5. Dataset self-review
 
