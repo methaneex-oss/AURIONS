@@ -2,7 +2,7 @@ name: AURIONS GSM8K reasoning source staging
 
 on:
   push:
-    branches: ["impl/**"]
+    branches: ["impl/**", "fix/**"]
     paths:
       - "ml/python/aurions_ml/gsm8k_source_staging.py"
       - ".github/workflows/gsm8k-source-staging.yml"
