@@ -140,7 +140,7 @@ def test_training_worker_stops_if_just_in_time_revalidation_fails():
             raise AssertionError("training worker continued after failed revalidation")
 
     assert admit.call_count == 2
-    record.assert_not_called()
+    record.assert_called_once()
     train.assert_not_called()
 
 
@@ -187,7 +187,7 @@ def test_training_worker_rejects_changed_admission_snapshot():
             assert "admission scope changed" in str(error)
         else:
             raise AssertionError("training worker accepted a changed admission snapshot")
-    record.assert_not_called()
+    record.assert_called_once()
     train.assert_not_called()
 
 
