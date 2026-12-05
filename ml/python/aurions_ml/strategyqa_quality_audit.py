@@ -90,16 +90,23 @@ def read_split(path: Path, split: str) -> list[dict[str, Any]]:
 
 def duplicate_report(rows_by_split: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     exact_groups: dict[str, list[list[str]]] = {}
+    qid_groups: dict[str, list[list[str]]] = {}
     normalized_questions: dict[str, set[str]] = {}
+    qids_by_split: dict[str, set[str]] = {}
     for split, rows in rows_by_split.items():
         groups: dict[str, list[str]] = collections.defaultdict(list)
+        qid_records: dict[str, list[str]] = collections.defaultdict(list)
         for row in rows:
             normalized = normalize(row["question"])
             groups[hashlib.sha256(normalized.encode("utf-8")).hexdigest()].append(row["record_id"])
+            qid_records[row["qid"]].append(row["record_id"])
         exact_groups[split] = [sorted(group) for group in groups.values() if len(group) > 1]
+        qid_groups[split] = [sorted(group) for group in qid_records.values() if len(group) > 1]
         normalized_questions[split] = {normalize(row["question"]) for row in rows}
+        qids_by_split[split] = {row["qid"] for row in rows}
 
     cross_exact = []
+    cross_qid = []
     split_names = list(rows_by_split)
     for index, left in enumerate(split_names):
         for right in split_names[index + 1:]:
@@ -108,6 +115,12 @@ def duplicate_report(rows_by_split: dict[str, list[dict[str, Any]]]) -> dict[str
                 "split_a": left,
                 "split_b": right,
                 "overlap_count": len(overlap),
+            })
+            qid_overlap = qids_by_split[left] & qids_by_split[right]
+            cross_qid.append({
+                "split_a": left,
+                "split_b": right,
+                "overlap_count": len(qid_overlap),
             })
 
     all_rows = [(split, row) for split, rows in rows_by_split.items() for row in rows]
@@ -161,7 +174,9 @@ def duplicate_report(rows_by_split: dict[str, list[dict[str, Any]]]) -> dict[str
     ))
     return {
         "exact_duplicate_question_groups": exact_groups,
+        "exact_duplicate_qid_groups": qid_groups,
         "cross_split_exact_question_overlap": cross_exact,
+        "cross_split_qid_overlap": cross_qid,
         "near_duplicate_question_pairs": near,
         "near_duplicate_method": {
             "normalization": "Unicode NFKC + casefold + whitespace collapse",
@@ -245,9 +260,11 @@ def audit_strategyqa(source_dir: Path, output: Path) -> dict[str, Any]:
     }
     duplicate = report["duplicate_screen"]
     exact_duplicates = any(duplicate["exact_duplicate_question_groups"].values())
+    duplicate_qids = any(duplicate["exact_duplicate_qid_groups"].values())
     cross_exact = any(item["overlap_count"] for item in duplicate["cross_split_exact_question_overlap"])
+    cross_qid = any(item["overlap_count"] for item in duplicate["cross_split_qid_overlap"])
     report["screening_state"] = "review_required" if (
-        exact_duplicates or cross_exact or duplicate["near_duplicate_question_pairs"]
+        exact_duplicates or duplicate_qids or cross_exact or cross_qid or duplicate["near_duplicate_question_pairs"]
         or any(item["privacy_flagged_record_count"] for item in report["splits"].values())
         or not duplicate["scan_complete"]
     ) else "screen_complete_pending_human_quality_approval"
