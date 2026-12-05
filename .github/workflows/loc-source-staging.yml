@@ -2,7 +2,7 @@ name: AURIONS LOC source staging acquisition
 
 on:
   push:
-    branches: ["impl/**"]
+    branches: ["impl/**", "fix/**"]
     paths:
       - "ml/python/aurions_ml/loc_source_acquisition.py"
       - ".github/workflows/loc-source-staging.yml"
