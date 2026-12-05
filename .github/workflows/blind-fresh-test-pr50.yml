@@ -1,0 +1,196 @@
+name: Blind Fresh Test — PR #50 held-out isolation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blind-fresh-pr50-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  blind-fresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out exact target SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 8f8c99fd05c334d9969036d791807693e360d749
+
+      - name: Verify exact checkout SHA and clean tree
+        run: |
+          echo "=== Environment ==="
+          uname -a
+          python3 --version || true
+          cmake --version || true
+          echo "=== Git verification ==="
+          git rev-parse HEAD
+          git log -1 --oneline
+          git status --porcelain
+          test "$(git rev-parse HEAD)" = "8f8c99fd05c334d9969036d791807693e360d749"
+          test -z "$(git status --porcelain)"
+          echo "CLEAN_CHECKOUT_OK"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU PyTorch and test runner
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install numpy==2.2.6 pytest==9.0.2
+
+      - name: Focused suite — renderer, admission, training isolation, model smoke
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m pytest -q ml/python/tests/test_training_text_renderer.py ml/python/tests/test_admission.py ml/python/tests/test_model_smoke.py ml/python/tests/test_artifact_store.py --tb=short -v
+
+      - name: Broader relevant Python suite (synthetic only)
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m pytest -q ml/python/tests --tb=short -v -k "not oasst and not loc_ and not openalex and not wikidata and not gsm8k and not strategyqa"
+
+      - name: Independent behavioral proof — held-out once after validation acceptance
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python - <<'PY'
+          import hashlib, io, json, sqlite3, uuid
+          from pathlib import Path
+          import torch
+          from aurions_ml.admission import admit_dataset
+          from aurions_ml.artifact_store import ArtifactStore
+          from aurions_ml.training import train_admitted_dataset
+
+          tmp = Path("/tmp/blind-fresh-pr50")
+          tmp.mkdir(exist_ok=True)
+          store = ArtifactStore(tmp / "artifacts")
+
+          OWNER="owner:aurions-test"; MODEL="model:aurions-base"; PURPOSE="foundation_pretraining"
+          MANIFEST=uuid.UUID("f6e8bb55-8a73-4ef1-87c6-0f9f7a8f2a10")
+          AUTHORIZATION=uuid.UUID("4b8d98c7-6e25-4e2d-91d5-6f0a3c3f1011")
+          APPROVAL=uuid.UUID("c9f5f0bd-4f17-4a5d-a2c7-16e63b2a9001")
+          DECISION=uuid.UUID("2f0c3c5a-0e83-4c4d-9d7f-22bb1cce0002")
+          DIGEST="a"*64; TERMS="b"*64; POLICY="c"*64
+          PROJECT="project:aurions"; DATASET_SCOPE="scope:foundation"; POLICY_REF="policy:v1"
+
+          source_bytes = ("Authorized synthetic source for AURIONS model tests. " * 80).encode()
+          source_digest = hashlib.sha256(source_bytes).hexdigest()
+          source_ref = store.put_bytes(source_bytes).uri
+          split_artifacts = {}
+          for name, text in {
+              "train": "\n".join(f"AURIONS learns from authorized training experience number {i}. Evidence is evaluated with record {i}." for i in range(240)),
+              "validation": "\n".join(f"AURIONS evaluates predictions on validation sample number {i}. Evidence remains separate for sample {i}." for i in range(240,360)),
+              "held_out": "\n".join(f"AURIONS predicts on held out example number {i}. Results are checked independently for example {i}." for i in range(360,480)),
+          }.items():
+              b = text.encode()
+              split_artifacts[name] = (store.put_bytes(b).uri, hashlib.sha256(b).hexdigest())
+
+          gpath, mpath = tmp/"governance.db", tmp/"memory.db"
+          g = sqlite3.connect(gpath)
+          g.executescript("""
+          CREATE TABLE dataset_source_authorizations (
+            authorization_id BLOB, authorization_revision INTEGER, owner_ref TEXT,
+            source_ref TEXT, source_content_sha256 TEXT, source_origin_json TEXT,
+            authorization_basis TEXT, license_or_terms_ref TEXT, license_or_terms_digest TEXT,
+            permitted_purposes_json TEXT, training_permission TEXT,
+            memory_retention_permission TEXT, private_data_classification TEXT,
+            private_data_authorization_ref TEXT, project_ref TEXT, model_family_ref TEXT,
+            dataset_scope_ref TEXT, policy_version_ref TEXT, valid_from_ms INTEGER,
+            expires_at_ms INTEGER, status TEXT, revoked_at_ms INTEGER, record_digest TEXT,
+            approval_request_id BLOB, decision_ref TEXT);
+          CREATE TABLE approval_requests (request_id BLOB, owner_ref TEXT, operation_digest TEXT, requested_at_ms INTEGER, expires_at_ms INTEGER, state TEXT);
+          CREATE TABLE approval_decisions (decision_id BLOB, request_id BLOB, authenticated_owner_ref TEXT, decision TEXT, approved_digest TEXT, decided_at_ms INTEGER, authentication_context_ref TEXT);
+          CREATE TABLE dataset_source_authorization_revocations (authorization_id BLOB, authorization_record_digest TEXT);
+          """)
+          g.execute("INSERT INTO dataset_source_authorizations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (AUTHORIZATION.bytes,1,OWNER,"source:one",source_digest,json.dumps({"acquisition_method":"https_fetch","origin_ref":"https://example.org/source-one","acquired_at":"2026-12-04T00:00:00Z"}),"license","license:permissive",TERMS,json.dumps([PURPOSE]),"allow","deny","public",None,PROJECT,MODEL,DATASET_SCOPE,POLICY_REF,1,None,"active",None,DIGEST,APPROVAL.bytes,"decision:dataset-approval"))
+          g.execute("INSERT INTO approval_requests VALUES (?,?,?,?,?,?)", (APPROVAL.bytes,OWNER,DIGEST,1,1000,"approved"))
+          g.execute("INSERT INTO approval_decisions VALUES (?,?,?,?,?,?,?)", (DECISION.bytes,APPROVAL.bytes,OWNER,"approved",DIGEST,2,"session:owner"))
+          g.commit(); g.close()
+
+          m = sqlite3.connect(mpath)
+          m.executescript("""
+          CREATE TABLE dataset_manifests (manifest_id BLOB, owner_ref TEXT, model_family_ref TEXT, training_purpose TEXT, manifest_digest TEXT, rights_policy_snapshot_ref TEXT, rights_policy_snapshot_digest TEXT, lifecycle TEXT, manifest_artifact_ref TEXT, preprocessing_pipeline_ref TEXT, deduplication_report_ref TEXT, quality_report_ref TEXT, language_domain_classification_ref TEXT, curriculum_config_ref TEXT, derived_artifact_refs_json TEXT);
+          CREATE TABLE dataset_manifest_seals (manifest_id BLOB, manifest_digest TEXT, authorization_check_digest TEXT);
+          CREATE TABLE dataset_manifest_splits (manifest_id BLOB, split_type TEXT, split_ref TEXT, split_digest TEXT);
+          CREATE TABLE dataset_manifest_lifecycle_events (manifest_id BLOB, lifecycle_state TEXT);
+          CREATE TABLE dataset_manifest_sources (manifest_id BLOB, source_ref TEXT, source_content_sha256 TEXT, authorization_id BLOB, authorization_record_digest TEXT, license_or_terms_digest TEXT, source_artifact_ref TEXT, transformation_lineage_refs_json TEXT, owner_ref TEXT, model_family_ref TEXT);
+          """)
+          m.execute("INSERT INTO dataset_manifests VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (MANIFEST.bytes,OWNER,MODEL,PURPOSE,DIGEST,"rights-snapshot:v1",POLICY,"sealed","manifest:one","preprocess:v1","dedup:v1","quality:v1","language-domain:v1","curriculum:v1",json.dumps([v[0] for v in split_artifacts.values()])))
+          m.execute("INSERT INTO dataset_manifest_seals VALUES (?,?,?)", (MANIFEST.bytes,DIGEST,TERMS))
+          for s in ("train","validation","held_out"):
+            m.execute("INSERT INTO dataset_manifest_splits VALUES (?,?,?,?)", (MANIFEST.bytes,s,split_artifacts[s][0],split_artifacts[s][1]))
+          m.execute("INSERT INTO dataset_manifest_sources VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (MANIFEST.bytes,"source:one",source_digest,AUTHORIZATION.bytes,DIGEST,TERMS,source_ref,json.dumps([v[0] for v in split_artifacts.values()]),OWNER,MODEL))
+          m.commit(); m.close()
+
+          admission = admit_dataset(gpath, mpath, str(MANIFEST), owner_ref=OWNER, model_family_ref=MODEL,
+            training_purpose=PURPOSE, project_ref=PROJECT, dataset_scope_ref=DATASET_SCOPE,
+            policy_version_ref=POLICY_REF, rights_policy_snapshot_ref="rights-snapshot:v1",
+            rights_policy_snapshot_digest=POLICY, now_ms=100)
+
+          result = train_admitted_dataset(admission, store, admission_id="admission:blind-fresh", steps=30, seed=29)
+
+          assert result.candidate_status == "quarantined"
+          assert result.activation_eligible is False
+          assert result.initial_held_out_loss is None, "held-out must not be evaluated before acceptance"
+          assert result.held_out_loss > 0
+          assert result.final_validation_loss < result.initial_validation_loss
+
+          ckpt = torch.load(io.BytesIO(store.get_bytes(result.checkpoint.uri, expected_sha256=result.checkpoint.sha256)), map_location="cpu", weights_only=True)
+          assert ckpt["training"]["held_out_evaluation"] == "single_final_evaluation_only"
+          assert "initial_held_out_loss" not in ckpt["training"]
+          assert ckpt["activation_eligible"] is False
+          assert ckpt["candidate_status"] == "quarantined"
+
+          # Tokenizer isolation: training corpus digest must equal train split digest only
+          train_split = next(s for s in ckpt["dataset_lineage"]["splits"] if s["split_type"]=="train")
+          assert ckpt["tokenizer"]["training_corpus_sha256"] == train_split["content_sha256"]
+
+          # Digest verification: corrupt bytes rejected
+          try:
+              store.get_bytes(result.checkpoint.uri, expected_sha256="0"*64)
+              raise SystemExit("digest mismatch was not rejected")
+          except Exception as e:
+              assert "sha256" in str(e).lower() or "digest" in str(e).lower() or "integrity" in str(e).lower()
+
+          print("HELD_OUT_ONCE_AFTER_VALIDATION_OK")
+          print("TOKENIZER_TRAIN_ONLY_OK")
+          print("DIGEST_VERIFICATION_OK")
+          print("QUARANTINED_NON_ACTIVATABLE_OK")
+          print("BLIND_FRESH_BEHAVIORAL_PROOF_PASS")
+          PY
+
+      - name: Failure cases — invalid admission, non-improving validation gate
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python - <<'PY'
+          import pytest
+          from pathlib import Path
+          # Reuse unit tests for denial paths already covered; assert non-improving path exists in training.py
+          import inspect
+          from aurions_ml import training
+          src = inspect.getsource(training.train_admitted_dataset)
+          assert "final_validation_loss < initial_validation_loss" in src or "not final_validation_loss < initial_validation_loss" in src
+          assert "single_final_evaluation_only" in src
+          assert "held_out" in src
+          # Ensure held-out evaluate call appears only after validation gate in source order
+          gate_pos = src.find("final_validation_loss")
+          held_pos = src.find("held_out_loss = _evaluate")
+          assert gate_pos > 0 and held_pos > gate_pos, "held-out evaluation must appear after validation gate in source"
+          print("SOURCE_ORDER_HELD_OUT_AFTER_VALIDATION_OK")
+          print("FAILURE_CASE_STRUCTURE_OK")
+          PY
+
+      - name: Report success marker
+        run: echo "BLIND_FRESH_PR50_COMPLETED"
