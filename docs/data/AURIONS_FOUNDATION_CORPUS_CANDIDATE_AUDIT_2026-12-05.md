@@ -88,7 +88,7 @@ WikiText-103 is a plausible scale candidate: its dataset card describes over 100
 
 ## Project Builder self-review
 
-The complete Project Builder self-review is recorded in [PROJECT_BUILDER_SELF_REVIEW_PR50_2026-12-05.md](../reviews/PROJECT_BUILDER_SELF_REVIEW_PR50_2026-12-05.md). It records nine defects found and corrected during Builder scrutiny, including exact split-leakage decision handling, staged-input digest verification, blind-test label/rationale exclusion, StrategyQA schema hardening and archive pinning, large-corpus sampling, PyTorch process-state restoration, finite metric checks, and non-finite arithmetic annotation rejection.
+The complete Project Builder self-review is recorded in [PROJECT_BUILDER_SELF_REVIEW_PR50_2026-12-05.md](../reviews/PROJECT_BUILDER_SELF_REVIEW_PR50_2026-12-05.md). It records ten defects found and corrected during Builder scrutiny, including exact split-leakage decision handling, staged-input digest verification, blind-test label/rationale exclusion, StrategyQA schema hardening, archive pinning and duplicate-review sidecar redaction, large-corpus sampling, PyTorch process-state restoration, finite metric checks, and non-finite arithmetic annotation rejection.
 
 The self-review also records remaining non-Builder-waivable gates: no source authorization/admission/sealed manifest, no worker-dispatch integration, a small prototype model, limited eight-window evaluation, and insufficient breadth for general-purpose training.
 
