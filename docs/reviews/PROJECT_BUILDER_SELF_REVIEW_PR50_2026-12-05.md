@@ -3,7 +3,7 @@
 **Review role:** Project Builder (self-review only; not an Independent Reviewer verdict)  
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `fix/training-text-and-heldout-isolation-20261204`  
-**Review target at this checkpoint:** `b17ffc78b8e478b244960198455786f500c7da0d`  
+**Review target at this checkpoint:** `f03ce1f0211f014ed1e9f878e129f34089933452`  
 **PR:** [#50](https://github.com/methaneex-oss/AURIONS/pull/50)  
 **Independent handoff:** [Issue #51](https://github.com/methaneex-oss/AURIONS/issues/51)
 
@@ -96,9 +96,16 @@ The code-level corrections below are implemented. The remaining blockers are not
 **Correction:** Both sides of each arithmetic annotation must be finite before tolerance comparison. Added a regression test.  
 **Evidence:** `gsm8k_source_staging.py`, `test_gsm8k_source_staging.py`; commits `72bd7b2e6536704ab71bbc20568f2445d174fc3e`, `b469178d77d303d6a508d785c197a3023e43a883`.
 
+### F-11 — Training worker did not revalidate admission after recording the decision
+
+**Severity:** High  
+**Defect:** The standalone worker checked authorization once, recorded the admission decision, then proceeded to training using the original result. A revocation, expiry or manifest/scope change between those operations could leave the worker using stale admission state.  
+**Correction:** The worker now re-reads the governance and manifest state immediately before invoking the trainer, canonicalizes source/split ordering, and refuses to proceed if the admission snapshot changed. Added tests proving two checks occur and a failed second check blocks training. This narrows the time-of-check/time-of-use window; it does not provide an atomic cross-database transaction or replace C++ supervisor dispatch/recovery.  
+**Evidence:** `training_worker.py`, `test_training_worker.py`; commits `9a9fcbd123cadd4432a85d2375c6bac3dd95c50d`, `f03ce1f0211f014ed1e9f878e129f34089933452`.
+
 ## 4. Cross-component integration review
 
-- **Admission and worker:** `admission.py` reads governance and memory databases read-only and checks sealed manifest state, source authorization, owner/model/project/dataset/policy scopes, approval evidence, expiry, revocation, private/public classification, source digests, and the three split references. The standalone `training_worker.py` CLI performs admission, records the admission decision, then calls the trainer. Training re-hashes source and split artifacts again. The worker is not yet connected to the C++ supervisor/worker dispatch path; it requires an operator to supply the approved database, manifest, scope and policy references. The new `test_training_worker.py` verifies the admission → decision-recording → training order and proves that an admission failure stops before recording or training.
+- **Admission and worker:** `admission.py` reads governance and memory databases read-only and checks sealed manifest state, source authorization, owner/model/project/dataset/policy scopes, approval evidence, expiry, revocation, private/public classification, source digests, and the three split references. The standalone `training_worker.py` CLI performs admission, records the admission decision, then re-reads and compares admission state immediately before training. Training re-hashes source and split artifacts again. The worker is not yet connected to the C++ supervisor/worker dispatch path; it requires an operator to supply the approved database, manifest, scope and policy references. The new `test_training_worker.py` verifies initial admission, just-in-time revalidation, and refusal to train if revalidation fails.
 - **Canonical records:** `dataset_records.py` requires complete provenance and approved quality for admitted export. It requires explicit splits and blocks a source or identical source content from appearing in multiple splits.
 - **Renderer:** `training_text_renderer.py` requires quality status `approved`, public sensitivity level 0, and `original_source`; synthetic records are not silently relabeled or admitted.
 - **Artifact storage:** `artifact_store.py` uses SHA-256-addressed immutable paths and re-verifies bytes on read.
@@ -125,7 +132,7 @@ The acquired candidate material is roughly 866,245 word-like units before option
 ## 6. Remaining blockers — not Builder-waivable
 
 1. **No source authorizations exist.** No source-level owner authorization, record-level quality approvals, canonical admitted records, sealed manifest, or successful admission result has been created. These must not be fabricated.
-2. **Training orchestration is only partially integrated.** A standalone Python worker CLI exists and performs admission, records the admission decision, and invokes real-data training. However, it is not wired to the C++ supervisor/worker dispatch path. The admission module also explicitly states that cross-store recovery and worker-side revalidation are not implemented. Manual execution requires already-created approved governance/memory records, a sealed manifest, and the exact scope/policy references; none currently exist for these candidate sources.
+2. **Training orchestration is only partially integrated.** A standalone Python worker CLI exists and performs admission, records the admission decision, and invokes real-data training. However, it is not wired to the C++ supervisor/worker dispatch path. The Python worker performs a just-in-time recheck, but this is not an atomic cross-database transaction; cross-store recovery and dispatcher-level revalidation remain unimplemented. Manual execution requires already-created approved governance/memory records, a sealed manifest, and the exact scope/policy references; none currently exist for these candidate sources.
 3. **The model is a small prototype, not a general-purpose foundation model.** Current configuration: 2 Transformer layers, width 48, 4 heads, context 2,048, vocabulary 512, approximately 167,104 parameters. The admitted-data training function defaults to 60 steps and caps at 500, with one sampled 2,048-token window per step. Instruction SFT is not implemented.
 4. **Evaluation is limited.** Validation and held-out loss each use at most eight evenly spaced windows. This is a smoke/pilot signal, not comprehensive validation. The unlabeled StrategyQA test partition can only contribute question-text next-token loss; it cannot provide answer-accuracy evidence.
 5. **Corpus adequacy remains insufficient.** The mix is dominated by grade-school mathematics and a small multi-hop QA set plus one historical biography. It lacks diverse contemporary English prose and conversational coverage. A bounded pilot could demonstrate the data path; it cannot establish the intended general-purpose capability.
