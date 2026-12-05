@@ -8,7 +8,7 @@ import pytest
 
 from aurions_ml.admission import AdmissionDenied, _connect_read_only, admit_dataset
 from aurions_ml.artifact_store import ArtifactStore
-from aurions_ml.training import train_admitted_dataset
+from aurions_ml.training import train_admitted_dataset, _sample_training_window_indices
 
 OWNER = "owner:aurions-test"
 MODEL = "model:aurions-base"
@@ -160,6 +160,23 @@ def admit(paths):
         policy_version_ref=POLICY_REF, rights_policy_snapshot_ref="rights-snapshot:v1",
         rights_policy_snapshot_digest=POLICY, now_ms=100,
     )
+
+
+def test_training_window_sampler_is_seeded_and_spans_the_corpus():
+    first = _sample_training_window_indices(10000, 500, 1729)
+    second = _sample_training_window_indices(10000, 500, 1729)
+    assert first == second
+    assert len(set(first)) == 500
+    assert min(first) < 1000
+    assert max(first) > 9000
+    assert first != list(range(500))
+
+
+def test_training_window_sampler_cycles_without_adjacent_stride_bias():
+    selected = _sample_training_window_indices(4, 10, 7)
+    assert len(selected) == 10
+    assert set(selected[:4]) == {0, 1, 2, 3}
+    assert set(selected[4:8]) == {0, 1, 2, 3}
 
 
 def test_admits_current_authorized_sealed_manifest_read_only(tmp_path: Path):
