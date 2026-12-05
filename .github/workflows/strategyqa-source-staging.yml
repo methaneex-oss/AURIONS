@@ -2,7 +2,7 @@ name: AURIONS StrategyQA field-restricted source staging
 
 on:
   push:
-    branches: ["impl/**"]
+    branches: ["impl/**", "fix/**"]
     paths:
       - "ml/python/aurions_ml/strategyqa_source_staging.py"
       - ".github/workflows/strategyqa-source-staging.yml"
