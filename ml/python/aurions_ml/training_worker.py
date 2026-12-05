@@ -51,12 +51,9 @@ def main() -> None:
         rights_policy_snapshot_ref=args.rights_policy_snapshot_ref,
         rights_policy_snapshot_digest=args.rights_policy_snapshot_digest,
     )
-    # Re-read governance and manifest state before recording acceptance
-    # or invoking the trainer. A stale initial result must not be recorded as
-    # the effective admission decision.
-    # Re-read governance and manifest state immediately before invoking the
-    # trainer so a revocation/expiry/scope change after the initial admission
-    # check cannot silently proceed on the stale AdmissionResult.
+    # Re-read governance and manifest state immediately before recording
+    # acceptance or invoking the trainer. A revocation, expiry or scope change
+    # after the first check must not proceed on stale admission state.
     revalidated_admission = admit_dataset(
         args.governance_db, args.memory_db, args.manifest_id,
         owner_ref=args.owner_ref,
