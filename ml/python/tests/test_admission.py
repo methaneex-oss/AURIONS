@@ -232,7 +232,20 @@ def test_denies_manifest_from_different_active_policy_snapshot(tmp_path: Path):
         )
 
 
-def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path):
+def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import aurions_ml.training as training_module
+
+    evaluation_input_pointers = []
+    original_evaluate = training_module._evaluate
+
+    def record_evaluation(model, inputs, targets):
+        evaluation_input_pointers.append(inputs.data_ptr())
+        return original_evaluate(model, inputs, targets)
+
+    monkeypatch.setattr(training_module, "_evaluate", record_evaluation)
+
     artifact_store = ArtifactStore(tmp_path / "artifacts")
     paths = build_databases(tmp_path, artifact_store=artifact_store)
     admission = admit(paths)
@@ -244,6 +257,11 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     assert result.final_validation_loss < result.initial_validation_loss
     assert result.initial_held_out_loss is None
     assert result.held_out_loss > 0
+    # Two validation evaluations bracket training; held-out is evaluated once,
+    # only after the validation-based acceptance decision.
+    assert len(evaluation_input_pointers) == 3
+    assert evaluation_input_pointers[0] == evaluation_input_pointers[1]
+    assert evaluation_input_pointers[2] != evaluation_input_pointers[1]
     stored = artifact_store.get_bytes(
         result.checkpoint.uri, expected_sha256=result.checkpoint.sha256
     )
