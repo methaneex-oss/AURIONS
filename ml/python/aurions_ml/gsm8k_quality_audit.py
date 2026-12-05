@@ -19,6 +19,8 @@ from typing import Any
 SCHEMA_VERSION = "aurions.gsm8k-quality-audit.v1"
 SHINGLE_SIZE = 5
 HAMMING_THRESHOLD = 10
+MIN_NEAR_DUPLICATE_TOKENS = 12
+MIN_NEAR_DUPLICATE_JACCARD = 0.80
 MAX_BAND_DOCUMENT_FREQUENCY = 200
 MAX_CANDIDATE_PAIRS = 5_000_000
 MIN_WORDS_FOR_REVIEW = 40
@@ -114,9 +116,18 @@ def _duplicate_report(rows_by_split: dict[str, list[dict[str, str]]]) -> dict[st
         distance = (a ^ b).bit_count()
         if distance > HAMMING_THRESHOLD:
             continue
+        left_tokens = tokens(left_row["question"])
+        right_tokens = tokens(right_row["question"])
+        if min(len(left_tokens), len(right_tokens)) < MIN_NEAR_DUPLICATE_TOKENS:
+            continue
+        left_set, right_set = set(left_tokens), set(right_tokens)
+        jaccard = len(left_set & right_set) / len(left_set | right_set)
+        if jaccard < MIN_NEAR_DUPLICATE_JACCARD:
+            continue
         finding = {
             "record_ids": sorted([left_row["record_id"], right_row["record_id"]]),
             "simhash_hamming_distance": distance,
+            "token_set_jaccard": round(jaccard, 4),
             "review_required": True,
         }
         if left_split == right_split:
@@ -135,6 +146,8 @@ def _duplicate_report(rows_by_split: dict[str, list[dict[str, str]]]) -> dict[st
             "fingerprint": "64-bit SimHash",
             "candidate_generation": "8 locality-sensitive bands of 8 bits",
             "hamming_threshold": HAMMING_THRESHOLD,
+            "minimum_question_tokens": MIN_NEAR_DUPLICATE_TOKENS,
+            "minimum_token_set_jaccard": MIN_NEAR_DUPLICATE_JACCARD,
             "candidate_pair_count": len(pairs),
             "max_candidate_pairs": MAX_CANDIDATE_PAIRS,
             "max_band_document_frequency": MAX_BAND_DOCUMENT_FREQUENCY,
