@@ -15,10 +15,10 @@ class StrategyQAQualityAuditTests(unittest.TestCase):
         report = duplicate_report({
             "train": [
                 {"record_id": "train:1", "qid": "q1", "question": "Will water freeze at zero Celsius?", "answer": True, "decomposition": ["What temperature freezes water?"]},
-                {"record_id": "train:2", "qid": "q2", "question": "Will water freeze at zero Celsius?", "answer": True, "decomposition": ["What temperature freezes water?"]},
+                {"record_id": "train:2", "qid": "q1", "question": "Will water freeze at zero Celsius?", "answer": True, "decomposition": ["What temperature freezes water?"]},
             ],
             "validation": [
-                {"record_id": "validation:1", "qid": "q3", "question": "Will water freeze at zero Celsius?", "answer": True, "decomposition": ["What temperature freezes water?"]},
+                {"record_id": "validation:1", "qid": "q1", "question": "Will water freeze at zero Celsius?", "answer": True, "decomposition": ["What temperature freezes water?"]},
             ],
             "held_out": [
                 {"record_id": "held_out:1", "qid": "q4", "question": "Is the sun a star?", "answer": None, "decomposition": []},
@@ -27,6 +27,12 @@ class StrategyQAQualityAuditTests(unittest.TestCase):
         self.assertEqual(len(report["exact_duplicate_question_groups"]["train"]), 1)
         self.assertEqual(
             next(item["overlap_count"] for item in report["cross_split_exact_question_overlap"]
+                 if item["split_a"] == "train" and item["split_b"] == "validation"),
+            1,
+        )
+        self.assertEqual(len(report["exact_duplicate_qid_groups"]["train"]), 1)
+        self.assertEqual(
+            next(item["overlap_count"] for item in report["cross_split_qid_overlap"]
                  if item["split_a"] == "train" and item["split_b"] == "validation"),
             1,
         )
