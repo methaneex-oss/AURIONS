@@ -7,6 +7,21 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from aurions_ml import training_worker
+from aurions_ml.admission import AdmissionResult
+
+
+def _admission_fixture() -> AdmissionResult:
+    return AdmissionResult(
+        manifest_id="00000000-0000-4000-8000-000000000001",
+        manifest_digest="a" * 64,
+        owner_ref="owner:aurions",
+        model_family_ref="model:aurions-v1",
+        training_purpose="foundation_pretraining",
+        policy_version_ref="policy:dataset-rights-v1",
+        sources=(),
+        splits=(),
+        derived_artifact_refs=(),
+    )
 
 
 @dataclass
@@ -25,7 +40,7 @@ class FakeTrainingResult:
 
 
 def test_training_worker_performs_admission_before_training_and_emits_json(capsys):
-    admission = object()
+    admission = _admission_fixture()
     store = object()
     result = FakeTrainingResult(
         initial_validation_loss=5.0,
