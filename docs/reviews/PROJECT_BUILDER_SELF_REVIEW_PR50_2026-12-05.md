@@ -3,7 +3,7 @@
 **Review role:** Project Builder (self-review only; not an Independent Reviewer verdict)  
 **Repository:** `methaneex-oss/AURIONS`  
 **Branch:** `fix/training-text-and-heldout-isolation-20261204`  
-**Review target at this checkpoint:** `5ae53d0aec52ad69be7fecaa769dbf4fed96f69f`  
+**Review target at this checkpoint:** `b17ffc78b8e478b244960198455786f500c7da0d`  
 **PR:** [#50](https://github.com/methaneex-oss/AURIONS/pull/50)  
 **Independent handoff:** [Issue #51](https://github.com/methaneex-oss/AURIONS/issues/51)
 
@@ -81,6 +81,13 @@ The code-level corrections below are implemented. The remaining blockers are not
 **Defect:** Non-integer step/seed values were not rejected at the API boundary, and a non-finite held-out loss could be serialized into a candidate artifact.  
 **Correction:** Require integer steps and seed; reject non-finite initial validation, final validation, or held-out metrics before checkpoint creation. Added invalid-control tests.  
 **Evidence:** `training.py`, `test_admission.py`; commits `163dd3248845a82583e472dadd766474cbf138a5`, `0b09b1f5a170d1a37a791baa4a9f239c951a32b0`, `344a1671954e2cf8fc8e12c30e48ce96de6430e8`.
+
+### F-10 — StrategyQA duplicate-review sidecar retained raw excluded question/answer content
+
+**Severity:** Medium  
+**Defect:** The duplicate-review sidecar repeated full question, answer and decomposition content for records excluded or deduplicated by the staging filter. The quality audit screened the admitted split files, not this sidecar. That created an unnecessary secondary copy outside the audited training text.  
+**Correction:** The sidecar now stores only split, status, qid list, record count and a SHA-256 of the normalized question. It no longer repeats raw text. Also corrected duplicate-key parser exception handling so the original duplicate-key failure is preserved and asserted by its regression test.  
+**Evidence:** `strategyqa_source_staging.py`, `test_strategyqa_source_staging.py`; commits `460301b49c5282794459d0d2b161c860ce02ad43`, `b17ffc78b8e478b244960198455786f500c7da0d`.
 
 ### F-09 — GSM8K arithmetic annotation verifier accepted non-finite numeric literals
 
