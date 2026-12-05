@@ -40,7 +40,9 @@ def _parse_array_bytes(raw: bytes, split: str) -> list[dict[str, Any]]:
         raise StrategyQAStagingError(f"{split} source file exceeds 16 MiB limit")
     try:
         rows = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
-    except (UnicodeDecodeError, json.JSONDecodeError, StrategyQAStagingError) as error:
+    except StrategyQAStagingError:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise StrategyQAStagingError(f"{split} source is not valid UTF-8 JSON") from error
     if not isinstance(rows, list) or not rows:
         raise StrategyQAStagingError(f"{split} source must be a non-empty JSON array")
@@ -186,12 +188,10 @@ def _project_rows(
             status = "conflicting_duplicate_group_excluded_all"
         duplicate_review.append({
             "split": split,
-            "normalized_question": normalized,
+            "normalized_question_sha256": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
             "status": status,
-            "records": [
-                {key: value for key, value in row.items() if not key.startswith("_")}
-                for row in group
-            ],
+            "record_ids": [row["qid"] for row in group],
+            "record_count": len(group),
         })
 
     if not projected:
