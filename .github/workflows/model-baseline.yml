@@ -1,5 +1,5 @@
 name: AURIONS owned model baseline
-run-name: AURIONS final corpus readiness exact-head verification
+run-name: AURIONS model tests and synthetic-checkpoint smoke verification
 
 on:
   push:
