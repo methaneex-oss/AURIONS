@@ -74,6 +74,11 @@ jobs:
         run: |
           python ml/python/tests/cpp_model_preview_e2e.py build/aurions "$AURIONS_CANDIDATE_CHECKPOINT"
 
+      - name: Exercise C++ supervisor through real synthetic admission and training
+        env:
+          PYTHONPATH: ml/python
+        run: python ml/python/tests/cpp_training_worker_e2e.py build/aurions
+
       - name: Produce reproducible synthetic-only checkpoint
         env:
           PYTHONPATH: ml/python
