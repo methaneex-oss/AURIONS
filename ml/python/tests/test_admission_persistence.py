@@ -315,3 +315,30 @@ def test_training_worker_process_admits_trains_and_persists_quarantined_checkpoi
         output_path = Path(artifact_output)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(checkpoint_bytes)
+
+
+def test_training_worker_rejects_invalid_controls_before_database_access(tmp_path: Path):
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT / "ml" / "python")
+    common = [
+        sys.executable, "-m", "aurions_ml.training_worker",
+        "--governance-db", str(tmp_path / "missing-governance.db"),
+        "--memory-db", str(tmp_path / "missing-memory.db"),
+        "--artifact-store", str(tmp_path / "artifacts"),
+        "--manifest-id", str(MANIFEST_ID), "--owner-ref", OWNER,
+        "--model-family-ref", MODEL, "--training-purpose", PURPOSE,
+        "--project-ref", PROJECT, "--dataset-scope-ref", DATASET_SCOPE,
+        "--policy-version-ref", POLICY_REF,
+        "--rights-policy-snapshot-ref", "rights-snapshot:one",
+        "--rights-policy-snapshot-digest", POLICY_DIGEST,
+        "--worker-job-ref", "worker-job:invalid-control",
+    ]
+    for invalid_args, expected in ((["--steps", "1"], "steps must be between"),
+                                  (["--steps", "501"], "steps must be between"),
+                                  (["--seed", "-1"], "seed must be between"),
+                                  (["--seed", "4294967296"], "seed must be between")):
+        result = subprocess.run(common + invalid_args, capture_output=True, text=True, env=env)
+        assert result.returncode == 2
+        assert expected in result.stderr
+        assert not (tmp_path / "missing-governance.db").exists()
+        assert not (tmp_path / "missing-memory.db").exists()

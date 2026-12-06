@@ -30,6 +30,11 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=60)
     parser.add_argument("--seed", type=int, default=1729)
     args = parser.parse_args()
+    # Reject invalid resource controls before touching governance or memory DBs.
+    if not 2 <= args.steps <= 500:
+        parser.error("--steps must be between 2 and 500")
+    if not 0 <= args.seed <= 0xFFFFFFFF:
+        parser.error("--seed must be between 0 and 4294967295")
 
     admission = admit_dataset(
         args.governance_db, args.memory_db, args.manifest_id,
