@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import json
+import os
+import signal
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+def make_worker(root: Path, mode: str) -> Path:
+    package = root / "aurions_ml"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "mode").write_text(mode, encoding="utf-8")
+    (package / "training_worker.py").write_text(
+        """
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--worker-job-ref', required=True)
+args, _ = parser.parse_known_args()
+mode = Path(__file__).with_name('mode').read_text(encoding='utf-8')
+if mode == 'success':
+    if 'AURIONS_SUPERVISOR_TEST_SECRET' in os.environ:
+        raise SystemExit('secret environment variable leaked into worker')
+    print(json.dumps({
+        'schema_version': 'aurions.training-worker-result.v1',
+        'worker_job_ref': args.worker_job_ref,
+        'status': 'completed',
+        'admission_id': 'admission:test'
+    }, sort_keys=True))
+elif mode == 'failure':
+    print('synthetic worker failure', file=sys.stderr)
+    raise SystemExit(7)
+elif mode in ('timeout', 'cancel'):
+    time.sleep(60)
+else:
+    raise SystemExit('unknown fake worker mode')
+""",
+        encoding="utf-8",
+    )
+    return root
+
+
+def prepare(root: Path, mode: str):
+    task_db = root / "tasks.sqlite"
+    governance_db = root / "governance.sqlite"
+    memory_db = root / "memory.sqlite"
+    artifact_store = root / "artifacts"
+    artifact_store.mkdir()
+    governance_db.touch()
+    memory_db.touch()
+    module_root = make_worker(root / f"worker-{mode}", mode)
+    return task_db, governance_db, memory_db, artifact_store, module_root
+
+
+def command(binary: str, paths, timeout: int):
+    task_db, governance_db, memory_db, artifact_store, module_root = paths
+    return [
+        binary, "model", "train",
+        str(task_db), sys.executable, str(module_root),
+        str(governance_db), str(memory_db), str(artifact_store),
+        "manifest:test", "owner:test", "model:aurions-v1",
+        "project:aurions", "scope:foundation-v1", "policy:v1",
+        "rights-snapshot:v1", "a" * 64, "1", "0", str(timeout),
+    ]
+
+
+def states(task_db: Path):
+    with sqlite3.connect(task_db) as connection:
+        return [row[0] for row in connection.execute("SELECT state FROM task_runs")]
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: training_worker_supervisor_integration.py <aurions-binary>")
+    binary = sys.argv[1]
+    with tempfile.TemporaryDirectory(prefix="aurions-training-supervisor-") as directory:
+        root = Path(directory)
+
+        success_paths = prepare(root, "success")
+        env = dict(os.environ)
+        env["AURIONS_SUPERVISOR_TEST_SECRET"] = "must-not-cross-worker-boundary"
+        success = subprocess.run(
+            command(binary, success_paths, 10),
+            text=True, capture_output=True, timeout=20, env=env, check=False,
+        )
+        assert success.returncode == 0, success.stderr
+        result = json.loads(success.stdout)
+        assert result["state"] == "completed"
+        assert result["worker_result"]["schema_version"] == "aurions.training-worker-result.v1"
+        assert result["worker_result"]["worker_job_ref"] == result["task_run_id"]
+        assert states(success_paths[0]) == ["completed"]
+
+        failure_paths = prepare(root, "failure")
+        failure = subprocess.run(
+            command(binary, failure_paths, 10),
+            text=True, capture_output=True, timeout=20, check=False,
+        )
+        assert failure.returncode != 0
+        assert "synthetic worker failure" in failure.stderr
+        assert states(failure_paths[0]) == ["failed"]
+
+        timeout_paths = prepare(root, "timeout")
+        timeout = subprocess.run(
+            command(binary, timeout_paths, 1),
+            text=True, capture_output=True, timeout=10, check=False,
+        )
+        assert timeout.returncode != 0
+        assert "timeout" in timeout.stderr.lower()
+        assert states(timeout_paths[0]) == ["failed"]
+
+        cancel_paths = prepare(root, "cancel")
+        process = subprocess.Popen(
+            command(binary, cancel_paths, 30),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        time.sleep(0.5)
+        process.send_signal(signal.SIGINT)
+        stdout, stderr = process.communicate(timeout=10)
+        assert process.returncode != 0, stdout
+        assert "cancel" in stderr.lower(), stderr
+        assert states(cancel_paths[0]) == ["cancelled"]
+
+
+if __name__ == "__main__":
+    main()
