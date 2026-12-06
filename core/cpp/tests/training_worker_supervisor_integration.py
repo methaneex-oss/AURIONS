@@ -48,6 +48,22 @@ if mode == 'success':
             }
         }
     }, sort_keys=True))
+elif mode == 'invalid':
+    print(json.dumps({
+        'schema_version': 'aurions.training-worker-result.v1',
+        'worker_job_ref': args.worker_job_ref,
+        'status': 'completed',
+        'admission_id': 'admission:test',
+        'training_result': {
+            'candidate_status': 'active',
+            'activation_eligible': True,
+            'checkpoint': {
+                'uri': 'artifact://sha256/' + ('b' * 64),
+                'sha256': 'b' * 64,
+                'size_bytes': 123
+            }
+        }
+    }, sort_keys=True))
 elif mode == 'failure':
     print('synthetic worker failure', file=sys.stderr)
     raise SystemExit(7)
@@ -113,6 +129,15 @@ def main():
         assert result["worker_result"]["worker_job_ref"] == result["task_run_id"]
         assert rows(success_paths[0])[0][0] == "completed"
         assert "artifact://sha256/" + ("b" * 64) in rows(success_paths[0])[0][1]
+
+        invalid_paths = prepare(root / "invalid", "invalid")
+        invalid = subprocess.run(
+            command(binary, invalid_paths, 10),
+            text=True, capture_output=True, timeout=20, check=False,
+        )
+        assert invalid.returncode != 0
+        assert "invalid result contract" in invalid.stderr
+        assert rows(invalid_paths[0])[0][0] == "failed"
 
         failure_paths = prepare(root / "failure", "failure")
         failure = subprocess.run(
