@@ -57,7 +57,7 @@ def prepare(root: Path, mode: str):
     governance_db = root / "governance.sqlite"
     memory_db = root / "memory.sqlite"
     artifact_store = root / "artifacts"
-    artifact_store.mkdir()
+    artifact_store.mkdir(parents=True)
     governance_db.touch()
     memory_db.touch()
     module_root = make_worker(root / f"worker-{mode}", mode)
