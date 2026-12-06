@@ -19,7 +19,13 @@
 #include <array>
 #include <algorithm>
 #include <chrono>
+#include <thread>
+#include <csignal>
 #include <cerrno>
+#include <filesystem>
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/stat.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
@@ -447,6 +453,331 @@ int run_cognition_provider_check(int argc, char** argv) {
     return static_cast<std::size_t>(result);
 }
 
+
+volatile std::sig_atomic_t g_training_cancel_requested = 0;
+
+void training_signal_handler(int) {
+    g_training_cancel_requested = 1;
+}
+
+[[nodiscard]] std::uint64_t parse_training_unsigned(std::string_view value, std::uint64_t maximum, const char* name) {
+    std::uint64_t result{};
+    const auto parsed = std::from_chars(value.data(), value.data() + value.size(), result);
+    if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || result == 0 || result > maximum)
+        throw std::invalid_argument(std::string(name) + " is outside its permitted range");
+    return result;
+}
+
+[[nodiscard]] bool valid_training_ref(std::string_view value) {
+    if (value.empty() || value.size() > 512) return false;
+    return std::all_of(value.begin(), value.end(), [](unsigned char ch) {
+        return ch >= 0x20 && ch != 0x7f;
+    });
+}
+
+[[nodiscard]] bool valid_sha256(std::string_view value) {
+    return value.size() == 64 && std::all_of(value.begin(), value.end(), [](unsigned char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    });
+}
+
+[[nodiscard]] std::string run_training_worker_supervised(
+    const std::string& python,
+    const std::filesystem::path& module_root,
+    const std::filesystem::path& governance_db,
+    const std::filesystem::path& memory_db,
+    const std::filesystem::path& artifact_store,
+    const std::string& manifest_id,
+    const std::string& owner_ref,
+    const std::string& model_family_ref,
+    const std::string& project_ref,
+    const std::string& dataset_scope_ref,
+    const std::string& policy_version_ref,
+    const std::string& rights_snapshot_ref,
+    const std::string& rights_snapshot_digest,
+    const std::string& task_database,
+    std::uint64_t steps,
+    std::uint64_t seed,
+    std::uint64_t timeout_seconds) {
+    if (python.empty() || !std::filesystem::is_directory(module_root) ||
+        !std::filesystem::is_regular_file(governance_db) ||
+        !std::filesystem::is_regular_file(memory_db) ||
+        !std::filesystem::is_directory(artifact_store))
+        throw std::invalid_argument("training worker executable, module root, source databases and artifact directory must exist");
+    for (const auto* ref : {&manifest_id, &owner_ref, &model_family_ref, &project_ref,
+                            &dataset_scope_ref, &policy_version_ref, &rights_snapshot_ref}) {
+        if (!valid_training_ref(*ref))
+            throw std::invalid_argument("training request contains an invalid or oversized reference");
+    }
+    if (!valid_sha256(rights_snapshot_digest))
+        throw std::invalid_argument("rights-policy snapshot digest must be 64 lowercase hexadecimal characters");
+
+    aurions::TaskRunStore task_store(task_database);
+    const std::string budget_json = "{\"steps\":" + std::to_string(steps) +
+        ",\"seed\":" + std::to_string(seed) +
+        ",\"timeout_seconds\":" + std::to_string(timeout_seconds) + "}";
+    auto queued = task_store.create(
+        "training.foundation_pretraining", 0.5, budget_json,
+        "manifest:" + manifest_id, owner_ref);
+    auto running = task_store.transition(
+        queued.id, queued.revision, "running", "worker_dispatch",
+        queued.id, owner_ref);
+
+    int stdout_pipe[2]{-1, -1};
+    int stderr_pipe[2]{-1, -1};
+    if (pipe(stdout_pipe) != 0 || pipe(stderr_pipe) != 0) {
+        if (stdout_pipe[0] >= 0) close(stdout_pipe[0]);
+        if (stdout_pipe[1] >= 0) close(stdout_pipe[1]);
+        if (stderr_pipe[0] >= 0) close(stderr_pipe[0]);
+        if (stderr_pipe[1] >= 0) close(stderr_pipe[1]);
+        task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
+            running.id, owner_ref, std::nullopt, "pipe_creation_failed");
+        throw std::runtime_error("could not create training worker pipes");
+    }
+
+    const char* inherited_path = std::getenv("PATH");
+    const std::string path = inherited_path ? inherited_path : "/usr/bin:/bin";
+    const char* inherited_home = std::getenv("HOME");
+    const std::string home = inherited_home ? inherited_home : "";
+    const std::string python_path = module_root.string();
+    const std::string governance_path = governance_db.string();
+    const std::string memory_path = memory_db.string();
+    const std::string artifact_path = artifact_store.string();
+    const std::string steps_arg = std::to_string(steps);
+    const std::string seed_arg = std::to_string(seed);
+    const std::string timeout_arg = std::to_string(timeout_seconds);
+    const std::string purpose = "foundation_pretraining";
+
+    std::vector<std::string> arguments{
+        python, "-m", "aurions_ml.training_worker",
+        "--governance-db", governance_path,
+        "--memory-db", memory_path,
+        "--artifact-store", artifact_path,
+        "--manifest-id", manifest_id,
+        "--owner-ref", owner_ref,
+        "--model-family-ref", model_family_ref,
+        "--training-purpose", purpose,
+        "--project-ref", project_ref,
+        "--dataset-scope-ref", dataset_scope_ref,
+        "--policy-version-ref", policy_version_ref,
+        "--rights-policy-snapshot-ref", rights_snapshot_ref,
+        "--rights-policy-snapshot-digest", rights_snapshot_digest,
+        "--worker-job-ref", running.id,
+        "--steps", steps_arg,
+        "--seed", seed_arg
+    };
+    std::vector<char*> argv;
+    argv.reserve(arguments.size() + 1);
+    for (auto& item : arguments) argv.push_back(item.data());
+    argv.push_back(nullptr);
+
+    std::vector<std::string> environment{
+        "PATH=" + path,
+        "PYTHONPATH=" + python_path,
+        "LANG=C.UTF-8",
+        "PYTHONUNBUFFERED=1",
+        "OMP_NUM_THREADS=1",
+        "OPENBLAS_NUM_THREADS=1",
+        "MKL_NUM_THREADS=1",
+        "NUMEXPR_NUM_THREADS=1"
+    };
+    if (!home.empty()) environment.push_back("HOME=" + home);
+    std::vector<char*> envp;
+    envp.reserve(environment.size() + 1);
+    for (auto& item : environment) envp.push_back(item.data());
+    envp.push_back(nullptr);
+
+    posix_spawn_file_actions_t actions;
+    posix_spawnattr_t attributes;
+    if (posix_spawn_file_actions_init(&actions) != 0 ||
+        posix_spawnattr_init(&attributes) != 0) {
+        close(stdout_pipe[0]); close(stdout_pipe[1]);
+        close(stderr_pipe[0]); close(stderr_pipe[1]);
+        task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
+            running.id, owner_ref, std::nullopt, "spawn_configuration_failed");
+        throw std::runtime_error("could not initialize training worker spawn actions");
+    }
+    posix_spawn_file_actions_adddup2(&actions, stdout_pipe[1], STDOUT_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, stderr_pipe[1], STDERR_FILENO);
+    posix_spawn_file_actions_addclose(&actions, stdout_pipe[0]);
+    posix_spawn_file_actions_addclose(&actions, stderr_pipe[0]);
+    posix_spawn_file_actions_addclose(&actions, stdout_pipe[1]);
+    posix_spawn_file_actions_addclose(&actions, stderr_pipe[1]);
+    posix_spawnattr_setpgroup(&attributes, 0);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+
+    pid_t child = -1;
+    const int spawn_rc = posix_spawnp(
+        &child, python.c_str(), &actions, &attributes, argv.data(), envp.data());
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attributes);
+    close(stdout_pipe[1]);
+    close(stderr_pipe[1]);
+    if (spawn_rc != 0) {
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
+            running.id, owner_ref, std::nullopt, "worker_executable_unavailable");
+        throw std::runtime_error("could not start the AURIONS training worker");
+    }
+
+    auto set_nonblocking = [](int fd) {
+        const int flags = fcntl(fd, F_GETFL, 0);
+        if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    };
+    set_nonblocking(stdout_pipe[0]);
+    set_nonblocking(stderr_pipe[0]);
+
+    struct sigaction action{};
+    struct sigaction old_int{};
+    struct sigaction old_term{};
+    action.sa_handler = training_signal_handler;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGINT, &action, &old_int);
+    sigaction(SIGTERM, &action, &old_term);
+    g_training_cancel_requested = 0;
+
+    std::string output;
+    std::string error_output;
+    std::array<char, 4096> buffer{};
+    bool stdout_open = true;
+    bool stderr_open = true;
+    bool child_exited = false;
+    int child_status = 0;
+    bool timed_out = false;
+    bool cancelled = false;
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::seconds(timeout_seconds);
+
+    auto terminate_child = [&](int signal_number) {
+        kill(-child, signal_number);
+    };
+    auto collect_child = [&]() {
+        if (child_exited) return;
+        while (waitpid(child, &child_status, 0) < 0 && errno == EINTR) {}
+        child_exited = true;
+    };
+
+    while (stdout_open || stderr_open || !child_exited) {
+        if (g_training_cancel_requested != 0) {
+            cancelled = true;
+            terminate_child(SIGTERM);
+            const auto grace = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            while (!child_exited && std::chrono::steady_clock::now() < grace) {
+                const pid_t result = waitpid(child, &child_status, WNOHANG);
+                if (result == child) child_exited = true;
+                else std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            if (!child_exited) terminate_child(SIGKILL);
+            collect_child();
+        } else if (std::chrono::steady_clock::now() >= deadline && !child_exited) {
+            timed_out = true;
+            terminate_child(SIGTERM);
+            const auto grace = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            while (!child_exited && std::chrono::steady_clock::now() < grace) {
+                const pid_t result = waitpid(child, &child_status, WNOHANG);
+                if (result == child) child_exited = true;
+                else std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            if (!child_exited) terminate_child(SIGKILL);
+            collect_child();
+        }
+
+        pollfd descriptors[2]{
+            {stdout_open ? stdout_pipe[0] : -1, static_cast<short>(POLLIN | POLLHUP), 0},
+            {stderr_open ? stderr_pipe[0] : -1, static_cast<short>(POLLIN | POLLHUP), 0}
+        };
+        const int ready = poll(descriptors, 2, 100);
+        if (ready < 0 && errno != EINTR) {
+            terminate_child(SIGKILL);
+            collect_child();
+            break;
+        }
+        auto drain = [&](int& fd, bool& is_open, std::string& target) {
+            if (!is_open || fd < 0) return;
+            while (true) {
+                const ssize_t count = read(fd, buffer.data(), buffer.size());
+                if (count > 0) {
+                    target.append(buffer.data(), static_cast<std::size_t>(count));
+                    if (target.size() > 1048576) {
+                        terminate_child(SIGKILL);
+                        collect_child();
+                        target.resize(1048576);
+                        timed_out = true;
+                        return;
+                    }
+                    continue;
+                }
+                if (count == 0) {
+                    close(fd); fd = -1; is_open = false;
+                } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                    close(fd); fd = -1; is_open = false;
+                }
+                break;
+            }
+        };
+        if (ready > 0) {
+            drain(stdout_pipe[0], stdout_open, output);
+            drain(stderr_pipe[0], stderr_open, error_output);
+        }
+        if (!child_exited) {
+            const pid_t result = waitpid(child, &child_status, WNOHANG);
+            if (result == child) child_exited = true;
+        }
+        if (child_exited) {
+            if (stdout_open) drain(stdout_pipe[0], stdout_open, output);
+            if (stderr_open) drain(stderr_pipe[0], stderr_open, error_output);
+        }
+        if (timed_out && child_exited) break;
+    }
+    if (stdout_pipe[0] >= 0) close(stdout_pipe[0]);
+    if (stderr_pipe[0] >= 0) close(stderr_pipe[0]);
+    sigaction(SIGINT, &old_int, nullptr);
+    sigaction(SIGTERM, &old_term, nullptr);
+    g_training_cancel_requested = 0;
+
+    if (cancelled) {
+        task_store.transition(running.id, running.revision, "cancelled", "worker_cancelled",
+            running.id, owner_ref, std::nullopt, "worker_cancelled_by_supervisor");
+        throw std::runtime_error("AURIONS training worker was cancelled");
+    }
+    if (timed_out) {
+        task_store.transition(running.id, running.revision, "failed", "worker_timeout",
+            running.id, owner_ref, std::nullopt, "worker_timeout_or_output_limit");
+        throw std::runtime_error("AURIONS training worker exceeded its timeout or output limit");
+    }
+    if (!WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0) {
+        task_store.transition(running.id, running.revision, "failed", "worker_failed",
+            running.id, owner_ref, std::nullopt, "training_worker_nonzero_exit");
+        throw std::runtime_error("AURIONS training worker failed: " +
+            (error_output.empty() ? std::string("no diagnostic output") : error_output.substr(0, 2048)));
+    }
+    if (output.find("aurions.training-worker-result.v1") == std::string::npos ||
+        output.find(running.id) == std::string::npos ||
+        output.find("\"status\"") == std::string::npos ||
+        output.find("\"completed\"") == std::string::npos) {
+        task_store.transition(running.id, running.revision, "failed", "worker_invalid_result",
+            running.id, owner_ref, std::nullopt, "invalid_training_worker_result_contract");
+        throw std::runtime_error("AURIONS training worker returned an invalid result contract");
+    }
+
+    task_store.transition(running.id, running.revision, "completed", "worker_completed",
+        running.id, owner_ref);
+    return "{\"task_run_id\":\"" + running.id + "\",\"state\":\"completed\",\"worker_result\":" +
+        output + "}";
+}
+
+int run_model(int argc, char** argv) {
+    if (argc == 20 && std::string_view(argv[2]) == "train") {
+        const auto steps = parse_training_unsigned(argv[17], 500, "steps");
+        const auto seed = parse_training_unsigned(argv[18], 4294967295ULL, "seed");
+        const auto timeout = parse_training_unsigned(argv[19], 86400, "timeout-seconds");
+        const auto result = run_training_worker_supervised(
+            argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10],
+            argv[11], argv[12], argv[13], argv[14], argv[15], argv[16],
+            argv[3], steps, seed, timeout);
+        std::cout << result << "\n";
+        return EXIT_SUCCESS;
+    }
 int run_model(int argc, char** argv) {
     if ((argc != 7 && argc != 8) || std::string_view(argv[2]) != "preview") {
         usage();
@@ -488,7 +819,8 @@ void usage() {
         << "  aurions cognition chat <database> <python-executable> <module-root> <provider-config> <local|cloud> <sensitivity 0-4> <credential-env-name|-> [--allow-cloud] --stdin\n  aurions cognition provider-check <python-executable> <module-root> <provider-config> <local|cloud> <credential-env-name|-> [--allow-cloud]\n"
         << "  aurions strategy choose <database> <context-ref> <strategy-ref> [strategy-ref ...]\n"
         << "  aurions strategy outcome <database> <prediction-uuid> <experience-uuid> <success|failure>\n"
-        << "  aurions model preview <python-executable> <artifact-store> <artifact-uri> <prompt|--stdin> [max-new-tokens 1-128]\n";
+        << "  aurions model preview <python-executable> <artifact-store> <artifact-uri> <prompt|--stdin> [max-new-tokens 1-128]\n"
+        << "  aurions model train <task-db> <python-executable> <module-root> <governance-db> <memory-db> <artifact-store> <manifest-id> <owner-ref> <model-family-ref> <project-ref> <dataset-scope-ref> <policy-version-ref> <rights-snapshot-ref> <rights-snapshot-sha256> <steps 1-500> <seed> <timeout-seconds>\n";
 }
 
 int run_experience(int argc, char** argv) {
