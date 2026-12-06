@@ -669,7 +669,8 @@ void training_signal_handler(int) {
             }
             if (!child_exited) terminate_child(SIGKILL);
             collect_child();
-        } else if (std::chrono::steady_clock::now() >= deadline && !child_exited) {
+        } else if (std::chrono::steady_clock::now() >= deadline &&
+                   (!child_exited || stdout_open || stderr_open)) {
             timed_out = true;
             terminate_child(SIGTERM);
             const auto grace = std::chrono::steady_clock::now() + std::chrono::seconds(2);
@@ -743,12 +744,12 @@ void training_signal_handler(int) {
     if (timed_out) {
         task_store.transition(running.id, running.revision, "failed", "worker_timeout",
             running.id, owner_ref, std::nullopt, "worker_timeout_or_output_limit");
-        throw std::runtime_error("AURIONS training worker exceeded its timeout or output limit");
+        throw std::runtime_error("AURIONS training worker exceeded its timeout or output limit [task_run_id=" + running.id + "]");
     }
     if (!WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0) {
         task_store.transition(running.id, running.revision, "failed", "worker_failed",
             running.id, owner_ref, std::nullopt, "training_worker_nonzero_exit");
-        throw std::runtime_error("AURIONS training worker failed: " +
+        throw std::runtime_error("AURIONS training worker failed [task_run_id=" + running.id + "]: " +
             (error_output.empty() ? std::string("no diagnostic output") : error_output.substr(0, 2048)));
     }
     if (output.find("aurions.training-worker-result.v1") == std::string::npos ||
