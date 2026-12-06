@@ -33,6 +33,8 @@ class FakeArtifactRef:
 
 @dataclass
 class FakeTrainingResult:
+    candidate_status: str
+    activation_eligible: bool
     initial_validation_loss: float
     final_validation_loss: float
     held_out_loss: float
@@ -43,6 +45,8 @@ def test_training_worker_performs_admission_before_training_and_emits_json(capsy
     admission = _admission_fixture()
     store = object()
     result = FakeTrainingResult(
+        candidate_status="quarantined",
+        activation_eligible=False,
         initial_validation_loss=5.0,
         final_validation_loss=4.0,
         held_out_loss=4.5,
@@ -97,7 +101,12 @@ def test_training_worker_performs_admission_before_training_and_emits_json(capsy
     )
 
     output = json.loads(capsys.readouterr().out)
+    assert output["schema_version"] == "aurions.training-worker-result.v1"
+    assert output["worker_job_ref"] == "worker-job:pilot-1"
+    assert output["status"] == "completed"
     assert output["admission_id"] == "admission:recorded"
+    assert output["training_result"]["candidate_status"] == "quarantined"
+    assert output["training_result"]["activation_eligible"] is False
     assert output["training_result"]["initial_validation_loss"] == 5.0
     assert output["training_result"]["checkpoint"]["sha256"] == "a" * 64
 
