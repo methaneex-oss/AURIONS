@@ -739,7 +739,7 @@ void training_signal_handler(int) {
 
     if (cancelled) {
         static_cast<void>(task_store.transition(running.id, running.revision, "cancelled", "worker_cancelled",
-            running.id, owner_ref, std::nullopt, "worker_cancelled_by_supervisor"));
+            running.id, owner_ref));
         throw std::runtime_error("AURIONS training worker was cancelled");
     }
     if (timed_out) {
