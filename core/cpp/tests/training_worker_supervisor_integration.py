@@ -88,7 +88,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="aurions-training-supervisor-") as directory:
         root = Path(directory)
 
-        success_paths = prepare(root, "success")
+        success_paths = prepare(root / "success", "success")
         env = dict(os.environ)
         env["AURIONS_SUPERVISOR_TEST_SECRET"] = "must-not-cross-worker-boundary"
         success = subprocess.run(
@@ -102,7 +102,7 @@ def main():
         assert result["worker_result"]["worker_job_ref"] == result["task_run_id"]
         assert states(success_paths[0]) == ["completed"]
 
-        failure_paths = prepare(root, "failure")
+        failure_paths = prepare(root / "failure", "failure")
         failure = subprocess.run(
             command(binary, failure_paths, 10),
             text=True, capture_output=True, timeout=20, check=False,
@@ -111,7 +111,7 @@ def main():
         assert "synthetic worker failure" in failure.stderr
         assert states(failure_paths[0]) == ["failed"]
 
-        timeout_paths = prepare(root, "timeout")
+        timeout_paths = prepare(root / "timeout", "timeout")
         timeout = subprocess.run(
             command(binary, timeout_paths, 1),
             text=True, capture_output=True, timeout=10, check=False,
@@ -120,7 +120,7 @@ def main():
         assert "timeout" in timeout.stderr.lower()
         assert states(timeout_paths[0]) == ["failed"]
 
-        cancel_paths = prepare(root, "cancel")
+        cancel_paths = prepare(root / "cancel", "cancel")
         process = subprocess.Popen(
             command(binary, cancel_paths, 30),
             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
