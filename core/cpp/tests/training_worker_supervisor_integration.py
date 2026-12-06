@@ -37,7 +37,16 @@ if mode == 'success':
         'schema_version': 'aurions.training-worker-result.v1',
         'worker_job_ref': args.worker_job_ref,
         'status': 'completed',
-        'admission_id': 'admission:test'
+        'admission_id': 'admission:test',
+        'training_result': {
+            'candidate_status': 'quarantined',
+            'activation_eligible': False,
+            'checkpoint': {
+                'uri': 'artifact://sha256/' + ('b' * 64),
+                'sha256': 'b' * 64,
+                'size_bytes': 123
+            }
+        }
     }, sort_keys=True))
 elif mode == 'failure':
     print('synthetic worker failure', file=sys.stderr)
@@ -76,9 +85,11 @@ def command(binary: str, paths, timeout: int):
     ]
 
 
-def states(task_db: Path):
+def rows(task_db: Path):
     with sqlite3.connect(task_db) as connection:
-        return [row[0] for row in connection.execute("SELECT state FROM task_runs")]
+        return list(connection.execute(
+            "SELECT state, checkpoint_refs_json FROM task_runs"
+        ))
 
 
 def main():
@@ -100,7 +111,8 @@ def main():
         assert result["state"] == "completed"
         assert result["worker_result"]["schema_version"] == "aurions.training-worker-result.v1"
         assert result["worker_result"]["worker_job_ref"] == result["task_run_id"]
-        assert states(success_paths[0]) == ["completed"]
+        assert rows(success_paths[0])[0][0] == "completed"
+        assert "artifact://sha256/" + ("b" * 64) in rows(success_paths[0])[0][1]
 
         failure_paths = prepare(root / "failure", "failure")
         failure = subprocess.run(
@@ -109,7 +121,7 @@ def main():
         )
         assert failure.returncode != 0
         assert "synthetic worker failure" in failure.stderr
-        assert states(failure_paths[0]) == ["failed"]
+        assert rows(failure_paths[0])[0][0] == "failed"
 
         timeout_paths = prepare(root / "timeout", "timeout")
         timeout = subprocess.run(
@@ -118,7 +130,7 @@ def main():
         )
         assert timeout.returncode != 0
         assert "timeout" in timeout.stderr.lower()
-        assert states(timeout_paths[0]) == ["failed"]
+        assert rows(timeout_paths[0])[0][0] == "failed"
 
         cancel_paths = prepare(root / "cancel", "cancel")
         process = subprocess.Popen(
@@ -130,7 +142,7 @@ def main():
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode != 0, stdout
         assert "cancel" in stderr.lower(), stderr
-        assert states(cancel_paths[0]) == ["cancelled"]
+        assert rows(cancel_paths[0])[0][0] == "cancelled"
 
 
 if __name__ == "__main__":
