@@ -129,4 +129,10 @@ if(BUILD_TESTING)
             ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/provider_check_integration.py
             $<TARGET_FILE:aurions>
     )
+    add_test(
+        NAME aurions.training.worker_supervision
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/training_worker_supervisor_integration.py
+            $<TARGET_FILE:aurions>
+    )
 endif()
