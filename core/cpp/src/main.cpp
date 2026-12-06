@@ -501,9 +501,11 @@ void training_signal_handler(int) {
     std::uint64_t timeout_seconds) {
     if (python.empty() || !std::filesystem::is_directory(module_root) ||
         !std::filesystem::is_regular_file(governance_db) ||
-        !std::filesystem::is_regular_file(memory_db) ||
-        !std::filesystem::is_directory(artifact_store))
-        throw std::invalid_argument("training worker executable, module root, source databases and artifact directory must exist");
+        !std::filesystem::is_regular_file(memory_db))
+        throw std::invalid_argument("training worker executable, module root and source databases must exist");
+    std::filesystem::create_directories(artifact_store);
+    if (!std::filesystem::is_directory(artifact_store))
+        throw std::invalid_argument("training artifact store path must be a directory");
     for (const auto* ref : {&manifest_id, &owner_ref, &model_family_ref, &project_ref,
                             &dataset_scope_ref, &policy_version_ref, &rights_snapshot_ref}) {
         if (!valid_training_ref(*ref))
@@ -530,8 +532,8 @@ void training_signal_handler(int) {
         if (stdout_pipe[1] >= 0) close(stdout_pipe[1]);
         if (stderr_pipe[0] >= 0) close(stderr_pipe[0]);
         if (stderr_pipe[1] >= 0) close(stderr_pipe[1]);
-        task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
-            running.id, owner_ref, std::nullopt, "pipe_creation_failed");
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
+            running.id, owner_ref, std::nullopt, "pipe_creation_failed"));
         throw std::runtime_error("could not create training worker pipes");
     }
 
@@ -545,7 +547,6 @@ void training_signal_handler(int) {
     const std::string artifact_path = artifact_store.string();
     const std::string steps_arg = std::to_string(steps);
     const std::string seed_arg = std::to_string(seed);
-    const std::string timeout_arg = std::to_string(timeout_seconds);
     const std::string purpose = "foundation_pretraining";
 
     std::vector<std::string> arguments{
@@ -593,8 +594,8 @@ void training_signal_handler(int) {
         posix_spawnattr_init(&attributes) != 0) {
         close(stdout_pipe[0]); close(stdout_pipe[1]);
         close(stderr_pipe[0]); close(stderr_pipe[1]);
-        task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
-            running.id, owner_ref, std::nullopt, "spawn_configuration_failed");
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
+            running.id, owner_ref, std::nullopt, "spawn_configuration_failed"));
         throw std::runtime_error("could not initialize training worker spawn actions");
     }
     posix_spawn_file_actions_adddup2(&actions, stdout_pipe[1], STDOUT_FILENO);
@@ -615,8 +616,8 @@ void training_signal_handler(int) {
     close(stderr_pipe[1]);
     if (spawn_rc != 0) {
         close(stdout_pipe[0]); close(stderr_pipe[0]);
-        task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
-            running.id, owner_ref, std::nullopt, "worker_executable_unavailable");
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
+            running.id, owner_ref, std::nullopt, "worker_executable_unavailable"));
         throw std::runtime_error("could not start the AURIONS training worker");
     }
 
@@ -737,32 +738,47 @@ void training_signal_handler(int) {
     g_training_cancel_requested = 0;
 
     if (cancelled) {
-        task_store.transition(running.id, running.revision, "cancelled", "worker_cancelled",
-            running.id, owner_ref, std::nullopt, "worker_cancelled_by_supervisor");
+        static_cast<void>(task_store.transition(running.id, running.revision, "cancelled", "worker_cancelled",
+            running.id, owner_ref, std::nullopt, "worker_cancelled_by_supervisor"));
         throw std::runtime_error("AURIONS training worker was cancelled");
     }
     if (timed_out) {
-        task_store.transition(running.id, running.revision, "failed", "worker_timeout",
-            running.id, owner_ref, std::nullopt, "worker_timeout_or_output_limit");
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_timeout",
+            running.id, owner_ref, std::nullopt, "worker_timeout_or_output_limit"));
         throw std::runtime_error("AURIONS training worker exceeded its timeout or output limit [task_run_id=" + running.id + "]");
     }
     if (!WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0) {
-        task_store.transition(running.id, running.revision, "failed", "worker_failed",
-            running.id, owner_ref, std::nullopt, "training_worker_nonzero_exit");
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_failed",
+            running.id, owner_ref, std::nullopt, "training_worker_nonzero_exit"));
         throw std::runtime_error("AURIONS training worker failed [task_run_id=" + running.id + "]: " +
             (error_output.empty() ? std::string("no diagnostic output") : error_output.substr(0, 2048)));
+    }
+    const std::string checkpoint_uri_marker = "\"uri\": \"artifact://sha256/";
+    const auto checkpoint_uri_position = output.find(checkpoint_uri_marker);
+    std::string checkpoint_uri;
+    if (checkpoint_uri_position != std::string::npos) {
+        const auto digest_start = checkpoint_uri_position + checkpoint_uri_marker.size();
+        if (digest_start + 64 <= output.size()) {
+            const std::string digest = output.substr(digest_start, 64);
+            if (valid_sha256(digest) && output.compare(digest_start + 64, 1, "\"") == 0)
+                checkpoint_uri = "artifact://sha256/" + digest;
+        }
     }
     if (output.find("aurions.training-worker-result.v1") == std::string::npos ||
         output.find(running.id) == std::string::npos ||
         output.find("\"status\"") == std::string::npos ||
-        output.find("\"completed\"") == std::string::npos) {
-        task_store.transition(running.id, running.revision, "failed", "worker_invalid_result",
-            running.id, owner_ref, std::nullopt, "invalid_training_worker_result_contract");
+        output.find("\"completed\"") == std::string::npos ||
+        output.find("\"candidate_status\": \"quarantined\"") == std::string::npos ||
+        output.find("\"activation_eligible\": false") == std::string::npos ||
+        checkpoint_uri.empty()) {
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_invalid_result",
+            running.id, owner_ref, std::nullopt, "invalid_training_worker_result_contract"));
         throw std::runtime_error("AURIONS training worker returned an invalid result contract");
     }
 
-    task_store.transition(running.id, running.revision, "completed", "worker_completed",
-        running.id, owner_ref);
+    [[maybe_unused]] const auto completed = task_store.transition(
+        running.id, running.revision, "completed", "worker_completed",
+        running.id, owner_ref, checkpoint_uri);
     return "{\"task_run_id\":\"" + running.id + "\",\"state\":\"completed\",\"worker_result\":" +
         output + "}";
 }
