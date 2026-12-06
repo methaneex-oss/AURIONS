@@ -778,7 +778,6 @@ int run_model(int argc, char** argv) {
         std::cout << result << "\n";
         return EXIT_SUCCESS;
     }
-int run_model(int argc, char** argv) {
     if ((argc != 7 && argc != 8) || std::string_view(argv[2]) != "preview") {
         usage();
         return EXIT_FAILURE;
