@@ -78,6 +78,9 @@ def main() -> None:
         admission_id=admission_id, steps=args.steps, seed=args.seed,
     )
     print(json.dumps({
+        "schema_version": "aurions.training-worker-result.v1",
+        "worker_job_ref": args.worker_job_ref,
+        "status": "completed",
         "admission_id": admission_id,
         "training_result": {
             **asdict(result),
