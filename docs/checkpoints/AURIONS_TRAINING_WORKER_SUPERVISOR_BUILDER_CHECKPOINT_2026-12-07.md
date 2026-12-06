@@ -1,0 +1,84 @@
+# AURIONS Training Worker Supervisor — Builder Checkpoint
+
+**Date:** 2026-12-07  
+**Branch:** `impl/aurions-training-worker-supervisor-20261207`  
+**Exact code/workflow HEAD:** `e6565f7bbb0cf037d17a418486ce794bd758f4be`  
+**Dependency:** PR #50 at `5f28ad1f670ea37758796cea033f64b8be7e80cf` (draft, open, unmerged)
+
+## Objective
+
+Connect the Python dataset-admission/training worker to the C++ AURIONS task-run control plane without making the model itself the owner of AURIONS identity, memory, or live cognitive state.
+
+## Implemented
+
+- Added `aurions model train` to the C++ CLI.
+- The C++ supervisor creates a durable task-run record, transitions it through queued/running/completed/failed/cancelled, and stores the content-addressed checkpoint URI on completion.
+- Launches `aurions_ml.training_worker` directly with `posix_spawnp`; no shell command is constructed.
+- Passes a minimal environment allowlist rather than inheriting credentials and unrelated environment variables.
+- Uses a dedicated process group, bounded stdout/stderr capture (1 MiB each), a caller-supplied timeout, and SIGINT/SIGTERM cancellation handling.
+- Requires a versioned worker result contract and rejects any result that does not prove `candidate_status=quarantined`, `activation_eligible=false`, and a valid content-addressed checkpoint URI.
+- Python worker output now includes schema version, worker job reference and explicit completion status.
+- Added C++ lifecycle tests for success, failure, timeout, cancellation, secret-environment isolation, artifact reference persistence, and rejection of an activatable candidate result.
+- Added a true C++ → Python worker → admission → training → checkpoint → C++ inference-preview synthetic end-to-end workflow step.
+
+## Exact-head verification
+
+### C++ Core
+
+Workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47717835189
+
+- GCC / Ubuntu 22.04: PASS
+- GCC / Ubuntu 24.04: PASS
+- GCC / ASan + UBSan / Ubuntu 24.04: PASS
+- Clang / Ubuntu 24.04: PASS
+- 14/14 CTest cases passed in each matrix job (56 successful executions across the four configurations).
+
+### Model and training workflow
+
+Workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47717835344
+
+- Provider runtime tests: 19 passed, 18 subtests passed.
+- Full Python suite: 180 passed, 21 subtests passed.
+- C++ configure/build and CTest: PASS, 14/14.
+- Existing C++ cognition preview using a quarantined candidate: PASS.
+- New C++-supervised training end-to-end test: PASS.
+- Synthetic smoke training and local inference: PASS.
+- Quarantined artifacts published successfully.
+
+### Actual supervised synthetic-training result
+
+The new end-to-end test built canonical temporary governance and memory databases using the repository's real SQLite migrations and synthetic test-fixture records. It then invoked the C++ supervisor, which launched the actual Python training worker. The worker revalidated admission, persisted the admission decision, trained the AURIONS-owned model component, wrote a content-addressed checkpoint, and returned the versioned result.
+
+Observed result:
+- Task run: `12495ca1-4af7-4842-8f8e-67c5af69bcf9`
+- Admission: `ce37b378-88e3-4c0b-b6b9-163c9e48c86a`
+- Checkpoint SHA-256: `0018c986dd79925b2801938ba877c21bd6d3fea05d3b838680b0334b8b5f5ab0`
+- Initial validation loss: `31.6984806060791`
+- Final validation loss: `12.743523359298706`
+- Final held-out loss: `12.667510747909546`
+- Candidate state: `quarantined`
+- Activation eligible: `false`
+- The same checkpoint then loaded through the C++ model-preview path and remained quarantined.
+
+This is a synthetic-fixture proof of the complete execution path and measurable loss reduction. It is **not** real-corpus training, general reasoning validation, or proof of production model quality.
+
+## AURIONS architecture boundary
+
+AURIONS remains the cognitive system. Persistent experiences, representations, beliefs, strategy feedback and outcome-based adaptation are held in the C++ cognitive/persistence layer. The owned language model is one trainable component. A training run changes candidate model parameters; it does not automatically rewrite AURIONS memory, identity, beliefs, policy, or active model state. The candidate must remain quarantined until separate evaluation and activation gates are implemented and accepted.
+
+## Remaining blockers / limitations
+
+1. PR #50 Independent Reviewer verdict on its exact head remains outstanding.
+2. The current source set still has source-specific rights/quality decisions and final sealed real-corpus admission outstanding. Independent artifact hashes prove byte integrity, not rights or semantic correctness.
+3. No real-corpus training has started. The successful run above uses synthetic fixture records only.
+4. Supervisor crash recovery/reconciliation, automatic retry, heartbeat/lease renewal and resource quotas beyond thread limits and timeout are not implemented.
+5. The supervisor is POSIX-oriented; Windows process supervision is not implemented or tested.
+6. No candidate activation or automatic swap into live cognition is implemented.
+7. No full model-quality benchmark or broad generalization claim is supported by this tiny baseline.
+
+## Governance state
+
+- No merge, rebase, deployment, model activation, source admission, or real-data training was performed.
+- PR #50 remains draft/open/unmerged.
+- This branch is a stacked implementation branch based on PR #50; it is not merged into `main`.
+- Independent Reviewer and Blind Fresh Tester requests are required for this new supervisor delta before clearance.
