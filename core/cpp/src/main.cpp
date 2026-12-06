@@ -463,7 +463,7 @@ void training_signal_handler(int) {
 [[nodiscard]] std::uint64_t parse_training_unsigned(std::string_view value, std::uint64_t maximum, const char* name) {
     std::uint64_t result{};
     const auto parsed = std::from_chars(value.data(), value.data() + value.size(), result);
-    if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || result == 0 || result > maximum)
+    if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || result > maximum)
         throw std::invalid_argument(std::string(name) + " is outside its permitted range");
     return result;
 }
@@ -771,6 +771,8 @@ int run_model(int argc, char** argv) {
         const auto steps = parse_training_unsigned(argv[17], 500, "steps");
         const auto seed = parse_training_unsigned(argv[18], 4294967295ULL, "seed");
         const auto timeout = parse_training_unsigned(argv[19], 86400, "timeout-seconds");
+        if (steps == 0 || timeout == 0)
+            throw std::invalid_argument("steps and timeout-seconds must be positive");
         const auto result = run_training_worker_supervised(
             argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10],
             argv[11], argv[12], argv[13], argv[14], argv[15], argv[16],
