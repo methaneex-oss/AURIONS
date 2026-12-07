@@ -216,11 +216,6 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             ensure_ascii=False, sort_keys=True,
         )
 
-    evaluation_prompts = {
-        prompt_key(row)
-        for split in ("validation", "test")
-        for row in split_rows[split]
-    }
     evaluation_questions = {
         " ".join(row["question"].casefold().split())
         for split in ("validation", "test")
@@ -229,16 +224,11 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     train_overlap_ids = []
     train_groups: dict[str, list[dict[str, Any]]] = {}
     for row in split_rows["train"]:
-        normalized_prompt = prompt_key(row)
-        if normalized_prompt in evaluation_prompts:
+        normalized_question = " ".join(row["question"].casefold().split())
+        if normalized_question in evaluation_questions:
             train_overlap_ids.append(row["id"])
             continue
-        train_groups.setdefault(normalized_prompt, []).append(row)
-    train_question_only_overlap_ids = [
-        row["id"] for row in split_rows["train"]
-        if " ".join(row["question"].casefold().split()) in evaluation_questions
-        and prompt_key(row) not in evaluation_prompts
-    ]
+        train_groups.setdefault(prompt_key(row), []).append(row)
     train_clean = []
     conflicting_ids = []
     exact_duplicate_count = 0
@@ -292,8 +282,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     (output_dir / "malformed-rejections.json").write_text(json.dumps(malformed_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "missing-rationale-rejections.json").write_text(json.dumps(missing_rationale_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "duplicate-rejections.json").write_text(json.dumps({
-        "train_evaluation_prompt_overlap_ids": train_overlap_ids,
-        "train_question_only_eval_overlap_ids": train_question_only_overlap_ids,
+        "train_evaluation_question_overlap_ids": train_overlap_ids,
         "train_conflicting_duplicate_ids": conflicting_ids,
         "train_rationale_variation_groups": rationale_variation_groups,
         "train_duplicate_prompt_record_ids": duplicate_question_ids.get("train", []),
@@ -323,8 +312,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
         "quality_checks": {
             "json_schema_and_choice_integrity": "pass_for_retained_records",
             "answer_key_membership": "pass_for_retained_records",
-            "exact_train_evaluation_prompt_overlap_remaining": 0,
-            "train_question_only_eval_overlap_count": len(train_question_only_overlap_ids),
+            "exact_train_evaluation_question_overlap_remaining": 0,
             "exact_duplicate_training_records_removed": exact_duplicate_count,
             "conflicting_duplicate_training_records_excluded": len(conflicting_ids),
             "same_target_rationale_variations_deduplicated": len(rationale_variation_groups),
