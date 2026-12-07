@@ -58,6 +58,12 @@ def _math_operator_signature(question: str) -> tuple[str, ...]:
     return tuple(MATH_OPERATOR_RE.findall(_normalised_math_text(question)))
 
 
+def _template_signature(question: str) -> str:
+    tokens = TOKEN_RE.findall(_normalised_math_text(question))
+    template = ["<num>" if re.fullmatch(r"\\d+(?:\\.\\d+)?", token) else token for token in tokens]
+    return " ".join(template)
+
+
 def _shingles(question: str) -> set[str]:
     tokens = TOKEN_RE.findall(_normalised_math_text(question))
     if len(tokens) < 3:
@@ -82,6 +88,7 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
                 "id": row["id"],
                 "shingles": shingles,
                 "math_operator_signature": _math_operator_signature(row["question"]),
+                "template_signature_sha256": hashlib.sha256(_template_signature(row["question"]).encode("utf-8")).hexdigest(),
                 "question_sha256": hashlib.sha256(row["question"].encode("utf-8")).hexdigest(),
             })
 
@@ -125,8 +132,16 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
             pair_type = "evaluation_split_near_duplicate"
         else:
             pair_type = "within_split_near_duplicate"
+        pair_class = (
+            "same_template_parameter_variant"
+            if left["template_signature_sha256"] == right["template_signature_sha256"]
+            else "lexical_near_duplicate_candidate"
+        )
         candidates.append({
             "pair_type": pair_type,
+            "pair_class": pair_class,
+            "template_family_sha256": left["template_signature_sha256"]
+                if pair_class == "same_template_parameter_variant" else None,
             "left": {"split": left["split"], "id": left["id"], "question_sha256": left["question_sha256"]},
             "right": {"split": right["split"], "id": right["id"], "question_sha256": right["question_sha256"]},
             "shingle_jaccard": round(similarity, 6),
@@ -134,16 +149,27 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
 
     candidates.sort(key=lambda item: (-item["shingle_jaccard"], item["pair_type"], item["left"]["id"], item["right"]["id"]))
     counts = defaultdict(int)
+    class_counts = defaultdict(int)
+    template_family_counts: dict[str, int] = defaultdict(int)
     for candidate in candidates:
         counts[candidate["pair_type"]] += 1
+        class_counts[candidate["pair_class"]] += 1
+        if candidate["template_family_sha256"]:
+            template_family_counts[candidate["template_family_sha256"]] += 1
     result = {
         "schema_version": "aurions.aqua-rat-near-duplicate-audit.v1",
         "threshold": threshold,
-        "method": "Unicode-normalized token 3-shingle Jaccard preserving numeric literals and mathematical operators; requires identical ordered math-operator signatures, ignores shingles with document frequency above 20, requires at least two shared rare shingles; hard cap 2,000,000 candidate pairs",
+        "method": "Unicode-normalized token 3-shingle Jaccard preserving numeric literals and mathematical operators; candidates are classified as same-template parameter variants when numeric literals are masked, otherwise lexical near-duplicate candidates; requires identical ordered math-operator signatures, ignores shingles with document frequency above 20, requires at least two shared rare shingles; hard cap 2,000,000 candidate pairs",
         "record_count": len(records),
         "input_sha256": input_digests,
         "candidate_pair_count": len(candidates),
         "candidate_pair_counts_by_type": dict(sorted(counts.items())),
+        "candidate_pair_counts_by_class": dict(sorted(class_counts.items())),
+        "same_template_family_count": len(template_family_counts),
+        "largest_template_families": [
+            {"template_family_sha256": key, "candidate_pair_count": value}
+            for key, value in sorted(template_family_counts.items(), key=lambda item: (-item[1], item[0]))[:20]
+        ],
         "candidate_pairs": candidates,
         "review_state": "manual_adjudication_pending",
         "admission_effect": "none; this report does not authorize or modify dataset admission",
