@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 from aurions_ml.build_candidate_corpus import CandidateBuildError, build_candidate_package
+from aurions_ml.candidate_corpus import from_aqua_rat, from_svamp
 
 
 def _sha(raw: bytes) -> str:
@@ -220,7 +221,92 @@ class BuildCandidateCorpusTests(unittest.TestCase):
         oasst_zip = root / "oasst.zip"
         _zip(oasst_zip, oasst_files)
 
-        return loc_zip, gsm_zip, strategy_zip, wikidata_zip, openalex_zip, oasst_zip
+        # Pinned reasoning-source staging artifact (AQuA-RAT plus SVAMP held-out only).
+        aqua_repo = "https://github.com/google-deepmind/AQuA"
+        aqua_commit = "26b64ed1f22208c6742f47df547dfd65088ec30d"
+        svamp_repo = "https://github.com/arkilpatel/SVAMP"
+        svamp_commit = "78e727689e1c1bebfc4be39c446898e8e10b0518"
+        aqua_license = b"Copyright 2017 Google Inc.\\nLicensed under the Apache License, Version 2.0.\\n"
+        svamp_license = b"MIT License\\nCopyright (c) 2021 Arkil Patel\\n"
+        aqua_rows = {
+            "train": {"question": "A train question?", "options": ["A) 1", "B) 2", "C) 3", "D) 4", "E) 5"], "rationale": "Answer is B.", "correct": "B"},
+            "dev": {"question": "A validation question?", "options": ["A) 1", "B) 2", "C) 3", "D) 4", "E) 5"], "rationale": "Answer is C.", "correct": "C"},
+            "test": {"question": "A held out question?", "options": ["A) 1", "B) 2", "C) 3", "D) 4", "E) 5"], "rationale": "Answer is D.", "correct": "D"},
+        }
+        aqua_raw = {split: _jsonl([row]) for split, row in aqua_rows.items()}
+        aqua_refs = {split: f"{aqua_repo}/tree/{aqua_commit}#{split}.json" for split in aqua_rows}
+        aqua_candidates = {
+            "train": [from_aqua_rat(aqua_rows["train"], source_ref=aqua_refs["train"], source_content_sha256=_sha(aqua_raw["train"]), split="train")],
+            "validation": [from_aqua_rat(aqua_rows["dev"], source_ref=aqua_refs["dev"], source_content_sha256=_sha(aqua_raw["dev"]), split="validation")],
+        }
+        svamp_row = {
+            "ID": "chal-1",
+            "Body": "There are 4 apples.",
+            "Question": "How many remain after 2 are eaten?",
+            "Equation": "4 - 2",
+            "Answer": 2,
+            "Type": "Subtraction",
+        }
+        svamp_raw = json.dumps([svamp_row], sort_keys=True).encode()
+        svamp_ref = f"{svamp_repo}/tree/{svamp_commit}/SVAMP.json"
+        aqua_candidates["held_out"] = [
+            from_aqua_rat(aqua_rows["test"], source_ref=aqua_refs["test"], source_content_sha256=_sha(aqua_raw["test"]), split="held_out")
+        ]
+        aqua_candidates["held_out"].append(
+            from_svamp(svamp_row, source_ref=svamp_ref, source_content_sha256=_sha(svamp_raw))
+        )
+        candidate_raw = {split: _jsonl(rows) for split, rows in aqua_candidates.items()}
+        reasoning_manifest = {
+            "schema_version": "aurions.reasoning-source-staging.v1",
+            "staged_at_utc": "2026-12-07T10:00:00Z",
+            "sources": {
+                "aqua_rat": {
+                    "repository": aqua_repo,
+                    "commit": aqua_commit,
+                    "license_evidence_sha256": _sha(aqua_license),
+                    "splits": {
+                        split: {"sha256": _sha(aqua_raw[split]), "record_count": 1}
+                        for split in ("train", "dev", "test")
+                    },
+                },
+                "svamp": {
+                    "repository": svamp_repo,
+                    "commit": svamp_commit,
+                    "license_evidence_sha256": _sha(svamp_license),
+                    "file_sha256": _sha(svamp_raw),
+                    "equation_answer_verified_count": 1,
+                },
+            },
+            "candidate_outputs": {
+                split: {"sha256": _sha(raw), "record_count": len(aqua_candidates[split])}
+                for split, raw in candidate_raw.items()
+            },
+            "review_artifacts": {"privacy_signal_count": 0, "rationale_answer_mismatch_count": 0},
+            "quality_screen": {"approval_state": "blocked_pending_review"},
+            "review_state": {
+                "source_authorization": "not_created",
+                "dataset_admission": "not_admitted",
+                "training_authorized": False,
+            },
+        }
+        reasoning_zip = root / "reasoning.zip"
+        reasoning_files = {
+            "staging-manifest.json": json.dumps(reasoning_manifest).encode(),
+            "source-artifacts/aqua-rat/LICENSE": aqua_license,
+            "source-artifacts/svamp/LICENSE": svamp_license,
+            "rights-evidence/aqua-rat-LICENSE": aqua_license,
+            "rights-evidence/svamp-LICENSE": svamp_license,
+            "source-artifacts/svamp/SVAMP.json": svamp_raw,
+            "aqua-rat-duplicate-review.json": b"{}",
+            "privacy-signal-review.json": b"[]",
+            "quality-screen.json": b"{}",
+            "svamp-rejected-records.json": b"[]",
+            **{f"source-artifacts/aqua-rat/{split}.json": raw for split, raw in aqua_raw.items()},
+            **{f"{split}.jsonl": raw for split, raw in candidate_raw.items()},
+        }
+        _zip(reasoning_zip, reasoning_files)
+
+        return loc_zip, gsm_zip, strategy_zip, wikidata_zip, openalex_zip, oasst_zip, reasoning_zip
 
     def test_builds_verified_unadmitted_candidate_package(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -234,12 +320,13 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                 wikidata_zip=inputs[3],
                 openalex_zip=inputs[4],
                 oasst_zip=inputs[5],
+                reasoning_zip=inputs[6],
                 output_dir=output,
             )
-            self.assertEqual(manifest["source_inventory"]["source_count"], 11)
-            self.assertEqual(manifest["splits"]["train"]["record_count"], 6)
-            self.assertEqual(manifest["splits"]["validation"]["record_count"], 2)
-            self.assertEqual(manifest["splits"]["held_out"]["record_count"], 3)
+            self.assertEqual(manifest["source_inventory"]["source_count"], 15)
+            self.assertEqual(manifest["splits"]["train"]["record_count"], 7)
+            self.assertEqual(manifest["splits"]["validation"]["record_count"], 3)
+            self.assertEqual(manifest["splits"]["held_out"]["record_count"], 5)
             self.assertFalse(manifest["authorization_state"]["training_authorized"])
             self.assertFalse(manifest["authorization_state"]["dataset_admitted"])
             self.assertTrue((output / "candidates-train.jsonl").exists())
@@ -269,6 +356,7 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                     wikidata_zip=inputs[3],
                     openalex_zip=inputs[4],
                     oasst_zip=inputs[5],
+                    reasoning_zip=inputs[6],
                     output_dir=root / "output",
                 )
 
