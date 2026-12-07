@@ -27,7 +27,7 @@ from aurions_ml.candidate_corpus import (
     from_wikidata,
     write_candidate_jsonl,
 )
-from aurions_ml.corpus_quality import screen_corpus
+from aurions_ml.corpus_quality import screen_corpus, screen_privacy_signals
 
 _SPLITS = ("train", "validation", "held_out")
 
@@ -325,6 +325,82 @@ def _append_reasoning_source_candidates(
         "rationale_mismatch_count": manifest["review_artifacts"]["rationale_answer_mismatch_count"],
         "aqua_quality_screen_state": manifest["quality_screen"]["approval_state"],
         "rights_scope_review_required": True,
+    }
+
+
+
+def _exclude_privacy_flagged_candidates(
+    *,
+    candidates: dict[str, list[dict[str, Any]]],
+    sources: list[dict[str, Any]],
+    output: Path,
+) -> dict[str, Any]:
+    all_records = [record for split in _SPLITS for record in candidates[split]]
+    privacy_scan = screen_privacy_signals(
+        ({"record_id": record["record_id"], "text": record["text"]} for record in all_records),
+        max_records=100_000,
+    )
+    flagged = {
+        item["record_id"]: item["signal_counts"]
+        for item in privacy_scan["privacy_flags"]
+    }
+    source_lookup = {
+        (source["source_ref"], source["split"]): source
+        for source in sources
+    }
+    exclusions = []
+    excluded_counts: Counter[str] = Counter()
+    for split in _SPLITS:
+        kept = []
+        for record in candidates[split]:
+            record_id = record["record_id"]
+            if record_id not in flagged:
+                kept.append(record)
+                continue
+            source = source_lookup.get((record.get("source_ref"), split))
+            if source is None:
+                raise CandidateBuildError(f"{record_id}: privacy-flagged record has no source inventory entry")
+            excluded_counts[source["source_id"]] += 1
+            exclusions.append({
+                "record_id": record_id,
+                "split": split,
+                "source_id": source["source_id"],
+                "signal_categories": sorted(flagged[record_id]),
+                "signal_counts": flagged[record_id],
+                "action": "excluded_from_unified_candidate_package",
+                "reason": "privacy pattern signal; conservative exclusion without assuming whether the value is public or private",
+                "independent_review_required": True,
+            })
+        candidates[split] = kept
+
+    if len(exclusions) != len(flagged):
+        raise CandidateBuildError("not all privacy signals were mapped to candidate records")
+    for source in sources:
+        removed = excluded_counts[source["source_id"]]
+        source["pre_privacy_filter_record_count"] = source["record_count"]
+        source["privacy_flagged_excluded_record_count"] = removed
+        source["record_count"] -= removed
+        if removed:
+            source["transformation_refs"] = list(source["transformation_refs"]) + [
+                "privacy-pattern-signal-conservative-exclusion-v1"
+            ]
+
+    report_path = output / "quality-reports/privacy-excluded-records.json"
+    report_sha = _write_json(report_path, {
+        "schema_version": "aurions.privacy-exclusion-report.v1",
+        "record_count_scanned": privacy_scan["record_count"],
+        "excluded_record_count": len(exclusions),
+        "exclusions": sorted(exclusions, key=lambda item: (item["split"], item["record_id"])),
+        "approval_state": "exclusions_applied; independent review and source authorization still required",
+        "limitations": privacy_scan["limitations"],
+    })
+    return {
+        "record_count_scanned": privacy_scan["record_count"],
+        "excluded_record_count": len(exclusions),
+        "source_exclusion_counts": dict(sorted(excluded_counts.items())),
+        "report": "quality-reports/privacy-excluded-records.json",
+        "report_sha256": report_sha,
+        "policy": "exclude every record flagged by the privacy regex pass; preserve source bytes and signal evidence; do not infer public/private status",
     }
 
 
