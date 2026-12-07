@@ -100,15 +100,32 @@ QUESTION_OPERATOR_TRANSLATION = str.maketrans({
     "×": "*", "÷": "/", "−": "-", "–": "-", "—": "-",
     "≤": "<=", "≥": ">=", "⁄": "/",
 })
+# NFKC compatibility-folds superscript/subscript characters into ordinary
+# digits/letters (for example x² -> x2). Preserve their mathematical role
+# before applying NFKC so exact-question deduplication cannot merge distinct
+# expressions. Caret/underscore spellings normalize to the same representation.
+QUESTION_SCRIPT_TRANSLATION = str.maketrans({
+    "⁰": "^0", "¹": "^1", "²": "^2", "³": "^3", "⁴": "^4",
+    "⁵": "^5", "⁶": "^6", "⁷": "^7", "⁸": "^8", "⁹": "^9",
+    "⁺": "^+", "⁻": "^-", "⁼": "^=", "⁽": "^(", "⁾": "^)",
+    "ⁿ": "^n", "ⁱ": "^i",
+    "₀": "_0", "₁": "_1", "₂": "_2", "₃": "_3", "₄": "_4",
+    "₅": "_5", "₆": "_6", "₇": "_7", "₈": "_8", "₉": "_9",
+    "₊": "_+", "₋": "_-", "₌": "_=", "₍": "_(", "₎": "_)",
+    "ₐ": "_a", "ₑ": "_e", "ₕ": "_h", "ᵢ": "_i", "ⱼ": "_j",
+    "ₖ": "_k", "ₗ": "_l", "ₘ": "_m", "ₙ": "_n", "ₒ": "_o",
+    "ₚ": "_p", "ᵣ": "_r", "ₛ": "_s", "ₜ": "_t", "ᵤ": "_u",
+    "ᵥ": "_v", "ₓ": "_x",
+})
 
 
 def _normalise_question(value: str) -> str:
-    text = unicodedata.normalize("NFKC", value).casefold().translate(QUESTION_OPERATOR_TRANSLATION)
+    preserved_scripts = value.translate(QUESTION_SCRIPT_TRANSLATION)
+    text = unicodedata.normalize("NFKC", preserved_scripts).casefold().translate(QUESTION_OPERATOR_TRANSLATION)
     tokens = QUESTION_TOKEN_RE.findall(text)
     while tokens and tokens[-1] in {".", "?", "!", ":", ";"}:
         tokens.pop()
     return " ".join(tokens)
-
 
 def _privacy_flags(values: list[str]) -> list[str]:
     joined = "\n".join(values)
