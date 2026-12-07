@@ -1,0 +1,84 @@
+name: AURIONS AQuA-RAT and SVAMP reasoning source staging
+
+on:
+  push:
+    branches: ["impl/**", "fix/**"]
+    paths:
+      - "ml/python/aurions_ml/candidate_corpus.py"
+      - "ml/python/aurions_ml/reasoning_source_staging.py"
+      - "ml/python/aurions_ml/corpus_quality.py"
+      - "ml/python/tests/test_candidate_corpus.py"
+      - "ml/python/tests/test_reasoning_source_staging.py"
+      - ".github/workflows/reasoning-source-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reasoning-source-staging-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stage-reasoning-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out AURIONS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out pinned AQuA-RAT source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: google-deepmind/AQuA
+          ref: 26b64ed1f22208c6742f47df547dfd65088ec30d
+          path: _sources/aqua-rat
+          persist-credentials: false
+          sparse-checkout: |
+            LICENSE
+            README.md
+            train.json
+            dev.json
+            test.json
+
+      - name: Check out pinned SVAMP challenge source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arkilpatel/SVAMP
+          ref: 78e727689e1c1bebfc4be39c446898e8e10b0518
+          path: _sources/svamp
+          persist-credentials: false
+          sparse-checkout: |
+            LICENSE
+            README.md
+            SVAMP.json
+
+      - name: Verify exact upstream revisions
+        run: |
+          set -euo pipefail
+          test "$(git -C _sources/aqua-rat rev-parse HEAD)" = "26b64ed1f22208c6742f47df547dfd65088ec30d"
+          test "$(git -C _sources/svamp rev-parse HEAD)" = "78e727689e1c1bebfc4be39c446898e8e10b0518"
+
+      - name: Test candidate conversion and source staging
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m unittest discover -s ml/python/tests -p test_candidate_corpus.py -v
+          python -m unittest discover -s ml/python/tests -p test_reasoning_source_staging.py -v
+
+      - name: Stage AQuA-RAT train/dev/test and SVAMP evaluation-only candidates
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python ml/python/aurions_ml/reasoning_source_staging.py \
+            --aqua-source-dir _sources/aqua-rat \
+            --svamp-source-dir _sources/svamp \
+            --output-dir artifacts/reasoning-sources
+
+      - name: Publish unadmitted reasoning candidate package
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: aurions-aqua-rat-svamp-unadmitted-reasoning-candidates
+          path: artifacts/reasoning-sources/
+          if-no-files-found: error
+          retention-days: 90
