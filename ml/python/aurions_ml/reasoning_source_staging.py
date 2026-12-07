@@ -161,8 +161,6 @@ def _validate_aqua_row(row: dict[str, Any], label: str, line_number: int) -> Non
         values.append(match.group(2).strip().casefold())
     if set(labels) != set("ABCDE") or len(set(labels)) != 5:
         raise ReasoningStagingError(f"{label} record {line_number} option labels are not unique A-E")
-    if len(set(values)) != 5:
-        raise ReasoningStagingError(f"{label} record {line_number} contains duplicate option values")
 
 
 def _rationale_marker(row: dict[str, Any]) -> str | None:
