@@ -193,8 +193,9 @@ void usage();
         throw std::runtime_error("could not create provider output pipe");
     }
 
-    const char* inherited_path = std::getenv("PATH");
-    const std::string path = inherited_path ? inherited_path : "/usr/bin:/bin";
+    // Python is launched by absolute path below. Do not inherit a caller-controlled
+    // PATH into the worker environment.
+    const std::string path = "/usr/bin:/bin";
     const char* inherited_home = std::getenv("HOME");
     const std::string home = inherited_home ? inherited_home : "";
     const std::string module_path = module_root.string();
@@ -499,10 +500,14 @@ void training_signal_handler(int) {
     std::uint64_t steps,
     std::uint64_t seed,
     std::uint64_t timeout_seconds) {
-    if (python.empty() || !std::filesystem::is_directory(module_root) ||
+    const std::filesystem::path python_executable(python);
+    if (python.empty() || !python_executable.is_absolute() ||
+        !std::filesystem::is_regular_file(python_executable) ||
+        access(python.c_str(), X_OK) != 0 ||
+        !std::filesystem::is_directory(module_root) ||
         !std::filesystem::is_regular_file(governance_db) ||
         !std::filesystem::is_regular_file(memory_db))
-        throw std::invalid_argument("training worker executable, module root and source databases must exist");
+        throw std::invalid_argument("training worker requires an absolute executable Python path, module root and existing source databases");
     std::filesystem::create_directories(artifact_store);
     if (!std::filesystem::is_directory(artifact_store))
         throw std::invalid_argument("training artifact store path must be a directory");
@@ -634,7 +639,7 @@ void training_signal_handler(int) {
     }
 
     pid_t child = -1;
-    const int spawn_rc = posix_spawnp(
+    const int spawn_rc = posix_spawn(
         &child, python.c_str(), &actions, &attributes, argv.data(), envp.data());
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
