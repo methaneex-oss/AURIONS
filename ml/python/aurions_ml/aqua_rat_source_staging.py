@@ -266,6 +266,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     split_metrics["train"]["train_eval_overlap_removed_count"] = len(train_overlap_ids)
     split_metrics["train"]["exact_duplicate_removed_count"] = exact_duplicate_count
     split_metrics["train"]["conflicting_duplicate_record_excluded_count"] = len(conflicting_ids)
+    split_metrics["train"]["conflicting_question_target_group_count"] = len(conflicting_target_groups)
     split_metrics["train"]["rationale_variation_group_count"] = len(rationale_variation_groups)
     split_metrics["train"]["rationale_variation_record_count"] = sum(len(item["record_ids"]) for item in rationale_variation_groups)
 
@@ -321,7 +322,9 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "answer_key_membership": "pass_for_retained_records",
             "exact_train_evaluation_question_overlap_remaining": 0,
             "exact_duplicate_training_records_removed": exact_duplicate_count,
+            "same_question_same_target_variants_deduplicated": exact_duplicate_count,
             "conflicting_duplicate_training_records_excluded": len(conflicting_ids),
+            "conflicting_question_target_groups_excluded": len(conflicting_target_groups),
             "same_target_rationale_variations_deduplicated": len(rationale_variation_groups),
             "rationales": "crowdsourced_unverified; independent correctness audit pending",
             "near_duplicate_screen": "pending",
