@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aurions_ml.commonsenseqa_quality_audit import audit_commonsenseqa
+from aurions_ml.commonsenseqa_quality_audit import audit_commonsenseqa, exclude_training_near_duplicates
 
 
 class CommonsenseQANearDuplicateAuditTests(unittest.TestCase):
@@ -30,6 +30,38 @@ class CommonsenseQANearDuplicateAuditTests(unittest.TestCase):
             self.assertEqual((root / "train.jsonl").read_bytes(), before)
             report = (root / "audit.json").read_text()
             self.assertNotIn("small brown dog", report)
+
+    def test_excludes_train_rows_flagged_against_evaluation_and_each_other(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = [
+                {"id": "tr-1", "question": "A small brown dog runs quickly through the green field near the old stone bridge"},
+                {"id": "tr-2", "question": "A small brown dog runs quickly through the green field beside the old stone bridge"},
+                {"id": "tr-3", "question": "Why do stars shine brightly in the night sky?"},
+            ]
+            validation = [{"id": "va-1", "question": "A small brown dog runs quickly across the green field near the old stone bridge"}]
+            test = [{"id": "te-1", "question": "What causes the ocean tides to rise and fall?"}]
+            for name, rows in (("train", train), ("validation", validation), ("test", test)):
+                (root / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+                )
+            manifest = {
+                "splits": {"train": {"candidate_record_count": 3}},
+                "leakage_checks": {},
+                "quality_checks": {},
+            }
+            (root / "staging-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            audit = audit_commonsenseqa(root, root / "initial-audit.json", threshold=0.5)
+            self.assertGreaterEqual(audit["candidate_pair_count"], 2)
+            excluded = exclude_training_near_duplicates(root, root / "initial-audit.json")
+            self.assertEqual(excluded, 2)
+            retained = [json.loads(line) for line in (root / "train.jsonl").read_text().splitlines()]
+            self.assertEqual([row["id"] for row in retained], ["tr-3"])
+            self.assertEqual(len((root / "validation.jsonl").read_text().splitlines()), 1)
+            self.assertEqual(len((root / "test.jsonl").read_text().splitlines()), 1)
+            updated = json.loads((root / "staging-manifest.json").read_text())
+            self.assertEqual(updated["splits"]["train"]["candidate_record_count"], 1)
+            self.assertEqual(updated["leakage_checks"]["training_near_duplicate_excluded_count"], 2)
 
     def test_rejects_empty_or_invalid_split(self):
         with tempfile.TemporaryDirectory() as directory:
