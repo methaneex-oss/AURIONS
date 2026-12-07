@@ -69,20 +69,20 @@ class AquaRatStagingTests(unittest.TestCase):
 
     def test_repairs_mojibake_in_question_and_rationale(self):
         self.rows["train.json"][0] = record(
-            "What is 11â\\x81„2 plus 1?",
-            rationale="The fraction 11â\\x81„2 is used here; the operation is xâˆ’3.",
+            "What is 11â\x81„2 plus 1?",
+            rationale="The fraction 11â\x81„2 is used here; the operation is xâˆ’3.",
         )
         self._write_sources()
         manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
         row = json.loads((self.output / "train.jsonl").read_text().splitlines()[0])
         self.assertIn("11⁄2", row["question"])
         self.assertIn("−", row["rationale"])
-        self.assertNotIn("\\x81", row["question"] + row["rationale"])
+        self.assertNotIn("\x81", row["question"] + row["rationale"])
         self.assertEqual(manifest["encoding_screen"]["repaired_record_count"], 1)
         self.assertGreaterEqual(manifest["encoding_screen"]["repaired_field_count"], 2)
 
     def test_rejects_unresolved_control_characters_in_training(self):
-        self.rows["train.json"][0] = record("A question with an invalid \\x00 control character.")
+        self.rows["train.json"][0] = record("A question with an invalid \x00 control character.")
         self._write_sources()
         manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
         self.assertEqual(manifest["encoding_screen"]["unresolved_record_rejected_count"], 1)
@@ -91,7 +91,7 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertNotIn("invalid", json.dumps(rejected).lower())
 
     def test_rejects_unresolved_control_characters_in_evaluation(self):
-        self.rows["test.json"][0] = record("A question with an invalid \\x00 control character.")
+        self.rows["test.json"][0] = record("A question with an invalid \x00 control character.")
         self._write_sources()
         with self.assertRaisesRegex(staging.AquaStagingError, "unresolved encoding/control"):
             staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
