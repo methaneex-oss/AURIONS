@@ -12,7 +12,7 @@ from typing import Any
 
 TOKEN_RE = re.compile(r"[a-z0-9]+")
 DEFAULT_THRESHOLD = 0.80
-MAX_POSTINGS = 50
+MAX_POSTINGS = 20
 MIN_SHARED_SHINGLES = 2
 MAX_CANDIDATE_PAIRS = 2_000_000
 
@@ -119,7 +119,7 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
     result = {
         "schema_version": "aurions.aqua-rat-near-duplicate-audit.v1",
         "threshold": threshold,
-        "method": "token 3-shingle Jaccard; ignores shingles with document frequency above 50 and requires at least two shared rare shingles; hard cap 2,000,000 candidate pairs",
+        "method": "token 3-shingle Jaccard; ignores shingles with document frequency above 20 and requires at least two shared rare shingles; hard cap 2,000,000 candidate pairs",
         "record_count": len(records),
         "input_sha256": input_digests,
         "candidate_pair_count": len(candidates),
