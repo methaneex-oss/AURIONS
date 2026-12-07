@@ -109,6 +109,19 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(rejected[0]["field_names"], ["rationale"])
         self.assertNotIn("Đây", json.dumps(rejected))
 
+    def test_greek_math_symbols_do_not_trigger_language_review(self):
+        rationale = "The area is πr², circumference is 2πr, and the result is 5π."
+        for split in ("train.json", "dev.json", "test.json"):
+            self.rows[split][0] = record(
+                "A clean English question about a circle.",
+                rationale=rationale,
+            )
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["language_screen"]["rejected_record_count"], 0)
+        self.assertTrue(manifest["splits"]["validation"]["evaluation_eligible"])
+        self.assertTrue(manifest["splits"]["test"]["evaluation_eligible"])
+
     def test_preserves_flagged_evaluation_rows_and_marks_split_ineligible(self):
         self.rows["test.json"][0] = record(
             "A clean English question.",
