@@ -346,6 +346,8 @@ def from_svamp(
     source_content_sha256: str,
     split: str = "held_out",
 ) -> dict[str, Any]:
+    if split != "held_out":
+        raise CandidateCorpusError("SVAMP is an evaluation-only challenge set and cannot enter training or validation")
     record_id, body, question = row.get("ID"), row.get("Body"), row.get("Question")
     equation, answer, problem_type = row.get("Equation"), row.get("Answer"), row.get("Type")
     if not isinstance(record_id, str) or not re.fullmatch(r"chal-[0-9]+", record_id):
