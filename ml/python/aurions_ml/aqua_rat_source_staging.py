@@ -100,6 +100,7 @@ QUESTION_TOKEN_RE = re.compile(r"\w+|[^\w\s]", re.UNICODE)
 QUESTION_OPERATOR_TRANSLATION = str.maketrans({
     "×": "*", "÷": "/", "−": "-", "–": "-", "—": "-",
     "≤": "<=", "≥": ">=", "⁄": "/",
+    "’": "'", "‘": "'", "“": '"', "”": '"',
 })
 # NFKC compatibility-folds superscript/subscript characters into ordinary
 # digits/letters (for example x² -> x2). Preserve their mathematical role
@@ -128,6 +129,8 @@ QUESTION_SCRIPT_TRANSLATION = str.maketrans({
 def _normalise_question(value: str) -> str:
     preserved_scripts = value.translate(QUESTION_SCRIPT_TRANSLATION)
     text = unicodedata.normalize("NFKC", preserved_scripts).casefold().translate(QUESTION_OPERATOR_TRANSLATION)
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
+    text = re.sub(r"(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)", " ", text)
     tokens = QUESTION_TOKEN_RE.findall(text)
     while tokens and tokens[-1] in {".", "?", "!", ":", ";"}:
         tokens.pop()
