@@ -77,6 +77,16 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(test_row["answerKey"], "A")
         self.assertEqual(test_row["rationale_quality"], "crowdsourced_unverified")
 
+    def test_accepts_jsonl_source_representation(self):
+        raw = "".join(json.dumps(item) + "\n" for item in self.rows["train.json"]).encode("utf-8")
+        (self.source / "train.json").write_bytes(raw)
+        self.files["train.json"] = {
+            "bytes": len(raw),
+            "git_blob_sha1": staging.git_blob_sha1(raw),
+        }
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+
     def test_rejects_wrong_pinned_revision(self):
         with self.assertRaisesRegex(staging.AquaStagingError, "revision"):
             staging.stage_aqua_rat(self.source, self.output, revision="other")
