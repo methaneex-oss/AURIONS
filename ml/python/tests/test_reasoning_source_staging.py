@@ -10,6 +10,7 @@ from aurions_ml.reasoning_source_staging import (
     SVAMP_COMMIT,
     ReasoningStagingError,
     stage_reasoning_sources,
+    _rationale_marker,
 )
 
 
@@ -87,6 +88,35 @@ class ReasoningSourceStagingTests(unittest.TestCase):
             self.assertTrue(all(row["split"] == "held_out" for row in held_out))
             self.assertTrue(any(row["record_id"] == "svamp-chal-1" for row in held_out))
             self.assertFalse(any(row["record_id"] == "svamp-chal-2" for row in held_out))
+
+    def test_rationale_marker_uses_only_the_terminal_answer_line(self):
+        self.assertEqual(
+            _rationale_marker("Answer E: this option is eliminated.\\nA"),
+            "A",
+        )
+        self.assertIsNone(
+            _rationale_marker("Answer D: this option is false.\\n(D) is outside the possible range.")
+        )
+
+    def test_excludes_known_ocr_control_tokens_and_reports_source_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            aqua, svamp = self._sources(root)
+            corrupted = aqua_row("Corrupted question @SS with OCR control tokens?")
+            (aqua / "train.json").write_text(
+                json.dumps(corrupted) + "\\n" + json.dumps(aqua_row("Clean train question?")) + "\\n",
+                encoding="utf-8",
+            )
+            output = root / "out"
+            manifest = stage_reasoning_sources(aqua_source_dir=aqua, svamp_source_dir=svamp, output_dir=output)
+            metrics = manifest["sources"]["aqua_rat"]["splits"]["train"]
+            self.assertEqual(metrics["ocr_artifact_excluded_record_count"], 1)
+            self.assertEqual(metrics["record_count"], 1)
+            audit = json.loads((output / "aqua-rat-duplicate-review.json").read_text(encoding="utf-8"))
+            self.assertEqual(audit["ocr_artifact_exclusions"][0]["source_line_numbers"], [1])
+            train = [json.loads(line) for line in (output / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(train), 1)
+            self.assertEqual(train[0]["task"], "Clean train question?")
 
     def test_rejects_wrong_source_revision(self):
         with tempfile.TemporaryDirectory() as directory:
