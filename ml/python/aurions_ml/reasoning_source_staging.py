@@ -469,7 +469,7 @@ def stage_reasoning_sources(
         json.dumps(privacy_review, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
     )
-        quality_path = output / "quality-screen.json"
+    quality_path = output / "quality-screen.json"
     quality_path.write_text(
         json.dumps(quality, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
