@@ -139,6 +139,17 @@ def main():
     with tempfile.TemporaryDirectory(prefix="aurions-training-supervisor-") as directory:
         root = Path(directory)
 
+        relative_paths = prepare(root / "relative-python", "success")
+        relative_command = command(binary, relative_paths, 10)
+        relative_command[4] = "python"
+        relative = subprocess.run(
+            relative_command,
+            text=True, capture_output=True, timeout=20, check=False,
+        )
+        assert relative.returncode != 0
+        assert "absolute executable Python path" in relative.stderr
+        assert not relative_paths[0].exists(), "invalid executable path must fail before task creation"
+
         success_paths = prepare(root / "success", "success")
         env = dict(os.environ)
         env["AURIONS_SUPERVISOR_TEST_SECRET"] = "must-not-cross-worker-boundary"
