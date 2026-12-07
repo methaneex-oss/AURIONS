@@ -8,6 +8,7 @@ on:
       - "ml/python/tests/test_aqua_rat_source_staging.py"
       - "ml/python/aurions_ml/aqua_rat_quality_audit.py"
       - "ml/python/tests/test_aqua_rat_quality_audit.py"
+      - "ml/python/requirements-data-staging.txt"
       - ".github/workflows/aqua-rat-source-staging.yml"
   workflow_dispatch:
 
