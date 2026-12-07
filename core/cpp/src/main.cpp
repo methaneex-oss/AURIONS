@@ -814,13 +814,35 @@ void training_signal_handler(int) {
                 checkpoint_uri = "artifact://sha256/" + digest;
         }
     }
-    if (output.find("aurions.training-worker-result.v1") == std::string::npos ||
-        output.find(running.id) == std::string::npos ||
-        output.find("\"status\"") == std::string::npos ||
-        output.find("\"completed\"") == std::string::npos ||
+    const std::string worker_ref_field = "\"worker_job_ref\": \"" + running.id + "\"";
+    const std::string schema_field = "\"schema_version\": \"aurions.training-worker-result.v1\"";
+    const std::string status_field = "\"status\": \"completed\"";
+    const std::string admission_marker = "\"admission_id\": \"";
+    const auto admission_position = output.find(admission_marker);
+    bool has_admission_id = false;
+    if (admission_position != std::string::npos) {
+        const auto value_start = admission_position + admission_marker.size();
+        const auto value_end = output.find('"', value_start);
+        has_admission_id = value_end != std::string::npos && value_end > value_start;
+    }
+    const std::string checkpoint_digest_marker = "\"sha256\": \"";
+    const auto digest_position = output.find(checkpoint_digest_marker);
+    bool checkpoint_digest_matches_uri = false;
+    if (digest_position != std::string::npos && !checkpoint_uri.empty()) {
+        const auto value_start = digest_position + checkpoint_digest_marker.size();
+        const auto value_end = output.find('"', value_start);
+        checkpoint_digest_matches_uri =
+            value_end != std::string::npos &&
+            output.substr(value_start, value_end - value_start) ==
+                checkpoint_uri.substr(std::string("artifact://sha256/").size());
+    }
+    if (output.find(schema_field) == std::string::npos ||
+        output.find(worker_ref_field) == std::string::npos ||
+        output.find(status_field) == std::string::npos ||
+        !has_admission_id ||
         output.find("\"candidate_status\": \"quarantined\"") == std::string::npos ||
         output.find("\"activation_eligible\": false") == std::string::npos ||
-        checkpoint_uri.empty()) {
+        checkpoint_uri.empty() || !checkpoint_digest_matches_uri) {
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_invalid_result",
             running.id, owner_ref, std::nullopt, "invalid_training_worker_result_contract"));
         throw std::runtime_error("AURIONS training worker returned an invalid result contract");
