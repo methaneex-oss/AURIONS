@@ -388,6 +388,7 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                     wikidata_zip=inputs[3],
                     openalex_zip=inputs[4],
                     oasst_zip=inputs[5],
+                    reasoning_zip=inputs[6],
                     output_dir=root / "output",
                 )
 
