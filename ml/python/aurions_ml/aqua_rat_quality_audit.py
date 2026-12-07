@@ -60,7 +60,7 @@ def _math_operator_signature(question: str) -> tuple[str, ...]:
 
 def _template_signature(question: str) -> str:
     tokens = TOKEN_RE.findall(_normalised_math_text(question))
-    template = ["<num>" if re.fullmatch(r"\\d+(?:\\.\\d+)?", token) else token for token in tokens]
+    template = ["<num>" if re.fullmatch(r"\d+(?:\.\d+)?", token) else token for token in tokens]
     return " ".join(template)
 
 
