@@ -209,13 +209,6 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
         }
 
     # Exclude exact question overlap with evaluation splits from training.
-    def prompt_key(row: dict[str, Any]) -> str:
-        normalized_question = " ".join(row["question"].casefold().split())
-        return json.dumps(
-            [normalized_question, row["choices"]["label"], row["choices"]["text"]],
-            ensure_ascii=False, sort_keys=True,
-        )
-
     evaluation_questions = {
         " ".join(row["question"].casefold().split())
         for split in ("validation", "test")
@@ -228,16 +221,21 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
         if normalized_question in evaluation_questions:
             train_overlap_ids.append(row["id"])
             continue
-        train_groups.setdefault(prompt_key(row), []).append(row)
+        # Different answer-choice distractors do not make a repeated question
+        # a new reasoning example. Group on the complete normalized question.
+        train_groups.setdefault(normalized_question, []).append(row)
+
+    def normalized_target(row: dict[str, Any]) -> str:
+        answer_index = row["choices"]["label"].index(row["answerKey"])
+        return " ".join(row["choices"]["text"][answer_index].casefold().split())
+
     train_clean = []
     conflicting_ids = []
     exact_duplicate_count = 0
     rationale_variation_groups = []
-    for group in train_groups.values():
-        target_signatures = {
-            json.dumps([row["choices"], row["answerKey"]], sort_keys=True)
-            for row in group
-        }
+    conflicting_target_groups = []
+    for normalized_question, group in train_groups.items():
+        target_signatures = {normalized_target(row) for row in group}
         if len(target_signatures) == 1:
             train_clean.append(group[0])
             exact_duplicate_count += len(group) - 1
@@ -253,6 +251,14 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
                 })
         else:
             conflicting_ids.extend(row["id"] for row in group)
+            conflicting_target_groups.append({
+                "normalized_question_sha256": hashlib.sha256(normalized_question.encode("utf-8")).hexdigest(),
+                "record_ids": [row["id"] for row in group],
+                "answer_text_sha256": sorted(
+                    hashlib.sha256(target.encode("utf-8")).hexdigest()
+                    for target in target_signatures
+                ),
+            })
     if not train_clean:
         raise AquaStagingError("no training records remain after duplicate/leakage controls")
     split_rows["train"] = train_clean
@@ -284,6 +290,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     (output_dir / "duplicate-rejections.json").write_text(json.dumps({
         "train_evaluation_question_overlap_ids": train_overlap_ids,
         "train_conflicting_duplicate_ids": conflicting_ids,
+        "train_conflicting_question_target_groups": conflicting_target_groups,
         "train_rationale_variation_groups": rationale_variation_groups,
         "train_duplicate_prompt_record_ids": duplicate_question_ids.get("train", []),
     }, sort_keys=True, indent=2) + "\n", encoding="utf-8")
