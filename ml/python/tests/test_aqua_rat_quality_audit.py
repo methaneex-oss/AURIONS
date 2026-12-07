@@ -78,7 +78,7 @@ class AquaRatNearDuplicateAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             train = [{"id": "tr-1", "question": "A car travels 100 km in 2 hours. What is its speed?"}]
-            validation = [{"id": "va-1", "question": "A car travels 120 km in 3 hours. What is its speed?"}]
+            validation = [{"id": "va-1", "question": "A car travels 120 km in 2 hours. What is its speed?"}]
             test = [{"id": "te-1", "question": "A train travels from the station to the city in three hours"}]
             for name, rows in (("train", train), ("validation", validation), ("test", test)):
                 (root / f"{name}.jsonl").write_text(
