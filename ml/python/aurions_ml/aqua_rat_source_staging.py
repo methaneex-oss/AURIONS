@@ -11,6 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import ftfy
+from ftfy import fix_encoding
+
 SOURCE_REVISION = "26b64ed1f22208c6742f47df547dfd65088ec30d"
 SOURCE_TREE = "4a9cf24091ab1f000d43a3fc42debfabceaf6f21"
 FILES = {
@@ -140,6 +143,9 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     privacy_rejections = []
     malformed_rejections = []
     missing_rationale_rejections = []
+    encoding_rejections = []
+    encoding_repaired_records = 0
+    encoding_repaired_fields = 0
     duplicate_question_ids: dict[str, list[str]] = {}
 
     for split, filename in SPLITS.items():
@@ -170,6 +176,30 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
                 malformed_rejections.append({"split": split, "source_index": index, "reason": "invalid_correct_label"})
                 continue
             record_id = f"{split}:{index:06d}"
+            original_fields = [question, rationale, *texts]
+            repaired_fields = [fix_encoding(value) for value in original_fields]
+            field_names = ("question", "rationale", "choice_A", "choice_B", "choice_C", "choice_D", "choice_E")
+            changed_fields = [
+                name for name, original, repaired in zip(field_names, original_fields, repaired_fields)
+                if original != repaired
+            ]
+            question, rationale, *texts = repaired_fields
+            if changed_fields:
+                encoding_repaired_records += 1
+                encoding_repaired_fields += len(changed_fields)
+            invalid_controls = [
+                name for name, value in zip(field_names, repaired_fields)
+                if any(unicodedata.category(char) == "Cc" and char not in "\n\r\t" for char in value)
+                or "\ufffd" in value
+            ]
+            if invalid_controls:
+                encoding_rejections.append({
+                    "split": split, "record_id": record_id,
+                    "field_names": invalid_controls,
+                    "reason": "unresolved_control_or_replacement_character",
+                    "question_sha256": hashlib.sha256(question.encode("utf-8")).hexdigest(),
+                })
+                continue
             flags = _privacy_flags([question, rationale, *texts])
             if flags:
                 if split in ("validation", "test"):
@@ -202,6 +232,8 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             })
         if split in ("validation", "test") and any(item["split"] == split for item in malformed_rejections):
             raise AquaStagingError(f"{split} split contains malformed records; refusing to alter evaluation split")
+        if split in ("validation", "test") and any(item["split"] == split for item in encoding_rejections):
+            raise AquaStagingError(f"{split} split contains unresolved encoding/control characters; refusing to alter evaluation split")
         if not clean_rows:
             raise AquaStagingError(f"{split} has no valid records after structural/privacy screening")
         split_rows[split] = clean_rows
@@ -304,6 +336,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     (output_dir / "privacy-rejections.json").write_text(json.dumps(privacy_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "malformed-rejections.json").write_text(json.dumps(malformed_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "missing-rationale-rejections.json").write_text(json.dumps(missing_rationale_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (output_dir / "encoding-rejections.json").write_text(json.dumps(encoding_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "duplicate-rejections.json").write_text(json.dumps({
         "train_evaluation_question_overlap_ids": train_overlap_ids,
         "train_conflicting_duplicate_ids": conflicting_ids,
@@ -332,6 +365,14 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "patterns": ["email", "US_phone", "US_SSN"],
             "rejected_count": len(privacy_rejections),
             "sidecar_contains_only_ids_reason_codes_and_question_digests": True,
+        },
+        "encoding_screen": {
+            "repair_library": "ftfy",
+            "repair_library_version": ftfy.__version__,
+            "repaired_record_count": encoding_repaired_records,
+            "repaired_field_count": encoding_repaired_fields,
+            "unresolved_record_rejected_count": len(encoding_rejections),
+            "sidecar_contains_only_ids_field_names_reason_codes_and_question_digests": True,
         },
         "quality_checks": {
             "json_schema_and_choice_integrity": "pass_for_retained_records",
