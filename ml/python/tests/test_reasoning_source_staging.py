@@ -108,6 +108,45 @@ class ReasoningSourceStagingTests(unittest.TestCase):
             with self.assertRaises(ReasoningStagingError):
                 stage_reasoning_sources(aqua_source_dir=aqua, svamp_source_dir=svamp, output_dir=root / "out")
 
+    def test_same_correct_answer_duplicate_question_keeps_one_representative(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            aqua, svamp = self._sources(root)
+            first = aqua_row("Repeated question?")
+            second = aqua_row("Repeated question?")
+            second["options"] = ["A) 12", "B) 7", "C) 9", "D) 16", "E) 24"]
+            second["correct"] = "A"
+            second["rationale"] = "A different valid rationale for the same answer."
+            (aqua / "train.json").write_text(
+                json.dumps(first) + "\n" + json.dumps(second) + "\n" + json.dumps(aqua_row("Unique train question?")) + "\n",
+                encoding="utf-8",
+            )
+            output = root / "out"
+            manifest = stage_reasoning_sources(aqua_source_dir=aqua, svamp_source_dir=svamp, output_dir=output)
+            train_metrics = manifest["sources"]["aqua_rat"]["splits"]["train"]
+            self.assertEqual(train_metrics["same_correct_answer_duplicate_removed_count"], 1)
+            self.assertEqual(train_metrics["conflicting_duplicate_excluded_record_count"], 0)
+            train = [json.loads(line) for line in (output / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(train), 2)
+
+    def test_conflicting_answer_duplicate_question_excludes_the_whole_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            aqua, svamp = self._sources(root)
+            first = aqua_row("Conflicting question?")
+            second = aqua_row("Conflicting question?", "C")
+            (aqua / "train.json").write_text(
+                json.dumps(first) + "\n" + json.dumps(second) + "\n" + json.dumps(aqua_row("Unique train question?")) + "\n",
+                encoding="utf-8",
+            )
+            output = root / "out"
+            manifest = stage_reasoning_sources(aqua_source_dir=aqua, svamp_source_dir=svamp, output_dir=output)
+            train_metrics = manifest["sources"]["aqua_rat"]["splits"]["train"]
+            self.assertEqual(train_metrics["conflicting_duplicate_excluded_record_count"], 2)
+            train = [json.loads(line) for line in (output / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(train), 1)
+            self.assertEqual(train[0]["task"], "Unique train question?")
+
     def test_excludes_all_cross_split_question_occurrences_and_reports_them(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
