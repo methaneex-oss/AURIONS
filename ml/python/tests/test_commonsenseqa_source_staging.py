@@ -122,11 +122,33 @@ class CommonsenseQAStagingTests(unittest.TestCase):
         with self.assertRaises(staging.CommonsenseQAStagingError):
             staging.stage_commonsenseqa(self.source, self.output, revision="fixture-revision")
 
-    def test_rejects_exact_cross_split_question_overlap(self):
-        self.rows["validation"][0]["question"] = self.rows["train"][0]["question"]
+    def test_removes_train_question_that_overlaps_evaluation_split(self):
+        self.rows["validation"][0]["question"]["stem"] = self.rows["train"][0]["question"]["stem"]
         self._write_sources()
-        with self.assertRaises(staging.CommonsenseQAStagingError):
-            staging.stage_commonsenseqa(self.source, self.output, revision="fixture-revision")
+        manifest = staging.stage_commonsenseqa(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
+        self.assertEqual(manifest["splits"]["train"]["train_eval_overlap_removed_count"], 1)
+        train_rows = [json.loads(line) for line in (self.output / "train.jsonl").read_text().splitlines()]
+        self.assertEqual([item["id"] for item in train_rows], ["tr-2"])
+
+    def test_deduplicates_identical_training_questions(self):
+        duplicate = row("tr-duplicate", "Why do birds fly?")
+        self.rows["train"].append(duplicate)
+        self.splits["train"]["expected_rows"] = 3
+        self._write_sources()
+        manifest = staging.stage_commonsenseqa(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
+
+    def test_excludes_conflicting_duplicate_training_targets(self):
+        conflicting = row("tr-conflict", "Why do birds fly?")
+        conflicting["answerKey"] = "B"
+        self.rows["train"].append(conflicting)
+        self.splits["train"]["expected_rows"] = 3
+        self._write_sources()
+        manifest = staging.stage_commonsenseqa(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
+        self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_group_record_excluded_count"], 2)
 
     def test_privacy_rejection_sidecar_does_not_retain_text(self):
         self.rows["train"][0]["question"]["stem"] = "Contact me at private.person@example.org"
