@@ -248,6 +248,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "privacy_pattern_rejected_count": sum(1 for item in privacy_rejections if item["split"] == split),
             "malformed_record_count": sum(1 for item in malformed_rejections if item["split"] == split),
             "missing_rationale_rejected_count": sum(1 for item in missing_rationale_rejections if item["split"] == split),
+            "encoding_rejected_count": sum(1 for item in encoding_rejections if item["split"] == split),
             "duplicate_normalized_prompt_count": len(duplicate_ids),
             "usage": {
                 "train": "training_candidate_only",
@@ -417,6 +418,8 @@ def main(argv: list[str] | None = None) -> int:
         "splits": {name: {"records": value["candidate_record_count"], "sha256": value["candidate_sha256"]}
                    for name, value in manifest["splits"].items()},
         "privacy_rejected": manifest["privacy_screen"]["rejected_count"],
+        "encoding_repaired_records": manifest["encoding_screen"]["repaired_record_count"],
+        "encoding_rejected": manifest["encoding_screen"]["unresolved_record_rejected_count"],
         "source_authorization": "not_created",
         "dataset_admission": "not_admitted",
         "training_authorized": False,
