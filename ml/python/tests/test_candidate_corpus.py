@@ -165,6 +165,22 @@ class CandidateCorpusTests(unittest.TestCase):
         self.assertEqual(record["reasoning_evidence"], "(12.0 - 5.0)")
         self.assertIn("structural_robustness", record["domain_tags"])
 
+    def test_svamp_cannot_be_converted_to_training_split(self):
+        with self.assertRaises(CandidateCorpusError):
+            from_svamp(
+                {
+                    "ID": "chal-3",
+                    "Body": "Body",
+                    "Question": "Question?",
+                    "Equation": "1 + 1",
+                    "Answer": 2,
+                    "Type": "Addition",
+                },
+                source_ref=SOURCE_REF,
+                source_content_sha256=SOURCE_DIGEST,
+                split="train",
+            )
+
     def test_svamp_rejects_non_numeric_answer(self):
         with self.assertRaises(CandidateCorpusError):
             from_svamp(
