@@ -122,13 +122,82 @@ def audit_commonsenseqa(source_dir: Path, output_path: Path, *, threshold: float
     return result
 
 
+def exclude_training_near_duplicates(source_dir: Path, audit_path: Path) -> int:
+    try:
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise CommonsenseQAAuditError(f"cannot read initial near-duplicate audit: {error}") from error
+    if audit.get("schema_version") != "aurions.commonsenseqa-near-duplicate-audit.v1":
+        raise CommonsenseQAAuditError("initial audit schema version is unsupported")
+    excluded: dict[str, dict[str, Any]] = {}
+    for pair in audit.get("candidate_pairs", []):
+        if pair.get("pair_type") not in ("train_evaluation_near_duplicate", "within_split_near_duplicate"):
+            continue
+        for side in ("left", "right"):
+            record = pair.get(side, {})
+            if record.get("split") == "train":
+                excluded[record["id"]] = {
+                    "record_id": record["id"],
+                    "question_sha256": record.get("question_sha256"),
+                    "pair_type": pair["pair_type"],
+                    "similarity": pair.get("shingle_jaccard"),
+                    "paired_split": pair.get("right" if side == "left" else "left", {}).get("split"),
+                    "paired_record_id": pair.get("right" if side == "left" else "left", {}).get("id"),
+                }
+    train_path = source_dir / "train.jsonl"
+    rows = _load_split(train_path, "train")
+    retained = [row for row in rows if row["id"] not in excluded]
+    if not retained:
+        raise CommonsenseQAAuditError("near-duplicate exclusion would remove every training record")
+    removed_count = len(rows) - len(retained)
+    if removed_count == 0:
+        return 0
+    temp = train_path.with_suffix(".jsonl.tmp")
+    temp.write_text(
+        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in retained),
+        encoding="utf-8",
+    )
+    temp.replace(train_path)
+    sidecar = source_dir / "near-duplicate-rejections.json"
+    sidecar.write_text(
+        json.dumps(sorted(excluded.values(), key=lambda item: item["record_id"]), sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    manifest_path = source_dir / "staging-manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise CommonsenseQAAuditError(f"cannot update candidate manifest: {error}") from error
+    raw = train_path.read_bytes()
+    train_metrics = manifest["splits"]["train"]
+    train_metrics["candidate_record_count"] = len(retained)
+    train_metrics["candidate_bytes"] = len(raw)
+    train_metrics["candidate_sha256"] = hashlib.sha256(raw).hexdigest()
+    train_metrics["near_duplicate_excluded_count"] = removed_count
+    manifest["leakage_checks"]["training_near_duplicate_excluded_count"] = removed_count
+    manifest["quality_checks"]["near_duplicate_screen"] = (
+        "lexical near-duplicate training records excluded; independent semantic adjudication pending"
+    )
+    temp_manifest = manifest_path.with_suffix(".json.tmp")
+    temp_manifest.write_text(json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    temp_manifest.replace(manifest_path)
+    return removed_count
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    parser.add_argument("--exclude-training-near-duplicates", action="store_true")
+    parser.add_argument("--audit-input", type=Path)
     args = parser.parse_args(argv)
     try:
+        excluded_count = 0
+        if args.exclude_training_near_duplicates:
+            if args.audit_input is None:
+                raise CommonsenseQAAuditError("--audit-input is required with training exclusion")
+            excluded_count = exclude_training_near_duplicates(args.source_dir, args.audit_input)
         result = audit_commonsenseqa(args.source_dir, args.output, threshold=args.threshold)
     except (CommonsenseQAAuditError, OSError) as error:
         print(f"CommonsenseQA quality audit failed: {error}", file=sys.stderr)
@@ -138,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
         "candidate_pair_count": result["candidate_pair_count"],
         "candidate_pair_counts_by_type": result["candidate_pair_counts_by_type"],
         "review_state": result["review_state"],
+        "training_near_duplicate_excluded_count": excluded_count,
     }, sort_keys=True))
     return 0
 
