@@ -147,6 +147,16 @@ def _privacy_flags(values: list[str]) -> list[str]:
         flags.append("US_SSN_pattern")
     return flags
 
+def _non_english_alpha_count(value: str) -> int:
+    # Greek letters are common mathematical variables/constants (π, θ, α).
+    # Do not classify them as natural-language evidence in this math corpus.
+    return sum(
+        1 for char in value
+        if char.isalpha()
+        and not char.isascii()
+        and not unicodedata.name(char, "").startswith("GREEK ")
+    )
+
 
 def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE_REVISION) -> dict[str, Any]:
     if revision != SOURCE_REVISION:
@@ -242,7 +252,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
                 continue
             non_english_fields = [
                 name for name, value in zip(field_names, repaired_fields)
-                if sum(1 for char in value if char.isalpha() and not char.isascii()) >= 2
+                if _non_english_alpha_count(value) >= 2
             ]
             if non_english_fields:
                 language_rejections.append({
@@ -438,7 +448,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "repair_sidecar_contains_only_ids_field_names_and_before_after_field_digests": True,
         },
         "language_screen": {
-            "policy": "Conservative English-only heuristic: exclude flagged training records; preserve flagged evaluation rows unchanged but mark their split ineligible",
+            "policy": "Conservative English-only heuristic: exclude training records with two or more non-ASCII alphabetic characters outside Greek script; preserve flagged evaluation rows unchanged but mark their split ineligible",
             "rejected_record_count": len(language_rejections),
             "training_rows_excluded_count": sum(1 for item in language_rejections if item["split"] == "train"),
             "evaluation_splits_with_flags": sorted({item["split"] for item in language_rejections if item["split"] in ("validation", "test")}),
