@@ -132,11 +132,12 @@ class AquaRatStagingTests(unittest.TestCase):
         self.rows["train.json"] = [
             record(question_a, answer="A"),
             record(question_b, answer="B"),
+            record("A unique unrelated problem with no duplicate question."),
         ]
         self.rows["train.json"][1]["options"] = ["A) 10", "B) 60", "C) 30", "D) 40", "E) 50"]
         self._write_sources()
         manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
-        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 0) if False else None
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
         self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 2)
         self.assertEqual(manifest["splits"]["train"]["conflicting_question_target_group_count"], 1)
 
