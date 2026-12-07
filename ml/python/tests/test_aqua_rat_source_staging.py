@@ -84,7 +84,7 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(repair_log[0]["record_id"], "train:000001")
         self.assertIn("question", repair_log[0]["field_digests"])
         self.assertIn("rationale", repair_log[0]["field_digests"])
-        self.assertNotIn("11", json.dumps(repair_log))
+        self.assertNotIn("fraction", json.dumps(repair_log))
 
     def test_rejects_unresolved_control_characters_in_training(self):
         self.rows["train.json"][0] = record("A question with an invalid \x00 control character.")
