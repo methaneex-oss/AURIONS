@@ -67,6 +67,11 @@ jobs:
           python -m unittest discover -s ml/python/tests -p test_commonsenseqa_quality_audit.py -v
           python ml/python/aurions_ml/commonsenseqa_quality_audit.py \
             --source-dir artifacts/commonsenseqa \
+            --output artifacts/commonsenseqa/quality-audit-initial.json
+          python ml/python/aurions_ml/commonsenseqa_quality_audit.py \
+            --source-dir artifacts/commonsenseqa \
+            --exclude-training-near-duplicates \
+            --audit-input artifacts/commonsenseqa/quality-audit-initial.json \
             --output artifacts/commonsenseqa/quality-audit.json
 
       - name: Publish quarantined CommonsenseQA source artifact
