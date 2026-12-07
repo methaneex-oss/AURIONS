@@ -135,6 +135,79 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
     return result
 
 
+def exclude_training_near_duplicates(source_dir: Path, audit_input: Path) -> int:
+    """Quarantine train records implicated in cross-split near-duplicate pairs.
+
+    The audit must be bound to the exact current train/validation/test bytes.
+    Evaluation splits are read-only and never rewritten.
+    """
+    try:
+        audit = json.loads(audit_input.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise AquaRatAuditError(f"cannot read prior near-duplicate audit: {error}") from error
+    if not isinstance(audit, dict) or audit.get("schema_version") != "aurions.aqua-rat-near-duplicate-audit.v1":
+        raise AquaRatAuditError("prior audit has an unsupported schema")
+    expected = audit.get("input_sha256")
+    if not isinstance(expected, dict):
+        raise AquaRatAuditError("prior audit has no input digest map")
+    for split in ("train", "validation", "test"):
+        path = source_dir / f"{split}.jsonl"
+        try:
+            actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError as error:
+            raise AquaRatAuditError(f"cannot verify {split} split before exclusion: {error}") from error
+        if expected.get(split) != actual:
+            raise AquaRatAuditError(f"{split} split changed since near-duplicate audit; refusing stale exclusions")
+
+    pairs = audit.get("candidate_pairs")
+    if not isinstance(pairs, list):
+        raise AquaRatAuditError("prior audit has no candidate-pair list")
+    excluded_ids: set[str] = set()
+    for pair in pairs:
+        if not isinstance(pair, dict) or pair.get("pair_type") != "train_evaluation_near_duplicate":
+            continue
+        for side in ("left", "right"):
+            endpoint = pair.get(side)
+            if isinstance(endpoint, dict) and endpoint.get("split") == "train":
+                record_id = endpoint.get("id")
+                if not isinstance(record_id, str) or not record_id:
+                    raise AquaRatAuditError("prior audit contains an invalid training record reference")
+                excluded_ids.add(record_id)
+
+    train_path = source_dir / "train.jsonl"
+    train_rows = _load_split(train_path, "train")
+    known_ids = {row["id"] for row in train_rows}
+    if not excluded_ids.issubset(known_ids):
+        raise AquaRatAuditError("prior audit references training IDs absent from current split")
+    retained = [row for row in train_rows if row["id"] not in excluded_ids]
+    if not retained:
+        raise AquaRatAuditError("near-duplicate exclusions would remove the entire training split")
+
+    excluded = [
+        {"id": row["id"], "question_sha256": hashlib.sha256(row["question"].encode("utf-8")).hexdigest(),
+         "reason": "cross_split_near_duplicate_pending_manual_adjudication"}
+        for row in train_rows if row["id"] in excluded_ids
+    ]
+    sidecar = source_dir / "training-near-duplicate-exclusions.json"
+    sidecar_tmp = sidecar.with_suffix(sidecar.suffix + ".tmp")
+    sidecar_tmp.write_text(json.dumps({
+        "schema_version": "aurions.aqua-rat-training-exclusions.v1",
+        "source_audit_sha256": hashlib.sha256(audit_input.read_bytes()).hexdigest(),
+        "excluded_count": len(excluded),
+        "excluded_records": excluded,
+        "evaluation_splits_modified": False,
+    }, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    sidecar_tmp.replace(sidecar)
+
+    train_tmp = train_path.with_suffix(train_path.suffix + ".tmp")
+    train_tmp.write_text(
+        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\\n" for row in retained),
+        encoding="utf-8",
+    )
+    train_tmp.replace(train_path)
+    return len(excluded)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", required=True, type=Path)
