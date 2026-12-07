@@ -6,6 +6,8 @@ on:
     paths:
       - "ml/python/aurions_ml/aqua_rat_source_staging.py"
       - "ml/python/tests/test_aqua_rat_source_staging.py"
+      - "ml/python/aurions_ml/aqua_rat_quality_audit.py"
+      - "ml/python/tests/test_aqua_rat_quality_audit.py"
       - ".github/workflows/aqua-rat-source-staging.yml"
   workflow_dispatch:
 
@@ -54,6 +56,15 @@ jobs:
           python ml/python/aurions_ml/aqua_rat_source_staging.py \
             --source-dir _sources/aqua-rat \
             --output-dir artifacts/aqua-rat
+
+      - name: Audit lexical near duplicates and split contamination candidates
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m unittest discover -s ml/python/tests -p test_aqua_rat_quality_audit.py -v
+          python ml/python/aurions_ml/aqua_rat_quality_audit.py \
+            --source-dir artifacts/aqua-rat \
+            --output artifacts/aqua-rat/quality-audit.json
 
       - name: Publish quarantined AQuA-RAT source artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
