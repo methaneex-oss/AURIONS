@@ -124,6 +124,14 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
         self.assertEqual(manifest["splits"]["train"]["train_eval_overlap_removed_count"], 1)
 
+    def test_removes_train_question_overlap_even_when_evaluation_choices_differ(self):
+        self.rows["train.json"][0]["question"] = self.rows["test.json"][0]["question"]
+        self.rows["train.json"][0]["options"] = ["A) 11", "B) 22", "C) 33", "D) 44", "E) 55"]
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
+        self.assertEqual(manifest["splits"]["train"]["train_eval_overlap_removed_count"], 1)
+
     def test_rejects_malformed_validation_instead_of_changing_eval_split(self):
         self.rows["dev.json"][0]["options"] = ["A) only one option"]
         self._write_sources()
