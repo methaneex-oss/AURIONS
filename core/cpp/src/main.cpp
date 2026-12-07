@@ -892,6 +892,8 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     bool stderr_open = true;
     bool child_exited = false;
     int child_status = 0;
+    bool wait_failed = false;
+    int wait_error = 0;
     bool timed_out = false;
     bool cancelled = false;
     const auto deadline = std::chrono::steady_clock::now() +
@@ -902,8 +904,17 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     };
     auto collect_child = [&]() {
         if (child_exited) return;
-        while (waitpid(child, &child_status, 0) < 0 && errno == EINTR) {}
-        child_exited = true;
+        pid_t result = -1;
+        do {
+            result = waitpid(child, &child_status, 0);
+        } while (result < 0 && errno == EINTR);
+        if (result == child) {
+            child_exited = true;
+        } else {
+            wait_failed = true;
+            wait_error = result < 0 ? errno : ECHILD;
+            child_exited = true;
+        }
     };
 
     while (stdout_open || stderr_open || !child_exited) {
@@ -971,7 +982,14 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         }
         if (!child_exited) {
             const pid_t result = waitpid(child, &child_status, WNOHANG);
-            if (result == child) child_exited = true;
+            if (result == child) {
+                child_exited = true;
+            } else if (result < 0 && errno != EINTR) {
+                wait_failed = true;
+                wait_error = errno;
+                terminate_child(SIGKILL);
+                child_exited = true;
+            }
         }
         if (child_exited) {
             if (stdout_open) drain(stdout_pipe[0], stdout_open, output);
@@ -985,6 +1003,12 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     sigaction(SIGTERM, &old_term, nullptr);
     g_training_cancel_requested = 0;
 
+    if (wait_failed) {
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_wait_failed",
+            running.id, owner_ref, std::nullopt, "worker_process_reap_failed"));
+        throw std::runtime_error("could not collect AURIONS training worker process (waitpid errno=" +
+            std::to_string(wait_error) + ")");
+    }
     if (cancelled) {
         static_cast<void>(task_store.transition(running.id, running.revision, "cancelled", "worker_cancelled",
             running.id, owner_ref));
