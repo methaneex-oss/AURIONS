@@ -13,7 +13,7 @@ from typing import Any
 
 TOKEN_RE = re.compile(r"<=|>=|!=|==|\d+(?:\.\d+)?|[a-z]+|[+\-*/^=<>%.,:;?]|\(|\)|\[|\]|\{|\}")
 MATH_OPERATOR_RE = re.compile(r"<=|>=|!=|==|[+\-*/^=<>≤≥×÷−]")
-OPERATOR_TRANSLATION = str.maketrans({"×": "*", "÷": "/", "−": "-", "–": "-", "—": "-", "≤": "<=", "≥": ">="})
+OPERATOR_TRANSLATION = str.maketrans({"×": "*", "÷": "/", "−": "-", "–": "-", "—": "-", "≤": "<=", "≥": ">=", "⁄": "/"})
 DEFAULT_THRESHOLD = 0.80
 MAX_POSTINGS = 20
 MIN_SHARED_SHINGLES = 2
