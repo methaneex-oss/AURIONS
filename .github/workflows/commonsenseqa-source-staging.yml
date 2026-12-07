@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: commonsenseqa-source-staging-\${{ github.ref }}
+  group: commonsenseqa-source-staging
   cancel-in-progress: true
 
 jobs:
@@ -25,15 +25,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download pinned dataset card and metadata
-        env:
-          DATASET_REVISION: d90214517943631510b39b7d2503b7ea93ec09c2
         run: |
           mkdir -p _sources/commonsenseqa
           curl --fail --location --retry 2 --max-time 60 \
-            "https://huggingface.co/datasets/tau/commonsense_qa/resolve/\${DATASET_REVISION}/README.md" \
+            "https://huggingface.co/datasets/tau/commonsense_qa/resolve/d90214517943631510b39b7d2503b7ea93ec09c2/README.md" \
             --output _sources/commonsenseqa/README.md
           curl --fail --location --retry 2 --max-time 60 \
-            "https://huggingface.co/datasets/tau/commonsense_qa/resolve/\${DATASET_REVISION}/dataset_infos.json" \
+            "https://huggingface.co/datasets/tau/commonsense_qa/resolve/d90214517943631510b39b7d2503b7ea93ec09c2/dataset_infos.json" \
             --output _sources/commonsenseqa/dataset_infos.json
 
       - name: Download official source splits
