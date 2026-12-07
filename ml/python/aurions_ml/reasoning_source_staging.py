@@ -167,7 +167,7 @@ def _validate_aqua_row(row: dict[str, Any], label: str, line_number: int) -> Non
 
 def _rationale_marker(row: dict[str, Any]) -> str | None:
     pattern = re.compile(
-        r"(?:correct\s+answer|answer(?:\s+is)?|answer\s*[-:])\s*(?:option\s*)?([A-E])\b",
+        r"(?:correct\s+answer|answer(?:\s+is)?)\s*[-:]*\s*(?:option\s*)?([A-E])\b",
         re.IGNORECASE,
     )
     matches = list(pattern.finditer(row["rationale"]))
