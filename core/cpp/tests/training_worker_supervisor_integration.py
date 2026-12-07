@@ -82,6 +82,8 @@ elif mode in ('missing_admission', 'digest_mismatch', 'wrong_worker_ref'):
     if mode != 'missing_admission':
         payload['admission_id'] = 'admission:test'
     print(json.dumps(payload, sort_keys=True))
+elif mode == 'malformed_json':
+    print('{"schema_version":"aurions.training-worker-result.v1",')
 elif mode == 'duplicate_keys':
     print('{"schema_version":"aurions.training-worker-result.v1","schema_version":"wrong","worker_job_ref":"' + args.worker_job_ref + '","status":"completed","admission_id":"admission:test","training_result":{"candidate_status":"quarantined","activation_eligible":false,"checkpoint":{"uri":"artifact://sha256/' + ('b' * 64) + '","sha256":"' + ('b' * 64) + '"}}}')
 elif mode == 'nested_decoys':
@@ -191,7 +193,7 @@ def main():
         assert "invalid result contract" in invalid.stderr
         assert rows(invalid_paths[0])[0][0] == "failed"
 
-        for mode in ("missing_admission", "digest_mismatch", "wrong_worker_ref", "duplicate_keys", "nested_decoys"):
+        for mode in ("missing_admission", "digest_mismatch", "wrong_worker_ref", "duplicate_keys", "nested_decoys", "malformed_json"):
             invalid_contract_paths = prepare(root / mode, mode)
             invalid_contract = subprocess.run(
                 command(binary, invalid_contract_paths, 10),
