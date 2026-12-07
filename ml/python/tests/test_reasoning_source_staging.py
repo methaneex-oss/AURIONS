@@ -123,7 +123,7 @@ class ReasoningSourceStagingTests(unittest.TestCase):
             root = Path(directory)
             aqua, svamp = self._sources(root)
             mismatch = aqua_row("A secret can be told only to two people; secret = 2+6+18+54+162. What is the total?")
-            mismatch["rationale"] = "The final result is 12.\\nAnswer is A."
+            mismatch["rationale"] = "The final result is 12.\nAnswer is A."
             (aqua / "train.json").write_text(
                 json.dumps(mismatch) + "\n" + json.dumps(aqua_row("A secret is passed along; secret = 2+6+18+54+162. How many hear it?")) + "\n",
                 encoding="utf-8",
