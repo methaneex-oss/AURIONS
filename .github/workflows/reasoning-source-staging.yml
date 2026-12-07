@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: reasoning-source-staging-\${{ github.ref }}
+  group: reasoning-source-staging-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
