@@ -222,14 +222,26 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             invalid_controls = [
                 name for name, value in zip(field_names, repaired_fields)
                 if any(unicodedata.category(char) == "Cc" and char not in "\n\r\t" for char in value)
-                or "\ufffd" in value
+                or "\ufffd" in value or MOJIBAKE_MARKER_RE.search(value)
             ]
             if invalid_controls:
                 encoding_rejections.append({
                     "split": split, "record_id": record_id,
                     "field_names": invalid_controls,
-                    "reason": "unresolved_control_or_replacement_character",
-                    "question_sha256": hashlib.sha256(question.encode("utf-8")).hexdigest(),
+                    "reason": "unresolved_control_replacement_or_mojibake_marker",
+                    "question_sha256": hashlib.sha256(question.encode("utf-8", errors="surrogatepass")).hexdigest(),
+                })
+                continue
+            non_english_fields = [
+                name for name, value in zip(field_names, repaired_fields)
+                if sum(1 for char in value if char.isalpha() and not char.isascii()) >= 2
+            ]
+            if non_english_fields:
+                language_rejections.append({
+                    "split": split, "record_id": record_id,
+                    "field_names": non_english_fields,
+                    "reason": "multiple_non_ascii_letters_english_only_heuristic",
+                    "question_sha256": hashlib.sha256(question.encode("utf-8", errors="surrogatepass")).hexdigest(),
                 })
                 continue
             flags = _privacy_flags([question, rationale, *texts])
@@ -266,6 +278,8 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             raise AquaStagingError(f"{split} split contains malformed records; refusing to alter evaluation split")
         if split in ("validation", "test") and any(item["split"] == split for item in encoding_rejections):
             raise AquaStagingError(f"{split} split contains unresolved encoding/control characters; refusing to alter evaluation split")
+        if split in ("validation", "test") and any(item["split"] == split for item in language_rejections):
+            raise AquaStagingError(f"{split} split contains non-English heuristic flags; refusing to alter evaluation split")
         if not clean_rows:
             raise AquaStagingError(f"{split} has no valid records after structural/privacy screening")
         split_rows[split] = clean_rows
