@@ -104,7 +104,11 @@ class CommonsenseQAStagingTests(unittest.TestCase):
         )
         self.splits["train"]["bytes"] = path.stat().st_size
         self.splits["train"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-        with self.assertRaises(staging.CommonsenseQAStagingError):
+        infos_path = self.source / "dataset_infos.json"
+        infos = json.loads(infos_path.read_text(encoding="utf-8"))
+        infos["default"]["download_checksums"][self.splits["train"]["url"]]["checksum"] = self.splits["train"]["sha256"]
+        infos_path.write_text(json.dumps(infos), encoding="utf-8")
+        with self.assertRaisesRegex(staging.CommonsenseQAStagingError, "duplicate JSON key"):
             staging.stage_commonsenseqa(self.source, self.output, revision="fixture-revision")
 
     def test_rejects_test_labels(self):
