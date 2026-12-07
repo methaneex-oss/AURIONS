@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-EXPECTED_HF_REVISION = "d90214517943631510b39b7d2503b7ea93ec09c2"
+EXPECTED_HF_REVISION = "94630fe30dad47192a8546eb75f094926d47e155"
+EXPECTED_HF_METADATA_REVISION = "d90214517943631510b39b7d2503b7ea93ec09c2"
 MAX_SPLIT_BYTES = 16 * 1024 * 1024
 SPLITS = {
     "train": {
@@ -242,6 +243,7 @@ def stage_commonsenseqa(source_dir: Path, output_dir: Path, *, revision: str = E
         "source": {
             "dataset": "tau/commonsense_qa",
             "revision": revision,
+            "metadata_revision": EXPECTED_HF_METADATA_REVISION,
             "homepage": "https://www.tau-nlp.org/commonsenseqa",
             "original_repository": "https://github.com/jonathanherzig/commonsenseqa",
             "paper": "https://arxiv.org/abs/1811.00937",
