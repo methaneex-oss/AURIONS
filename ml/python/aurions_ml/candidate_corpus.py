@@ -325,12 +325,12 @@ def from_aqua_rat(
         raise CandidateCorpusError("AQuA-RAT correct option must be A-E")
     if not isinstance(rationale, str) or not rationale.strip():
         raise CandidateCorpusError("AQuA-RAT row requires a worked rationale")
-    options_text = "\\n".join(f"{label}) {value}" for label, value in normalized_options)
+    options_text = "\n".join(f"{label}) {value}" for label, value in normalized_options)
     correct_value = dict(normalized_options)[correct]
     return _base_candidate(
         record_id="aqua-rat-" + hashlib.sha256(question.strip().encode("utf-8")).hexdigest()[:24],
         record_type="reasoning",
-        text=f"Problem:\\n{question.strip()}\\n\\nOptions:\\n{options_text}\\n\\nWorked rationale:\\n{rationale.strip()}",
+        text=f"Problem:\n{question.strip()}\n\nOptions:\n{options_text}\n\nWorked rationale:\n{rationale.strip()}",
         task=question.strip(),
         expected_output=f"{correct}: {correct_value}",
         reasoning_evidence=rationale.strip(),
@@ -368,11 +368,11 @@ def from_svamp(
     normalized_answer = format(numeric_answer.normalize(), "f")
     if not isinstance(problem_type, str) or not problem_type.strip():
         raise CandidateCorpusError("SVAMP Type is required")
-    task = f"{body.strip()}\\nQuestion: {question.strip()}"
+    task = f"{body.strip()}\nQuestion: {question.strip()}"
     return _base_candidate(
         record_id="svamp-" + record_id,
         record_type="reasoning",
-        text=f"Problem:\\n{task}\\n\\nAnnotated equation:\\n{equation.strip()}",
+        text=f"Problem:\n{task}\n\nAnnotated equation:\n{equation.strip()}",
         task=task,
         expected_output=normalized_answer,
         reasoning_evidence=equation.strip(),
