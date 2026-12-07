@@ -224,14 +224,25 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     train_clean = []
     conflicting_ids = []
     exact_duplicate_count = 0
+    rationale_variation_groups = []
     for group in train_groups.values():
-        signatures = {
-            json.dumps([row["choices"], row["answerKey"], row["rationale"]], sort_keys=True)
+        target_signatures = {
+            json.dumps([row["choices"], row["answerKey"]], sort_keys=True)
             for row in group
         }
-        if len(signatures) == 1:
+        if len(target_signatures) == 1:
             train_clean.append(group[0])
             exact_duplicate_count += len(group) - 1
+            rationale_digests = {
+                hashlib.sha256(row["rationale"].encode("utf-8")).hexdigest()
+                for row in group
+            }
+            if len(rationale_digests) > 1:
+                rationale_variation_groups.append({
+                    "record_ids": [row["id"] for row in group],
+                    "rationale_sha256": sorted(rationale_digests),
+                    "selected_record_id": group[0]["id"],
+                })
         else:
             conflicting_ids.extend(row["id"] for row in group)
     if not train_clean:
@@ -241,6 +252,8 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     split_metrics["train"]["train_eval_overlap_removed_count"] = len(train_overlap_ids)
     split_metrics["train"]["exact_duplicate_removed_count"] = exact_duplicate_count
     split_metrics["train"]["conflicting_duplicate_record_excluded_count"] = len(conflicting_ids)
+    split_metrics["train"]["rationale_variation_group_count"] = len(rationale_variation_groups)
+    split_metrics["train"]["rationale_variation_record_count"] = sum(len(item["record_ids"]) for item in rationale_variation_groups)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     for split, rows in split_rows.items():
@@ -263,6 +276,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     (output_dir / "duplicate-rejections.json").write_text(json.dumps({
         "train_evaluation_overlap_ids": train_overlap_ids,
         "train_conflicting_duplicate_ids": conflicting_ids,
+        "train_rationale_variation_groups": rationale_variation_groups,
         "train_duplicate_question_record_ids": duplicate_question_ids.get("train", []),
     }, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
@@ -293,6 +307,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "exact_train_evaluation_question_overlap_remaining": 0,
             "exact_duplicate_training_records_removed": exact_duplicate_count,
             "conflicting_duplicate_training_records_excluded": len(conflicting_ids),
+            "same_target_rationale_variations_deduplicated": len(rationale_variation_groups),
             "rationales": "crowdsourced_unverified; independent correctness audit pending",
             "near_duplicate_screen": "pending",
             "semantic_answer_verification": "pending",
