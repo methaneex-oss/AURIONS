@@ -12,7 +12,9 @@ from typing import Any
 
 TOKEN_RE = re.compile(r"[a-z0-9]+")
 DEFAULT_THRESHOLD = 0.80
-MAX_POSTINGS = 100
+MAX_POSTINGS = 50
+MIN_SHARED_SHINGLES = 2
+MAX_CANDIDATE_PAIRS = 2_000_000
 
 
 class AquaRatAuditError(RuntimeError):
@@ -73,16 +75,23 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
         for shingle in record["shingles"]:
             postings[shingle].append(index)
 
-    candidate_pairs: set[tuple[int, int]] = set()
+    candidate_pair_overlap: dict[tuple[int, int], int] = defaultdict(int)
     for indices in postings.values():
         if len(indices) > MAX_POSTINGS:
             continue
         for offset, left in enumerate(indices):
             for right in indices[offset + 1:]:
-                candidate_pairs.add((left, right))
+                key = (left, right)
+                candidate_pair_overlap[key] += 1
+                if len(candidate_pair_overlap) > MAX_CANDIDATE_PAIRS:
+                    raise AquaRatAuditError(
+                        "near-duplicate candidate set exceeded the safe 2,000,000-pair bound"
+                    )
 
     candidates = []
-    for left_index, right_index in candidate_pairs:
+    for (left_index, right_index), shared_shingles in candidate_pair_overlap.items():
+        if shared_shingles < MIN_SHARED_SHINGLES:
+            continue
         left, right = records[left_index], records[right_index]
         union = left["shingles"] | right["shingles"]
         similarity = len(left["shingles"] & right["shingles"]) / len(union)
@@ -110,7 +119,7 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
     result = {
         "schema_version": "aurions.aqua-rat-near-duplicate-audit.v1",
         "threshold": threshold,
-        "method": "token 3-shingle Jaccard; candidate generation ignores shingles with document frequency above 100",
+        "method": "token 3-shingle Jaccard; ignores shingles with document frequency above 50 and requires at least two shared rare shingles; hard cap 2,000,000 candidate pairs",
         "record_count": len(records),
         "input_sha256": input_digests,
         "candidate_pair_count": len(candidates),
