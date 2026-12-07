@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from aurions_ml import aqua_rat_source_staging as staging
+
+
+def record(question: str, *, answer: str = "A", rationale: str = "Step one. Step two."):
+    return {
+        "question": question,
+        "options": ["A) 10", "B) 20", "C) 30", "D) 40", "E) 50"],
+        "rationale": rationale,
+        "correct": answer,
+    }
+
+
+class AquaRatStagingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.source = self.root / "source"
+        self.output = self.root / "output"
+        self.source.mkdir()
+        self.license_bytes = b"Apache License, Version 2.0\n"
+        self.readme_bytes = b"This dataset is fully crowdsourced.\n"
+        self.rows = {
+            "train.json": [
+                record("A worker makes 3 items per hour. How many in 4 hours?"),
+                record("A shop has 5 boxes with 2 items each. How many items?", answer="B"),
+            ],
+            "dev.json": [record("A train travels 10 km in 2 hours. What is its speed?")],
+            "test.json": [record("A car travels 30 km in 3 hours. What is its speed?")],
+        }
+        self.files = {}
+        self._write_sources()
+        self.patch_files = patch.object(staging, "FILES", self.files)
+        self.patch_revision = patch.object(staging, "SOURCE_REVISION", "fixture-revision")
+        self.patch_files.start()
+        self.patch_revision.start()
+        self.addCleanup(self.patch_files.stop)
+        self.addCleanup(self.patch_revision.stop)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _write_sources(self):
+        (self.source / "LICENSE").write_bytes(self.license_bytes)
+        (self.source / "README.md").write_bytes(self.readme_bytes)
+        self.files["LICENSE"] = {
+            "bytes": len(self.license_bytes),
+            "git_blob_sha1": staging.git_blob_sha1(self.license_bytes),
+        }
+        self.files["README.md"] = {
+            "bytes": len(self.readme_bytes),
+            "git_blob_sha1": staging.git_blob_sha1(self.readme_bytes),
+        }
+        for filename, rows in self.rows.items():
+            raw = json.dumps(rows, ensure_ascii=False).encode("utf-8")
+            (self.source / filename).write_bytes(raw)
+            self.files[filename] = {
+                "bytes": len(raw),
+                "git_blob_sha1": staging.git_blob_sha1(raw),
+            }
+
+    def test_stages_normalized_splits_and_keeps_test_labeled_but_sealed(self):
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+        self.assertEqual(manifest["splits"]["validation"]["candidate_record_count"], 1)
+        self.assertEqual(manifest["splits"]["test"]["candidate_record_count"], 1)
+        self.assertFalse(manifest["review_state"]["training_authorized"])
+        test_row = json.loads((self.output / "test.jsonl").read_text().splitlines()[0])
+        self.assertEqual(test_row["answerKey"], "A")
+        self.assertEqual(test_row["rationale_quality"], "crowdsourced_unverified")
+
+    def test_rejects_wrong_pinned_revision(self):
+        with self.assertRaisesRegex(staging.AquaStagingError, "revision"):
+            staging.stage_aqua_rat(self.source, self.output, revision="other")
+
+    def test_excludes_conflicting_duplicate_questions(self):
+        self.rows["train"].append(record(self.rows["train"][0]["question"], answer="B"))
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
+        self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 2)
+
+    def test_removes_train_question_overlapping_blind_test(self):
+        self.rows["train"][0]["question"] = self.rows["test"][0]["question"]
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
+        self.assertEqual(manifest["splits"]["train"]["train_eval_overlap_removed_count"], 1)
+
+    def test_rejects_malformed_validation_instead_of_changing_eval_split(self):
+        self.rows["validation"][0]["options"] = ["A) only one option"]
+        self._write_sources()
+        with self.assertRaisesRegex(staging.AquaStagingError, "validation split contains malformed"):
+            staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+
+    def test_rejects_pii_in_blind_test(self):
+        self.rows["test"][0]["question"] = "Contact me at private.person@example.org"
+        self._write_sources()
+        with self.assertRaisesRegex(staging.AquaStagingError, "evaluation record"):
+            staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+
+    def test_rejects_bad_license_blob(self):
+        self.license_bytes = b"unknown license\n"
+        self._write_sources()
+        with self.assertRaisesRegex(staging.AquaStagingError, "Apache-2.0"):
+            staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+
+    def test_excludes_training_rows_without_rationales(self):
+        self.rows["train"][0]["rationale"] = ""
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
+        self.assertEqual(manifest["splits"]["train"]["missing_rationale_rejected_count"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
