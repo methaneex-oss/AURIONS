@@ -63,6 +63,22 @@ class CommonsenseQANearDuplicateAuditTests(unittest.TestCase):
             self.assertEqual(updated["splits"]["train"]["candidate_record_count"], 1)
             self.assertEqual(updated["leakage_checks"]["training_near_duplicate_excluded_count"], 2)
 
+    def test_rejects_stale_near_duplicate_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = [{"id": "tr-1", "question": "A small brown dog runs quickly through the green field near the old stone bridge"}]
+            validation = [{"id": "va-1", "question": "A small brown dog runs quickly across the green field near the old stone bridge"}]
+            test = [{"id": "te-1", "question": "Why do clouds form high above the warm ocean?"}]
+            for name, rows in (("train", train), ("validation", validation), ("test", test)):
+                (root / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+                )
+            audit = audit_commonsenseqa(root, root / "initial-audit.json", threshold=0.5)
+            changed = [{"id": "tr-1", "question": "A different train question now replaces the original audit target"}]
+            (root / "train.jsonl").write_text(json.dumps(changed[0]) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "digest mismatch"):
+                exclude_training_near_duplicates(root, root / "initial-audit.json")
+
     def test_rejects_empty_or_invalid_split(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
