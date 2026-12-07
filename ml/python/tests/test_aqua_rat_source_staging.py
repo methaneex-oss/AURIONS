@@ -117,6 +117,14 @@ class AquaRatStagingTests(unittest.TestCase):
         with self.assertRaisesRegex(staging.AquaStagingError, "evaluation record"):
             staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
 
+    def test_does_not_join_multiple_choice_numbers_into_phone_number(self):
+        values = [
+            "ABC company pays an average of $240 per vehicle overall.",
+            "The math is 240*8 cars-3*120=1340.",
+            "300", "420", "912", "1340", "1500",
+        ]
+        self.assertEqual(staging._privacy_flags(values), [])
+
     def test_rejects_bad_license_blob(self):
         self.license_bytes = b"unknown license\n"
         self._write_sources()
