@@ -124,11 +124,18 @@ class ReasoningSourceStagingTests(unittest.TestCase):
             aqua, svamp = self._sources(root)
             mismatch = aqua_row("A secret can be told only to two people; secret = 2+6+18+54+162. What is the total?")
             mismatch["rationale"] = "The final result is 12. Answer is A."
-            (aqua / "train.json").write_text(json.dumps(mismatch) + "\n", encoding="utf-8")
+            (aqua / "train.json").write_text(
+                json.dumps(mismatch) + "\n" + json.dumps(aqua_row("Clean train item?")) + "\n",
+                encoding="utf-8",
+            )
             output = root / "out"
             manifest = stage_reasoning_sources(aqua_source_dir=aqua, svamp_source_dir=svamp, output_dir=output)
             self.assertEqual(manifest["review_artifacts"]["rationale_answer_mismatch_count"], 1)
             self.assertEqual(manifest["review_state"]["dataset_admission"], "not_admitted")
+            self.assertEqual(manifest["sources"]["aqua_rat"]["splits"]["train"]["rationale_answer_marker_mismatch_excluded_record_count"], 1)
+            train = [json.loads(line) for line in (output / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(train), 1)
+            self.assertEqual(train[0]["task"], "Clean train item?")
             audit = json.loads((output / "aqua-rat-duplicate-review.json").read_text(encoding="utf-8"))
             self.assertEqual(audit["rationale_answer_mismatches"][0]["terminal_rationale_option"], "A")
             privacy = json.loads((output / "privacy-signal-review.json").read_text(encoding="utf-8"))
