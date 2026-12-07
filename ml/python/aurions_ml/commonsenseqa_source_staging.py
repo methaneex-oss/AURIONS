@@ -258,7 +258,7 @@ def stage_commonsenseqa(source_dir: Path, output_dir: Path, *, revision: str = E
     duplicate_rejections = {
         "train_evaluation_overlap_ids": train_overlap_ids,
         "train_conflicting_duplicate_ids": train_conflicting_duplicate_ids,
-        "train_exact_duplicate_question_ids": duplicate_question_ids.get("train", []),
+        "train_duplicate_question_record_ids": duplicate_question_ids.get("train", []),
     }
     all_ids: dict[str, str] = {}
     for split_name, rows in split_rows.items():
