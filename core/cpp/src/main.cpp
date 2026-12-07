@@ -922,24 +922,36 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
             cancelled = true;
             terminate_child(SIGTERM);
             const auto grace = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-            while (!child_exited && std::chrono::steady_clock::now() < grace) {
-                const pid_t result = waitpid(child, &child_status, WNOHANG);
-                if (result == child) child_exited = true;
-                else std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            while (std::chrono::steady_clock::now() < grace) {
+                if (!child_exited) {
+                    const pid_t result = waitpid(child, &child_status, WNOHANG);
+                    if (result == child) child_exited = true;
+                }
+                // Keep the grace period even if the worker leader exits:
+                // descendants may still hold the captured pipes open.
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
-            if (!child_exited) terminate_child(SIGKILL);
+            // Always signal the process group after the grace period. The
+            // group may outlive its leader and otherwise escape cleanup.
+            terminate_child(SIGKILL);
             collect_child();
         } else if (std::chrono::steady_clock::now() >= deadline &&
                    (!child_exited || stdout_open || stderr_open)) {
             timed_out = true;
             terminate_child(SIGTERM);
             const auto grace = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-            while (!child_exited && std::chrono::steady_clock::now() < grace) {
-                const pid_t result = waitpid(child, &child_status, WNOHANG);
-                if (result == child) child_exited = true;
-                else std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            while (std::chrono::steady_clock::now() < grace) {
+                if (!child_exited) {
+                    const pid_t result = waitpid(child, &child_status, WNOHANG);
+                    if (result == child) child_exited = true;
+                }
+                // Keep the grace period even if the worker leader exits:
+                // descendants may still hold the captured pipes open.
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
-            if (!child_exited) terminate_child(SIGKILL);
+            // Always signal the process group after the grace period. The
+            // group may outlive its leader and otherwise escape cleanup.
+            terminate_child(SIGKILL);
             collect_child();
         }
 
