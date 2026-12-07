@@ -293,6 +293,95 @@ def from_loc_book(
     )
 
 
+
+def from_aqua_rat(
+    row: Mapping[str, Any],
+    *,
+    source_ref: str,
+    source_content_sha256: str,
+    split: str,
+) -> dict[str, Any]:
+    question = row.get("question")
+    options = row.get("options")
+    rationale = row.get("rationale")
+    correct = row.get("correct")
+    if not isinstance(question, str) or not question.strip():
+        raise CandidateCorpusError("AQuA-RAT row requires a question")
+    if not isinstance(options, list) or len(options) != 5:
+        raise CandidateCorpusError("AQuA-RAT row requires exactly five options")
+    normalized_options = []
+    for option in options:
+        if not isinstance(option, str):
+            raise CandidateCorpusError("AQuA-RAT options must be strings")
+        match = re.match(r"^([A-E])[)\].:-]\s*(.+)$", option.strip())
+        if match is None or not match.group(2).strip():
+            raise CandidateCorpusError("AQuA-RAT options must have A-E labels and non-empty values")
+        normalized_options.append((match.group(1), match.group(2).strip()))
+    if {label for label, _ in normalized_options} != set("ABCDE"):
+        raise CandidateCorpusError("AQuA-RAT option labels must be exactly A, B, C, D and E")
+    if len({value.casefold() for _, value in normalized_options}) != 5:
+        raise CandidateCorpusError("AQuA-RAT options must be distinct")
+    if not isinstance(correct, str) or correct not in set("ABCDE"):
+        raise CandidateCorpusError("AQuA-RAT correct option must be A-E")
+    if not isinstance(rationale, str) or not rationale.strip():
+        raise CandidateCorpusError("AQuA-RAT row requires a worked rationale")
+    options_text = "\\n".join(f"{label}) {value}" for label, value in normalized_options)
+    correct_value = dict(normalized_options)[correct]
+    return _base_candidate(
+        record_id="aqua-rat-" + hashlib.sha256(question.strip().encode("utf-8")).hexdigest()[:24],
+        record_type="reasoning",
+        text=f"Problem:\\n{question.strip()}\\n\\nOptions:\\n{options_text}\\n\\nWorked rationale:\\n{rationale.strip()}",
+        task=question.strip(),
+        expected_output=f"{correct}: {correct_value}",
+        reasoning_evidence=rationale.strip(),
+        domain_tags=["mathematics", "algebra", "multi_step_reasoning", "multiple_choice"],
+        source_ref=source_ref,
+        source_content_sha256=source_content_sha256,
+        split=split,
+    )
+
+
+def from_svamp(
+    row: Mapping[str, Any],
+    *,
+    source_ref: str,
+    source_content_sha256: str,
+    split: str = "held_out",
+) -> dict[str, Any]:
+    record_id, body, question = row.get("ID"), row.get("Body"), row.get("Question")
+    equation, answer, problem_type = row.get("Equation"), row.get("Answer"), row.get("Type")
+    if not isinstance(record_id, str) or not re.fullmatch(r"chal-[0-9]+", record_id):
+        raise CandidateCorpusError("SVAMP ID is invalid")
+    if not isinstance(body, str) or not body.strip() or not isinstance(question, str) or not question.strip():
+        raise CandidateCorpusError("SVAMP row requires non-empty Body and Question")
+    if not isinstance(equation, str) or not equation.strip():
+        raise CandidateCorpusError("SVAMP row requires its annotated equation")
+    if isinstance(answer, bool) or not isinstance(answer, (int, float)):
+        raise CandidateCorpusError("SVAMP Answer must be numeric")
+    from decimal import Decimal, InvalidOperation
+    try:
+        numeric_answer = Decimal(str(answer))
+    except InvalidOperation as error:
+        raise CandidateCorpusError("SVAMP Answer is not a finite decimal") from error
+    if not numeric_answer.is_finite():
+        raise CandidateCorpusError("SVAMP Answer is not finite")
+    normalized_answer = format(numeric_answer.normalize(), "f")
+    if not isinstance(problem_type, str) or not problem_type.strip():
+        raise CandidateCorpusError("SVAMP Type is required")
+    task = f"{body.strip()}\\nQuestion: {question.strip()}"
+    return _base_candidate(
+        record_id="svamp-" + record_id,
+        record_type="reasoning",
+        text=f"Problem:\\n{task}\\n\\nAnnotated equation:\\n{equation.strip()}",
+        task=task,
+        expected_output=normalized_answer,
+        reasoning_evidence=equation.strip(),
+        domain_tags=["mathematics", "arithmetic", "word_problems", "structural_robustness", problem_type.casefold().replace(" ", "_")],
+        source_ref=source_ref,
+        source_content_sha256=source_content_sha256,
+        split=split,
+    )
+
 def write_candidate_jsonl(
     records: Iterable[Mapping[str, Any]],
     path: Path,
