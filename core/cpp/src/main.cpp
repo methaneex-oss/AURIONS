@@ -193,9 +193,8 @@ void usage();
         throw std::runtime_error("could not create provider output pipe");
     }
 
-    // Python is launched by absolute path below. Do not inherit a caller-controlled
-    // PATH into the worker environment.
-    const std::string path = "/usr/bin:/bin";
+    const char* inherited_path = std::getenv("PATH");
+    const std::string path = inherited_path ? inherited_path : "/usr/bin:/bin";
     const char* inherited_home = std::getenv("HOME");
     const std::string home = inherited_home ? inherited_home : "";
     const std::string module_path = module_root.string();
@@ -542,8 +541,9 @@ void training_signal_handler(int) {
         throw std::runtime_error("could not create training worker pipes");
     }
 
-    const char* inherited_path = std::getenv("PATH");
-    const std::string path = inherited_path ? inherited_path : "/usr/bin:/bin";
+    // The executable is invoked by absolute path with posix_spawn, so no
+    // caller-controlled PATH is needed in the worker's environment.
+    const std::string path = "/usr/bin:/bin";
     const char* inherited_home = std::getenv("HOME");
     const std::string home = inherited_home ? inherited_home : "";
     const std::string python_path = module_root.string();
