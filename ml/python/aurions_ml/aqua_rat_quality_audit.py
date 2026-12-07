@@ -11,9 +11,11 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from .aqua_rat_source_staging import QUESTION_OPERATOR_TRANSLATION, QUESTION_SCRIPT_TRANSLATION
+
 TOKEN_RE = re.compile(r"<=|>=|!=|==|\d+(?:\.\d+)?|[a-z]+|[+\-*/^=<>%.,:;?]|\(|\)|\[|\]|\{|\}")
 MATH_OPERATOR_RE = re.compile(r"<=|>=|!=|==|[+\-*/^=<>≤≥×÷−]")
-OPERATOR_TRANSLATION = str.maketrans({"×": "*", "÷": "/", "−": "-", "–": "-", "—": "-", "≤": "<=", "≥": ">=", "⁄": "/"})
+OPERATOR_TRANSLATION = QUESTION_OPERATOR_TRANSLATION
 DEFAULT_THRESHOLD = 0.80
 MAX_POSTINGS = 20
 MIN_SHARED_SHINGLES = 2
@@ -48,7 +50,8 @@ def _load_split(path: Path, split: str) -> list[dict[str, Any]]:
 
 
 def _normalised_math_text(question: str) -> str:
-    return unicodedata.normalize("NFKC", question).casefold().translate(OPERATOR_TRANSLATION)
+    preserved_scripts = question.translate(QUESTION_SCRIPT_TRANSLATION)
+    return unicodedata.normalize("NFKC", preserved_scripts).casefold().translate(OPERATOR_TRANSLATION)
 
 
 def _math_operator_signature(question: str) -> tuple[str, ...]:
