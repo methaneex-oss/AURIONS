@@ -590,22 +590,48 @@ void training_signal_handler(int) {
 
     posix_spawn_file_actions_t actions;
     posix_spawnattr_t attributes;
-    if (posix_spawn_file_actions_init(&actions) != 0 ||
-        posix_spawnattr_init(&attributes) != 0) {
+    const int actions_init_rc = posix_spawn_file_actions_init(&actions);
+    if (actions_init_rc != 0) {
+        close(stdout_pipe[0]); close(stdout_pipe[1]);
+        close(stderr_pipe[0]); close(stderr_pipe[1]);
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
+            running.id, owner_ref, std::nullopt, "spawn_actions_init_failed"));
+        throw std::runtime_error("could not initialize training worker file actions");
+    }
+    const int attributes_init_rc = posix_spawnattr_init(&attributes);
+    if (attributes_init_rc != 0) {
+        posix_spawn_file_actions_destroy(&actions);
+        close(stdout_pipe[0]); close(stdout_pipe[1]);
+        close(stderr_pipe[0]); close(stderr_pipe[1]);
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
+            running.id, owner_ref, std::nullopt, "spawn_attributes_init_failed"));
+        throw std::runtime_error("could not initialize training worker spawn attributes");
+    }
+
+    int spawn_configuration_rc = 0;
+    auto record_spawn_configuration_error = [&](int rc) {
+        if (spawn_configuration_rc == 0 && rc != 0) spawn_configuration_rc = rc;
+    };
+    record_spawn_configuration_error(posix_spawn_file_actions_adddup2(
+        &actions, stdout_pipe[1], STDOUT_FILENO));
+    record_spawn_configuration_error(posix_spawn_file_actions_adddup2(
+        &actions, stderr_pipe[1], STDERR_FILENO));
+    record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, stdout_pipe[0]));
+    record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, stderr_pipe[0]));
+    record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, stdout_pipe[1]));
+    record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, stderr_pipe[1]));
+    record_spawn_configuration_error(posix_spawnattr_setpgroup(&attributes, 0));
+    record_spawn_configuration_error(posix_spawnattr_setflags(
+        &attributes, POSIX_SPAWN_SETPGROUP));
+    if (spawn_configuration_rc != 0) {
+        posix_spawn_file_actions_destroy(&actions);
+        posix_spawnattr_destroy(&attributes);
         close(stdout_pipe[0]); close(stdout_pipe[1]);
         close(stderr_pipe[0]); close(stderr_pipe[1]);
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
             running.id, owner_ref, std::nullopt, "spawn_configuration_failed"));
-        throw std::runtime_error("could not initialize training worker spawn actions");
+        throw std::runtime_error("could not configure training worker process launch");
     }
-    posix_spawn_file_actions_adddup2(&actions, stdout_pipe[1], STDOUT_FILENO);
-    posix_spawn_file_actions_adddup2(&actions, stderr_pipe[1], STDERR_FILENO);
-    posix_spawn_file_actions_addclose(&actions, stdout_pipe[0]);
-    posix_spawn_file_actions_addclose(&actions, stderr_pipe[0]);
-    posix_spawn_file_actions_addclose(&actions, stdout_pipe[1]);
-    posix_spawn_file_actions_addclose(&actions, stderr_pipe[1]);
-    posix_spawnattr_setpgroup(&attributes, 0);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
 
     pid_t child = -1;
     const int spawn_rc = posix_spawnp(
@@ -623,19 +649,43 @@ void training_signal_handler(int) {
 
     auto set_nonblocking = [](int fd) {
         const int flags = fcntl(fd, F_GETFL, 0);
-        if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        return flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
     };
-    set_nonblocking(stdout_pipe[0]);
-    set_nonblocking(stderr_pipe[0]);
+    if (!set_nonblocking(stdout_pipe[0]) || !set_nonblocking(stderr_pipe[0])) {
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_setup_failed",
+            running.id, owner_ref, std::nullopt, "nonblocking_pipe_setup_failed"));
+        throw std::runtime_error("could not configure nonblocking training worker output pipes");
+    }
 
     struct sigaction action{};
     struct sigaction old_int{};
     struct sigaction old_term{};
     action.sa_handler = training_signal_handler;
     sigemptyset(&action.sa_mask);
-    sigaction(SIGINT, &action, &old_int);
-    sigaction(SIGTERM, &action, &old_term);
     g_training_cancel_requested = 0;
+    if (sigaction(SIGINT, &action, &old_int) != 0) {
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_setup_failed",
+            running.id, owner_ref, std::nullopt, "sigint_handler_install_failed"));
+        throw std::runtime_error("could not install training cancellation signal handler");
+    }
+    if (sigaction(SIGTERM, &action, &old_term) != 0) {
+        sigaction(SIGINT, &old_int, nullptr);
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_setup_failed",
+            running.id, owner_ref, std::nullopt, "sigterm_handler_install_failed"));
+        throw std::runtime_error("could not install training termination signal handler");
+    }
 
     std::string output;
     std::string error_output;
