@@ -258,7 +258,7 @@ def _validate_aqua_splits(
                     "source_line_numbers": [line for line, _ in group],
                 })
             line_number, row = selected
-            marker = _rationale_marker(row)
+            marker = _rationale_marker(row["rationale"])
             if marker is not None:
                 rationale_markers += 1
                 if marker != row["correct"]:
