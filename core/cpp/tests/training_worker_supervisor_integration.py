@@ -64,6 +64,26 @@ elif mode == 'invalid':
             }
         }
     }, sort_keys=True))
+elif mode in ('missing_admission', 'digest_mismatch', 'wrong_worker_ref'):
+    payload = {
+        'schema_version': 'aurions.training-worker-result.v1',
+        'worker_job_ref': 'wrong-worker' if mode == 'wrong_worker_ref' else args.worker_job_ref,
+        'status': 'completed',
+        'training_result': {
+            'candidate_status': 'quarantined',
+            'activation_eligible': False,
+            'checkpoint': {
+                'uri': 'artifact://sha256/' + ('b' * 64),
+                'sha256': ('c' if mode == 'digest_mismatch' else 'b') * 64,
+                'size_bytes': 123
+            }
+        }
+    }
+    if mode != 'missing_admission':
+        payload['admission_id'] = 'admission:test'
+    print(json.dumps(payload, sort_keys=True))
+elif mode == 'overflow':
+    print('x' * (1024 * 1024 + 128))
 elif mode == 'failure':
     print('synthetic worker failure', file=sys.stderr)
     raise SystemExit(7)
@@ -138,6 +158,25 @@ def main():
         assert invalid.returncode != 0
         assert "invalid result contract" in invalid.stderr
         assert rows(invalid_paths[0])[0][0] == "failed"
+
+        for mode in ("missing_admission", "digest_mismatch", "wrong_worker_ref"):
+            invalid_contract_paths = prepare(root / mode, mode)
+            invalid_contract = subprocess.run(
+                command(binary, invalid_contract_paths, 10),
+                text=True, capture_output=True, timeout=20, check=False,
+            )
+            assert invalid_contract.returncode != 0, mode
+            assert "invalid result contract" in invalid_contract.stderr, mode
+            assert rows(invalid_contract_paths[0])[0][0] == "failed", mode
+
+        overflow_paths = prepare(root / "overflow", "overflow")
+        overflow = subprocess.run(
+            command(binary, overflow_paths, 10),
+            text=True, capture_output=True, timeout=20, check=False,
+        )
+        assert overflow.returncode != 0
+        assert "output limit" in overflow.stderr.lower() or "timeout" in overflow.stderr.lower()
+        assert rows(overflow_paths[0])[0][0] == "failed"
 
         failure_paths = prepare(root / "failure", "failure")
         failure = subprocess.run(
