@@ -108,14 +108,25 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 0)
         self.assertEqual(manifest["splits"]["train"]["rationale_variation_group_count"], 1)
 
-    def test_same_question_with_different_choices_is_a_distinct_prompt(self):
+    def test_same_question_with_different_choices_but_same_target_deduplicates(self):
+        variant = record(self.rows["train.json"][0]["question"], answer="B")
+        variant["options"] = ["A) 11", "B) 10", "C) 33", "D) 44", "E) 55"]
+        self.rows["train.json"].append(variant)
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
+        self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 0)
+
+    def test_same_question_with_different_correct_targets_is_excluded(self):
         variant = record(self.rows["train.json"][0]["question"], answer="A")
         variant["options"] = ["A) 11", "B) 22", "C) 33", "D) 44", "E) 55"]
         self.rows["train.json"].append(variant)
         self._write_sources()
         manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
-        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 3)
-        self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 0)
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
+        self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 2)
+        self.assertEqual(manifest["splits"]["train"]["conflicting_question_target_group_count"], 1)
 
     def test_removes_train_question_overlapping_blind_test(self):
         self.rows["train.json"][0]["question"] = self.rows["test.json"][0]["question"]
