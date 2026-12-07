@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir -p _sources/commonsenseqa
           curl --fail --location --retry 2 --max-time 60 \
-            "https://huggingface.co/datasets/tau/commonsense_qa/resolve/d90214517943631510b39b7d2503b7ea93ec09c2/README.md" \
+            "https://huggingface.co/datasets/tau/commonsense_qa/resolve/94630fe30dad47192a8546eb75f094926d47e155/README.md" \
             --output _sources/commonsenseqa/README.md
           curl --fail --location --retry 2 --max-time 60 \
             "https://huggingface.co/datasets/tau/commonsense_qa/resolve/d90214517943631510b39b7d2503b7ea93ec09c2/dataset_infos.json" \
