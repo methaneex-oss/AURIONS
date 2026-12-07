@@ -115,7 +115,10 @@ def main():
             "Check private marker violet harbor.", sensitivity=0,
         )
         assert filtered.returncode == 0, filtered.stderr
-        assert json.loads(filtered.stdout)["answer"] == "PRIVATE_CONTEXT_FILTERED"
+        filtered_result = json.loads(filtered.stdout)
+        assert filtered_result["answer"] == "PRIVATE_CONTEXT_FILTERED"
+        assert filtered_result["included_representations"] == 0
+        assert filtered_result["omitted_sensitive"] >= 2
 
         # A failed provider call must not persist a partial conversation turn.
         failed = invoke(
