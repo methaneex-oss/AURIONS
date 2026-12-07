@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from aurions_ml.corpus_quality import CorpusQualityError, normalize_text, screen_corpus
+from aurions_ml.corpus_quality import CorpusQualityError, normalize_text, screen_corpus, screen_privacy_signals
 
 
 class CorpusQualityTests(unittest.TestCase):
@@ -32,6 +32,26 @@ class CorpusQualityTests(unittest.TestCase):
             "text": "A calculation gives 252000000, 10440000 and 6000-600-150-1200-2000 as intermediate values.",
         }])
         self.assertEqual(report["privacy_flagged_record_count"], 0)
+
+    def test_privacy_only_screen_flags_without_simhash_and_never_emits_values(self):
+        report = screen_privacy_signals([
+            {"record_id": "safe", "text": "A plain mathematical reasoning record."},
+            {"record_id": "flagged", "text": "Call +1 212 555 0198 for the result."},
+        ])
+        self.assertEqual(report["record_count"], 2)
+        self.assertEqual(report["privacy_flagged_record_count"], 1)
+        self.assertEqual(report["privacy_flags"][0]["record_id"], "flagged")
+        self.assertNotIn("212 555 0198", str(report))
+        self.assertEqual(report["approval_state"], "blocked_pending_review")
+
+    def test_privacy_only_screen_rejects_duplicate_ids_and_missing_text(self):
+        with self.assertRaises(CorpusQualityError):
+            screen_privacy_signals([
+                {"record_id": "same", "text": "first"},
+                {"record_id": "same", "text": "second"},
+            ])
+        with self.assertRaises(CorpusQualityError):
+            screen_privacy_signals([{"record_id": "missing", "text": ""}])
 
     def test_exact_duplicates_are_detected_after_normalization(self):
         report = screen_corpus([
