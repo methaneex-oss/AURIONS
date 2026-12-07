@@ -174,45 +174,103 @@ def _rationale_marker(row: dict[str, Any]) -> str | None:
 
 def _validate_aqua_splits(
     split_rows: dict[str, list[dict[str, Any]]],
-) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, Any]]:
     metrics: dict[str, dict[str, Any]] = {}
-    seen_questions: dict[str, set[str]] = {}
-    converted: dict[str, list[dict[str, Any]]] = {}
+    prepared: dict[str, list[tuple[int, dict[str, Any], str]]] = {}
+    duplicate_report: dict[str, Any] = {"within_split": [], "cross_split": []}
+
+    # Validate every raw record before duplicate handling. Exact duplicate rows
+    # are collapsed; same-question records with differing labels/options/rationales
+    # are excluded as a group and recorded for human review.
     for split, rows in split_rows.items():
-        questions = set()
-        rationale_markers = 0
-        rationale_mismatches = 0
+        groups: dict[str, list[tuple[int, dict[str, Any]]]] = {}
         for index, row in enumerate(rows, start=1):
             _validate_aqua_row(row, split, index)
             normalized = _normalized(row["question"])
-            if normalized in questions:
-                raise ReasoningStagingError(f"{split} contains duplicate normalized questions")
-            questions.add(normalized)
+            groups.setdefault(normalized, []).append((index, row))
+        prepared[split] = []
+        exact_removed = 0
+        conflicting_excluded = 0
+        rationale_markers = 0
+        rationale_mismatches = 0
+        for normalized, group in groups.items():
+            if len(group) == 1:
+                selected = group[0]
+            else:
+                signatures = {
+                    json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    for _, row in group
+                }
+                if len(signatures) == 1:
+                    selected = group[0]
+                    exact_removed += len(group) - 1
+                    duplicate_report["within_split"].append({
+                        "split": split,
+                        "question_sha256": _sha256(normalized.encode("utf-8")),
+                        "status": "exact_duplicate_deduplicated_keep_first",
+                        "source_line_numbers": [line for line, _ in group],
+                    })
+                else:
+                    conflicting_excluded += len(group)
+                    duplicate_report["within_split"].append({
+                        "split": split,
+                        "question_sha256": _sha256(normalized.encode("utf-8")),
+                        "status": "conflicting_duplicate_group_excluded_all",
+                        "source_line_numbers": [line for line, _ in group],
+                    })
+                    continue
+            line_number, row = selected
             marker = _rationale_marker(row)
             if marker is not None:
                 rationale_markers += 1
                 if marker != row["correct"]:
                     rationale_mismatches += 1
-        seen_questions[split] = questions
-        converted[split] = rows
+            prepared[split].append((line_number, row, normalized))
         metrics[split] = {
-            "record_count": len(rows),
-            "unique_question_count": len(questions),
+            "raw_record_count": len(rows),
+            "record_count_before_cross_split_exclusion": len(prepared[split]),
+            "exact_duplicate_removed_count": exact_removed,
+            "conflicting_duplicate_excluded_record_count": conflicting_excluded,
             "rationale_answer_marker_found_count": rationale_markers,
             "rationale_answer_marker_mismatch_count": rationale_mismatches,
-            "rationale_answer_marker_coverage": round(rationale_markers / len(rows), 6),
+            "rationale_answer_marker_coverage": round(rationale_markers / max(1, len(prepared[split])), 6),
             "quality_approval": "pending_independent_review",
         }
-    split_names = list(seen_questions)
-    for index, left in enumerate(split_names):
-        for right in split_names[index + 1:]:
-            overlap = seen_questions[left] & seen_questions[right]
-            if overlap:
-                raise ReasoningStagingError(
-                    f"AQuA-RAT {left}/{right} exact normalized question leakage: {len(overlap)}"
-                )
-    return metrics, converted
 
+    # Never leave an exact question in both training/validation and held-out
+    # splits. Exclude every cross-split occurrence, preserve only hashes and
+    # source line numbers in the audit, and keep the original source bytes.
+    occurrences: dict[str, list[tuple[str, int]]] = {}
+    for split, rows in prepared.items():
+        for line_number, _row, normalized in rows:
+            occurrences.setdefault(normalized, []).append((split, line_number))
+    cross_split_excluded: dict[str, set[int]] = {split: set() for split in prepared}
+    for normalized, group in occurrences.items():
+        splits = sorted({split for split, _ in group})
+        if len(splits) > 1:
+            for split, line_number in group:
+                cross_split_excluded[split].add(line_number)
+            duplicate_report["cross_split"].append({
+                "question_sha256": _sha256(normalized.encode("utf-8")),
+                "splits": splits,
+                "source_records": [
+                    {"split": split, "source_line_number": line_number}
+                    for split, line_number in sorted(group)
+                ],
+                "status": "all_cross_split_occurrences_excluded",
+            })
+
+    converted: dict[str, list[dict[str, Any]]] = {}
+    for split, rows in prepared.items():
+        excluded_lines = cross_split_excluded[split]
+        kept = [row for line_number, row, _ in rows if line_number not in excluded_lines]
+        converted[split] = kept
+        metrics[split]["cross_split_excluded_record_count"] = len(excluded_lines)
+        metrics[split]["record_count"] = len(kept)
+        metrics[split]["unique_question_count"] = len(kept)
+        if not kept:
+            raise ReasoningStagingError(f"AQuA-RAT {split} has no records after duplicate/leakage screening")
+    return metrics, converted, duplicate_report
 
 def stage_reasoning_sources(
     *,
@@ -252,7 +310,7 @@ def stage_reasoning_sources(
         aqua_raw[split], aqua_rows[split] = _read_jsonl(
             aqua_source_dir / f"{split}.json", f"AQuA-RAT {split}", maximum
         )
-    aqua_metrics, validated_aqua_rows = _validate_aqua_splits(aqua_rows)
+    aqua_metrics, validated_aqua_rows, aqua_duplicate_report = _validate_aqua_splits(aqua_rows)
 
     svamp_raw, svamp_rows = _read_json_array(
         svamp_source_dir / "SVAMP.json", "SVAMP challenge set", MAX_SVAMP_BYTES
@@ -342,7 +400,7 @@ def stage_reasoning_sources(
     outputs = {}
     for split, records in candidates.items():
         outputs[split] = write_candidate_jsonl(records, output / f"{split}.jsonl")
-    quality_path = output / "quality-screen.json"
+    (output / "aqua-rat-duplicate-review.json").write_text(\n        json.dumps(aqua_duplicate_report, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",\n        encoding="utf-8",\n    )\n    quality_path = output / "quality-screen.json"
     quality_path.write_text(
         json.dumps(quality, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
@@ -363,7 +421,7 @@ def stage_reasoning_sources(
                 "license": "Apache-2.0 (explicit repository LICENSE file)",
                 "repository_license_api_metadata": "NOASSERTION; explicit LICENSE text is Apache-2.0",
                 "license_evidence_sha256": _sha256(aqua_license),
-                "readme_sha256": _sha256(aqua_readme),
+                "readme_sha256": _sha256(aqua_readme),\n                "duplicate_review": aqua_duplicate_report,
                 "splits": {
                     split: {
                         "sha256": _sha256(aqua_raw[split]),
