@@ -85,27 +85,32 @@ def _read_jsonl(path: Path, split: str, expected: dict[str, Any]) -> tuple[bytes
             raise CommonsenseQAStagingError(f"{split} line {line_number}: {error}") from error
         if not isinstance(row, dict):
             raise CommonsenseQAStagingError(f"{split} line {line_number} is not an object")
-        required = {"id", "question", "question_concept", "choices"}
+        required = {"id", "question"}
         allowed = required | ({"answerKey"} if expected["labeled"] else set())
         if set(row) != allowed:
             raise CommonsenseQAStagingError(
                 f"{split} line {line_number} has unexpected/missing fields: {sorted(set(row) ^ allowed)}"
             )
         record_id = row["id"]
-        question = row["question"]
-        concept = row["question_concept"]
-        choices = row["choices"]
+        question_payload = row["question"]
         if not isinstance(record_id, str) or not record_id.strip() or record_id in seen_ids:
             raise CommonsenseQAStagingError(f"{split} line {line_number} has missing/duplicate id")
+        if not isinstance(question_payload, dict) or set(question_payload) != {"stem", "question_concept", "choices"}:
+            raise CommonsenseQAStagingError(f"{split} line {line_number} has invalid nested question object")
+        question = question_payload["stem"]
+        concept = question_payload["question_concept"]
+        raw_choices = question_payload["choices"]
         if not isinstance(question, str) or not question.strip() or len(question) > 10_000:
-            raise CommonsenseQAStagingError(f"{split} line {line_number} has invalid question")
+            raise CommonsenseQAStagingError(f"{split} line {line_number} has invalid question stem")
         if not isinstance(concept, str) or not concept.strip():
             raise CommonsenseQAStagingError(f"{split} line {line_number} has invalid question_concept")
-        if not isinstance(choices, dict) or set(choices) != {"label", "text"}:
-            raise CommonsenseQAStagingError(f"{split} line {line_number} has invalid choices object")
-        labels, texts = choices["label"], choices["text"]
-        if (not isinstance(labels, list) or not isinstance(texts, list) or
-                len(labels) != 5 or len(texts) != 5 or tuple(labels) != EXPECTED_LABELS or
+        if not isinstance(raw_choices, list) or len(raw_choices) != 5:
+            raise CommonsenseQAStagingError(f"{split} line {line_number} must contain five choices")
+        if not all(isinstance(choice, dict) and set(choice) == {"label", "text"} for choice in raw_choices):
+            raise CommonsenseQAStagingError(f"{split} line {line_number} has invalid choice record")
+        labels = [choice["label"] for choice in raw_choices]
+        texts = [choice["text"] for choice in raw_choices]
+        if (tuple(labels) != EXPECTED_LABELS or
                 not all(isinstance(item, str) and item.strip() for item in texts)):
             raise CommonsenseQAStagingError(f"{split} line {line_number} must contain five ordered A-E choices")
         if expected["labeled"]:
@@ -113,12 +118,20 @@ def _read_jsonl(path: Path, split: str, expected: dict[str, Any]) -> tuple[bytes
                 raise CommonsenseQAStagingError(f"{split} line {line_number} has invalid answerKey")
         elif "answerKey" in row:
             raise CommonsenseQAStagingError(f"{split} blind test must not contain answerKey")
+        normalized_row = {
+            "id": record_id,
+            "question": question,
+            "question_concept": concept,
+            "choices": {"label": labels, "text": texts},
+        }
+        if expected["labeled"]:
+            normalized_row["answerKey"] = row["answerKey"]
         normalized = " ".join(question.casefold().split())
         if normalized in seen_questions:
             raise CommonsenseQAStagingError(f"{split} has duplicate normalized question at line {line_number}")
         seen_ids.add(record_id)
         seen_questions.add(normalized)
-        rows.append(row)
+        rows.append(normalized_row)
     if len(rows) != expected["expected_rows"]:
         raise CommonsenseQAStagingError(f"{split} record count differs from pinned metadata")
     return raw, rows
