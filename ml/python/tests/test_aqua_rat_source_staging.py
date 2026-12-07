@@ -155,6 +155,17 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
         self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
 
+    def test_fraction_slash_and_ascii_slash_normalize_to_same_question(self):
+        self.rows["train.json"] = [
+            record("A boat travels 11⁄2 hours downstream and 1 hour upstream."),
+            record("A separate unique problem."),
+            record("A boat travels 11/2 hours downstream and 1 hour upstream."),
+        ]
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
+
     def test_currency_spacing_variants_with_conflicting_targets_are_excluded(self):
         question_a = "The length of a rectangular plot is 20 metres more than its breadth. If the cost of fencing the plot @ Rs. 26.50 per metre is Rs. 5300, what is the length of the plot in metres?"
         question_b = "The length of a rectangular plot is 20 metres more than its breadth. If the cost of fencing the plot @Rs.26.50 per metre is Rs.5300, what is the length of the plot in metres?"
