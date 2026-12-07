@@ -1173,6 +1173,7 @@ int run_experience(int argc, char** argv) {
                 << "\",\"observed_at_ms\":" << experience.observed_at_ms
                 << ",\"recorded_at_ms\":" << experience.recorded_at_ms
                 << ",\"sensitivity\":" << experience.sensitivity << "}";
+        }
         std::cout << "]\n";
         return EXIT_SUCCESS;
     }
