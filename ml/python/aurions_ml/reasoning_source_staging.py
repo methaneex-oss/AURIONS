@@ -163,31 +163,55 @@ def _validate_aqua_row(row: dict[str, Any], label: str, line_number: int) -> Non
         raise ReasoningStagingError(f"{label} record {line_number} option labels are not unique A-E")
 
 
-def _rationale_marker(row: dict[str, Any]) -> str | None:
-    pattern = re.compile(
-        r"(?:correct\s+answer|answer(?:\s+is)?)\s*[-:]*\s*(?:option\s*)?([A-E])\b",
-        re.IGNORECASE,
+def _rationale_marker(rationale: str) -> str | None:
+    lines = [line.strip() for line in rationale.splitlines() if line.strip()]
+    if not lines:
+        return None
+    terminal = lines[-1]
+    patterns = (
+        r"(?i)^(?:correct\s+answer|correct\s+option|answer(?:\s+is)?|ans(?:wer)?|my answer is|hence(?:,)?\s+our answer(?:\s+will be)?|so (?:the )?answer is)\s*[-:]*\s*[\(\[]?([A-E])[\)\].]?\s*$",
+        r"(?i)^final\s+answer\s*[:\-]?\s*[\(\[]?([A-E])[\)\].]?\s*$",
+        r"^\(?([A-E])\)?[.)]?$",
     )
-    matches = list(pattern.finditer(row["rationale"]))
-    return matches[-1].group(1).upper() if matches else None
-
+    for pattern in patterns:
+        match = re.match(pattern, terminal)
+        if match:
+            return match.group(1).upper()
+    return None
 
 def _validate_aqua_splits(
     split_rows: dict[str, list[dict[str, Any]]],
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, Any]]:
     metrics: dict[str, dict[str, Any]] = {}
     prepared: dict[str, list[tuple[int, dict[str, Any], str]]] = {}
-    duplicate_report: dict[str, Any] = {"within_split": [], "cross_split": []}
+    duplicate_report: dict[str, Any] = {"within_split": [], "cross_split": [], "ocr_artifact_exclusions": []}
 
     # Validate every raw record before duplicate handling. Exact duplicate rows
     # are collapsed; same-question records with differing labels/options/rationales
     # are excluded as a group and recorded for human review.
     for split, rows in split_rows.items():
         groups: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+        ocr_excluded_lines = []
         for index, row in enumerate(rows, start=1):
+            if not isinstance(row, dict):
+                raise ReasoningStagingError(f"{split} record {index} is not an object")
+            question_text = row.get("question")
+            rationale_text = row.get("rationale")
+            if isinstance(question_text, str) and isinstance(rationale_text, str) and (
+                "@SS" in question_text or "@CC" in question_text or
+                "@SS" in rationale_text or "@CC" in rationale_text
+            ):
+                ocr_excluded_lines.append(index)
+                continue
             _validate_aqua_row(row, split, index)
             normalized = _normalized(row["question"])
             groups.setdefault(normalized, []).append((index, row))
+        if ocr_excluded_lines:
+            duplicate_report["ocr_artifact_exclusions"].append({
+                "split": split,
+                "status": "excluded_known_ocr_control_tokens",
+                "source_line_numbers": ocr_excluded_lines,
+            })
         prepared[split] = []
         exact_removed = 0
         same_answer_removed = 0
@@ -242,6 +266,7 @@ def _validate_aqua_splits(
             prepared[split].append((line_number, row, normalized))
         metrics[split] = {
             "raw_record_count": len(rows),
+            "ocr_artifact_excluded_record_count": len(ocr_excluded_lines),
             "record_count_before_cross_split_exclusion": len(prepared[split]),
             "exact_duplicate_removed_count": exact_removed,
             "same_correct_answer_duplicate_removed_count": same_answer_removed,
