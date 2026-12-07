@@ -147,6 +147,178 @@ def _write_json(path: Path, value: Any) -> str:
     return _sha256(raw)
 
 
+
+def _append_reasoning_source_candidates(
+    archive: zipfile.ZipFile,
+    *,
+    output: Path,
+    candidates: dict[str, list[dict[str, Any]]],
+    sources: list[dict[str, Any]],
+    rights_evidence: dict[str, str],
+) -> dict[str, Any]:
+    manifest_raw = _entry(archive, "staging-manifest.json")
+    manifest = _json(manifest_raw, "reasoning source staging manifest")
+    if manifest.get("schema_version") != "aurions.reasoning-source-staging.v1":
+        raise CandidateBuildError("reasoning source staging schema is unsupported")
+    review_state = manifest.get("review_state", {})
+    if review_state.get("source_authorization") != "not_created" or \
+        review_state.get("dataset_admission") != "not_admitted" or \
+        review_state.get("training_authorized") is not False:
+        raise CandidateBuildError("reasoning source artifact is not in the required unadmitted state")
+
+    aqua = manifest.get("sources", {}).get("aqua_rat", {})
+    svamp = manifest.get("sources", {}).get("svamp", {})
+    aqua_repo = aqua.get("repository")
+    aqua_commit = aqua.get("commit")
+    svamp_repo = svamp.get("repository")
+    svamp_commit = svamp.get("commit")
+    if not all(isinstance(value, str) and value for value in (aqua_repo, aqua_commit, svamp_repo, svamp_commit)):
+        raise CandidateBuildError("reasoning source repository identity is incomplete")
+    aqua_license = _entry(archive, "source-artifacts/aqua-rat/LICENSE")
+    svamp_license = _entry(archive, "source-artifacts/svamp/LICENSE")
+    _verify_evidence(aqua_license, aqua.get("license_evidence_sha256"), "AQuA-RAT repository LICENSE")
+    _verify_evidence(svamp_license, svamp.get("license_evidence_sha256"), "SVAMP repository LICENSE")
+    _copy_evidence(output, "rights-evidence/reasoning-aqua-rat-LICENSE", aqua_license)
+    _copy_evidence(output, "rights-evidence/reasoning-svamp-LICENSE", svamp_license)
+    rights_evidence["reasoning_aqua_rat_repository_license_notice"] = _sha256(aqua_license)
+    rights_evidence["reasoning_svamp_repository_license"] = _sha256(svamp_license)
+
+    candidate_bytes = {}
+    for split in _SPLITS:
+        raw = _entry(archive, f"{split}.jsonl")
+        meta = manifest.get("candidate_outputs", {}).get(split, {})
+        _verify_evidence(raw, meta.get("sha256"), f"reasoning {split} candidate JSONL")
+        rows = _lines(raw, f"reasoning {split} candidate JSONL")
+        if len(rows) != meta.get("record_count"):
+            raise CandidateBuildError(f"reasoning {split}: candidate count does not match staging manifest")
+        candidate_bytes[split] = rows
+        _copy_evidence(output, f"source-artifacts/reasoning/candidates-{split}.jsonl", raw)
+
+    source_artifacts = {
+        "aqua_train": ("train", "train", "train.json"),
+        "aqua_dev": ("dev", "validation", "dev.json"),
+        "aqua_test": ("test", "held_out", "test.json"),
+    }
+    aqua_candidate_rows: dict[str, list[dict[str, Any]]] = {
+        "train": [], "validation": [], "held_out": []
+    }
+    for key, (source_split, target_split, filename) in source_artifacts.items():
+        split_meta = aqua.get("splits", {}).get(source_split, {})
+        raw = _entry(archive, f"source-artifacts/aqua-rat/{filename}")
+        digest = split_meta.get("sha256")
+        _verify_evidence(raw, digest, f"AQuA-RAT {source_split} source artifact")
+        source_ref = f"{aqua_repo}/tree/{aqua_commit}#{filename}"
+        selected = [
+            row for row in candidate_bytes[target_split]
+            if row.get("record_id", "").startswith("aqua-rat-")
+        ]
+        for row in selected:
+            if row.get("source_ref") != source_ref or \
+                row.get("source_content_sha256") != digest or row.get("split") != target_split:
+                raise CandidateBuildError(f"AQuA-RAT {source_split}: candidate provenance/split mismatch")
+        if len(selected) != split_meta.get("record_count"):
+            raise CandidateBuildError(f"AQuA-RAT {source_split}: candidate count mismatch")
+        aqua_candidate_rows[target_split].extend(selected)
+        artifact_path = f"source-artifacts/reasoning/aqua-rat/{filename}"
+        _copy_evidence(output, artifact_path, raw)
+        license_ref = f"{aqua_repo}/blob/{aqua_commit}/LICENSE"
+        sources.append(_source_entry(
+            source_id=f"aqua-rat-{source_split}",
+            source_ref=source_ref,
+            source_content_sha256=digest,
+            split=target_split,
+            artifact_path=artifact_path,
+            artifact_bytes=raw,
+            license_ref=license_ref,
+            license_sha256=aqua["license_evidence_sha256"],
+            origin=_origin(
+                "pinned GitHub source checkout with deterministic split, duplicate, OCR and rationale screening",
+                f"{aqua_repo}/tree/{aqua_commit}#{filename}",
+                manifest["staged_at_utc"],
+            ),
+            transformations=[
+                "aqua-rat-original-official-split-v1",
+                "aqua-rat-normalized-question-dedup-v1",
+                "aqua-rat-same-correct-answer-deduplication-v1",
+                "aqua-rat-conflicting-answer-exclusion-v1",
+                "aqua-rat-cross-split-exact-question-exclusion-v1",
+                "aqua-rat-ocr-control-token-exclusion-v1",
+                "aqua-rat-terminal-rationale-answer-mismatch-exclusion-v1",
+            ],
+            record_count=len(selected),
+        ))
+
+    svamp_raw = _entry(archive, "source-artifacts/svamp/SVAMP.json")
+    svamp_digest = svamp.get("file_sha256")
+    _verify_evidence(svamp_raw, svamp_digest, "SVAMP source artifact")
+    svamp_ref = f"{svamp_repo}/tree/{svamp_commit}/SVAMP.json"
+    svamp_rows = [
+        row for row in candidate_bytes["held_out"]
+        if row.get("record_id", "").startswith("svamp-")
+    ]
+    for row in svamp_rows:
+        if row.get("source_ref") != svamp_ref or \
+            row.get("source_content_sha256") != svamp_digest or row.get("split") != "held_out":
+            raise CandidateBuildError("SVAMP candidate provenance/split mismatch")
+    if len(svamp_rows) != svamp.get("equation_answer_verified_count"):
+        raise CandidateBuildError("SVAMP verified candidate count mismatch")
+    candidates["train"].extend(aqua_candidate_rows["train"])
+    candidates["validation"].extend(aqua_candidate_rows["validation"])
+    candidates["held_out"].extend(aqua_candidate_rows["held_out"])
+    candidates["held_out"].extend(svamp_rows)
+    svamp_artifact = "source-artifacts/reasoning/svamp/SVAMP.json"
+    _copy_evidence(output, svamp_artifact, svamp_raw)
+    sources.append(_source_entry(
+        source_id="svamp-evaluation-only",
+        source_ref=svamp_ref,
+        source_content_sha256=svamp_digest,
+        split="held_out",
+        artifact_path=svamp_artifact,
+        artifact_bytes=svamp_raw,
+        license_ref=f"{svamp_repo}/blob/{svamp_commit}/LICENSE",
+        license_sha256=svamp["license_evidence_sha256"],
+        origin=_origin(
+            "pinned GitHub evaluation-only challenge source with arithmetic equation verification",
+            svamp_ref,
+            manifest["staged_at_utc"],
+        ),
+        transformations=[
+            "svamp-official-challenge-set-preserved-held-out-v1",
+            "svamp-safe-arithmetic-expression-evaluation-v1",
+            "svamp-equation-answer-mismatch-exclusion-v1",
+        ],
+        record_count=len(svamp_rows),
+    ))
+
+    for name in (
+        "staging-manifest.json",
+        "aqua-rat-duplicate-review.json",
+        "privacy-signal-review.json",
+        "quality-screen.json",
+        "svamp-rejected-records.json",
+    ):
+        raw = _entry(archive, name)
+        destination = (
+            "source-artifacts/reasoning/staging-manifest.json"
+            if name == "staging-manifest.json"
+            else f"quality-reports/reasoning-{name}"
+        )
+        _copy_evidence(output, destination, raw)
+    return {
+        "staging_manifest_sha256": _sha256(manifest_raw),
+        "candidate_zip_schema": manifest["schema_version"],
+        "aqua_rat": {
+            split: manifest["sources"]["aqua_rat"]["splits"][split]["record_count"]
+            for split in ("train", "dev", "test")
+        },
+        "svamp_held_out_verified_count": len(svamp_rows),
+        "privacy_signal_count": manifest["review_artifacts"]["privacy_signal_count"],
+        "rationale_mismatch_count": manifest["review_artifacts"]["rationale_answer_mismatch_count"],
+        "aqua_quality_screen_state": manifest["quality_screen"]["approval_state"],
+        "rights_scope_review_required": True,
+    }
+
+
 def build_candidate_package(
     *,
     loc_zip: Path,
