@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -89,6 +90,14 @@ def _normalise_options(value: Any) -> tuple[list[str], list[str]]:
     if tuple(labels) != ("A", "B", "C", "D", "E"):
         raise AquaStagingError("option labels must be ordered A through E")
     return labels, texts
+
+
+def _normalise_question(value: str) -> str:
+    text = unicodedata.normalize("NFKC", value).casefold()
+    text = re.sub(r"\\s+([,.;:!?])", r"\\1", text)
+    text = re.sub(r"([,.;:!?])(?=\\S)", r"\\1 ", text)
+    text = " ".join(text.split()).strip()
+    return re.sub(r"[.,;:!?]+$", "", text).strip()
 
 
 def _privacy_flags(values: list[str]) -> list[str]:
@@ -210,14 +219,14 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
 
     # Exclude exact question overlap with evaluation splits from training.
     evaluation_questions = {
-        " ".join(row["question"].casefold().split())
+        _normalise_question(row["question"])
         for split in ("validation", "test")
         for row in split_rows[split]
     }
     train_overlap_ids = []
     train_groups: dict[str, list[dict[str, Any]]] = {}
     for row in split_rows["train"]:
-        normalized_question = " ".join(row["question"].casefold().split())
+        normalized_question = _normalise_question(row["question"])
         if normalized_question in evaluation_questions:
             train_overlap_ids.append(row["id"])
             continue
