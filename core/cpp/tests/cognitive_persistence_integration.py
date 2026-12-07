@@ -105,6 +105,51 @@ def main() -> int:
         assert context_belief["revision"] == 3
         assert context_belief["epistemic_status"] == "provisional"
 
+        # The same durable cognitive store must also learn which strategy works
+        # for this context from attributable outcome experiences across processes.
+        strategy_success_experience = json.loads(run(
+            executable, "experience", "record", db, "strategy_evaluation",
+            "evaluation:inspect-success", "0",
+            "The inspect strategy correctly identified the sensor fault.",
+        ))["experience_id"]
+        strategy_failure_experience = json.loads(run(
+            executable, "experience", "record", db, "strategy_evaluation",
+            "evaluation:trust-failure", "0",
+            "The trust-sensor strategy failed after contradictory inspection.",
+        ))["experience_id"]
+
+        first_choice = json.loads(run(
+            executable, "strategy", "choose", db, "context:sensor-door",
+            "strategy:inspect", "strategy:trust-sensor",
+        ))
+        assert first_choice["strategy_ref"] == "strategy:inspect"
+        assert first_choice["selection_basis"] == "untried"
+        json.loads(run(
+            executable, "strategy", "outcome", db, first_choice["prediction_id"],
+            strategy_success_experience, "success",
+        ))
+
+        second_choice = json.loads(run(
+            executable, "strategy", "choose", db, "context:sensor-door",
+            "strategy:inspect", "strategy:trust-sensor",
+        ))
+        assert second_choice["strategy_ref"] == "strategy:trust-sensor"
+        assert second_choice["selection_basis"] == "untried"
+        json.loads(run(
+            executable, "strategy", "outcome", db, second_choice["prediction_id"],
+            strategy_failure_experience, "failure",
+        ))
+
+        learned_choice = json.loads(run(
+            executable, "strategy", "choose", db, "context:sensor-door",
+            "strategy:inspect", "strategy:trust-sensor",
+        ))
+        assert learned_choice["strategy_ref"] == "strategy:inspect"
+        assert learned_choice["selection_basis"] == "ucb1"
+        assert learned_choice["trials"] == 1
+        assert learned_choice["successes"] == 1
+        assert abs(learned_choice["posterior_success_probability"] - (2.0 / 3.0)) < 1e-12
+
         print(json.dumps({
             "schema_version": "aurions.cognitive-persistence-e2e.v1",
             "experience_id": experience_id,
@@ -114,6 +159,8 @@ def main() -> int:
             "belief_revision_count": len(persisted_belief["revisions"]),
             "final_epistemic_status": context_belief["epistemic_status"],
             "memory_experience_count": len(memory_ids),
+            "strategy_selected_after_feedback": learned_choice["strategy_ref"],
+            "strategy_posterior_after_feedback": learned_choice["posterior_success_probability"],
         }, sort_keys=True))
     return 0
 
