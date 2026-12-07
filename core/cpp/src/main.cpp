@@ -1469,7 +1469,19 @@ int run_cognition(int argc, char** argv) {
             << ",\"content\":\"" << json_escape(experience.content)
             << "\",\"source_type\":\"" << json_escape(experience.source_type)
             << "\",\"provenance_ref\":\"" << json_escape(experience.provenance_ref)
-            << "\",\"sensitivity\":" << experience.sensitivity << "}";
+            << ",\"sensitivity\":" << experience.sensitivity
+            << ",\"representations\":[";
+        for (std::size_t j = 0; j < item.representations.size(); ++j) {
+            if (j != 0) std::cout << ",";
+            const auto& representation = item.representations[j];
+            std::cout << "{\"representation_id\":\"" << representation.id
+                << "\",\"representation_type\":\"" << json_escape(representation.representation_type)
+                << "\",\"content_json\":\"" << json_escape(representation.content_json)
+                << "\",\"method\":\"" << json_escape(representation.method)
+                << "\",\"uncertainty_json\":\"" << json_escape(representation.uncertainty_json)
+                << "\"}";
+        }
+        std::cout << "]}";
     }
     std::cout << "],\"beliefs\":[";
     for (std::size_t i = 0; i < relevant_beliefs.size(); ++i) {
