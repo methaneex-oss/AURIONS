@@ -146,6 +146,14 @@ def exclude_training_near_duplicates(source_dir: Path, audit_path: Path) -> int:
                 }
     train_path = source_dir / "train.jsonl"
     rows = _load_split(train_path, "train")
+    rows_by_id = {row["id"]: row for row in rows}
+    for record_id, evidence in excluded.items():
+        current = rows_by_id.get(record_id)
+        if current is None:
+            raise CommonsenseQAAuditError(f"stale near-duplicate audit references missing train record {record_id}")
+        current_digest = hashlib.sha256(current["question"].encode("utf-8")).hexdigest()
+        if current_digest != evidence["question_sha256"]:
+            raise CommonsenseQAAuditError(f"stale near-duplicate audit question digest mismatch for {record_id}")
     retained = [row for row in rows if row["id"] not in excluded]
     if not retained:
         raise CommonsenseQAAuditError("near-duplicate exclusion would remove every training record")
