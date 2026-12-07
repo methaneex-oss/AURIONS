@@ -64,7 +64,12 @@ jobs:
           python -m unittest discover -s ml/python/tests -p test_aqua_rat_quality_audit.py -v
           python ml/python/aurions_ml/aqua_rat_quality_audit.py \
             --source-dir artifacts/aqua-rat \
-            --output artifacts/aqua-rat/quality-audit.json
+            --output artifacts/aqua-rat/quality-audit-initial.json
+          python ml/python/aurions_ml/aqua_rat_quality_audit.py \
+            --source-dir artifacts/aqua-rat \
+            --output artifacts/aqua-rat/quality-audit.json \
+            --exclude-training-near-duplicates \
+            --audit-input artifacts/aqua-rat/quality-audit-initial.json
 
       - name: Publish quarantined AQuA-RAT source artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
