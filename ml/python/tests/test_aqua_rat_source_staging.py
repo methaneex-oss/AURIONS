@@ -82,27 +82,27 @@ class AquaRatStagingTests(unittest.TestCase):
             staging.stage_aqua_rat(self.source, self.output, revision="other")
 
     def test_excludes_conflicting_duplicate_questions(self):
-        self.rows["train"].append(record(self.rows["train"][0]["question"], answer="B"))
+        self.rows["train.json"].append(record(self.rows["train.json"][0]["question"], answer="B"))
         self._write_sources()
         manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
         self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
         self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 2)
 
     def test_removes_train_question_overlapping_blind_test(self):
-        self.rows["train"][0]["question"] = self.rows["test"][0]["question"]
+        self.rows["train.json"][0]["question"] = self.rows["test.json"][0]["question"]
         self._write_sources()
         manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
         self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
         self.assertEqual(manifest["splits"]["train"]["train_eval_overlap_removed_count"], 1)
 
     def test_rejects_malformed_validation_instead_of_changing_eval_split(self):
-        self.rows["validation"][0]["options"] = ["A) only one option"]
+        self.rows["dev.json"][0]["options"] = ["A) only one option"]
         self._write_sources()
         with self.assertRaisesRegex(staging.AquaStagingError, "validation split contains malformed"):
             staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
 
     def test_rejects_pii_in_blind_test(self):
-        self.rows["test"][0]["question"] = "Contact me at private.person@example.org"
+        self.rows["test.json"][0]["question"] = "Contact me at private.person@example.org"
         self._write_sources()
         with self.assertRaisesRegex(staging.AquaStagingError, "evaluation record"):
             staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
@@ -114,7 +114,7 @@ class AquaRatStagingTests(unittest.TestCase):
             staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
 
     def test_excludes_training_rows_without_rationales(self):
-        self.rows["train"][0]["rationale"] = ""
+        self.rows["train.json"][0]["rationale"] = ""
         self._write_sources()
         manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
         self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
