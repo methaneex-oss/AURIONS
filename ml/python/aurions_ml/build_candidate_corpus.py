@@ -327,6 +327,7 @@ def build_candidate_package(
     wikidata_zip: Path,
     openalex_zip: Path,
     oasst_zip: Path,
+    reasoning_zip: Path,
     output_dir: Path,
     inputs_manifest: Path | None = None,
 ) -> dict[str, Any]:
@@ -344,6 +345,7 @@ def build_candidate_package(
         "wikidata": _zip(Path(wikidata_zip)),
         "openalex": _zip(Path(openalex_zip)),
         "oasst1": _zip(Path(oasst_zip)),
+        "reasoning": _zip(Path(reasoning_zip)),
     }
     input_artifacts = {}
     for name, path in (
@@ -353,6 +355,7 @@ def build_candidate_package(
         ("wikidata", wikidata_zip),
         ("openalex", openalex_zip),
         ("oasst1", oasst_zip),
+        ("reasoning", reasoning_zip),
     ):
         raw = Path(path).read_bytes()
         input_artifacts[name] = {"zip_sha256": _sha256(raw), "zip_size_bytes": len(raw)}
@@ -630,6 +633,15 @@ def build_candidate_package(
             quality_raw = _entry(oasst, f"quality-screen-{split}.json")
             _copy_evidence(output, f"quality-reports/oasst1-{split}.json", quality_raw)
 
+        # AQuA-RAT math reasoning and SVAMP evaluation-only challenge set.
+        reasoning_summary = _append_reasoning_source_candidates(
+            archives["reasoning"],
+            output=output,
+            candidates=candidates,
+            sources=sources,
+            rights_evidence=rights_evidence,
+        )
+
         # Preserve source manifests and original input artifact hashes.
         for name, archive in archives.items():
             manifest_name = (
@@ -761,9 +773,10 @@ def build_candidate_package(
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "corpus": "AURIONS Foundation Corpus v1",
         "language_scope": ["en"],
-        "source_policy": "only candidate sources with captured public-domain/CC0/MIT/Apache-2.0 evidence; independent review and owner authorization pending",
+        "source_policy": "candidate sources with captured repository/source license evidence; dataset-content rights scope, independent review and owner authorization remain pending",
         "input_artifacts": input_artifacts,
         "source_inventory": source_summary,
+        "reasoning_source_staging": reasoning_summary,
         "rights_evidence": rights_evidence,
         "splits": {
             split: {
@@ -811,6 +824,9 @@ def build_candidate_package(
             "OpenAlex and Wikidata pilots are small/non-random metadata samples, not general language corpora.",
             "LOC is one historical book; author/edition/third-party contributions and historical bias need human review.",
             "StrategyQA official test is unlabeled; blind evaluation cannot use invented gold answers.",
+            "AQuA-RAT is a math-heavy reasoning supplement, not broad-domain coverage; its repository license notice does not independently settle dataset-content rights scope.",
+            "AQuA-RAT staging excluded 13,413 records in conflicting-answer duplicate groups, 6,319 same-answer duplicate copies, 5 OCR-corrupted rows, 16 cross-split duplicate occurrences and 10 terminal rationale/label mismatches; 13 privacy-pattern signals and 80 near-duplicate pairs remain in the review queue, and the SimHash scan is incomplete.",
+            "SVAMP is evaluation-only; 999 of 1,000 annotated equations matched the supplied answer and one mismatch was excluded.",
             "No real-corpus training has been run.",
         ],
     }
@@ -834,6 +850,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--wikidata-zip", required=True, type=Path)
     parser.add_argument("--openalex-zip", required=True, type=Path)
     parser.add_argument("--oasst-zip", required=True, type=Path)
+    parser.add_argument("--reasoning-zip", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--inputs-manifest", type=Path)
     args = parser.parse_args(argv)
@@ -845,6 +862,7 @@ def main(argv: list[str] | None = None) -> int:
             wikidata_zip=args.wikidata_zip,
             openalex_zip=args.openalex_zip,
             oasst_zip=args.oasst_zip,
+            reasoning_zip=args.reasoning_zip,
             output_dir=args.output_dir,
             inputs_manifest=args.inputs_manifest,
         )
