@@ -196,12 +196,12 @@ def exclude_training_near_duplicates(source_dir: Path, audit_input: Path) -> int
         "excluded_count": len(excluded),
         "excluded_records": excluded,
         "evaluation_splits_modified": False,
-    }, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    }, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     sidecar_tmp.replace(sidecar)
 
     train_tmp = train_path.with_suffix(train_path.suffix + ".tmp")
     train_tmp.write_text(
-        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\\n" for row in retained),
+        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in retained),
         encoding="utf-8",
     )
     train_tmp.replace(train_path)
