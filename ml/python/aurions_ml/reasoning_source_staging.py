@@ -400,7 +400,11 @@ def stage_reasoning_sources(
     outputs = {}
     for split, records in candidates.items():
         outputs[split] = write_candidate_jsonl(records, output / f"{split}.jsonl")
-    (output / "aqua-rat-duplicate-review.json").write_text(\n        json.dumps(aqua_duplicate_report, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",\n        encoding="utf-8",\n    )\n    quality_path = output / "quality-screen.json"
+    (output / "aqua-rat-duplicate-review.json").write_text(
+        json.dumps(aqua_duplicate_report, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    quality_path = output / "quality-screen.json"
     quality_path.write_text(
         json.dumps(quality, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
@@ -421,7 +425,8 @@ def stage_reasoning_sources(
                 "license": "Apache-2.0 (explicit repository LICENSE file)",
                 "repository_license_api_metadata": "NOASSERTION; explicit LICENSE text is Apache-2.0",
                 "license_evidence_sha256": _sha256(aqua_license),
-                "readme_sha256": _sha256(aqua_readme),\n                "duplicate_review": aqua_duplicate_report,
+                "readme_sha256": _sha256(aqua_readme),
+                "duplicate_review": aqua_duplicate_report,
                 "splits": {
                     split: {
                         "sha256": _sha256(aqua_raw[split]),
