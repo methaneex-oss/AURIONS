@@ -92,12 +92,19 @@ def _normalise_options(value: Any) -> tuple[list[str], list[str]]:
     return labels, texts
 
 
+QUESTION_TOKEN_RE = re.compile(r"\w+|[^\w\s]", re.UNICODE)
+QUESTION_OPERATOR_TRANSLATION = str.maketrans({
+    "×": "*", "÷": "/", "−": "-", "–": "-", "—": "-",
+    "≤": "<=", "≥": ">=",
+})
+
+
 def _normalise_question(value: str) -> str:
-    text = unicodedata.normalize("NFKC", value).casefold()
-    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
-    text = re.sub(r"([,.;:!?])(?=[^\s,.;:!?])", r"\1 ", text)
-    text = " ".join(text.split()).strip()
-    return re.sub(r"[.,;:!?]+$", "", text).strip()
+    text = unicodedata.normalize("NFKC", value).casefold().translate(QUESTION_OPERATOR_TRANSLATION)
+    tokens = QUESTION_TOKEN_RE.findall(text)
+    while tokens and tokens[-1] in {".", "?", "!", ":", ";"}:
+        tokens.pop()
+    return " ".join(tokens)
 
 
 def _privacy_flags(values: list[str]) -> list[str]:
