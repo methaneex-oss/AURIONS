@@ -1287,10 +1287,8 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
     const std::string question_footer = "\nQ " + query + "\n";
     result.text = "Evidence only; no actions.\n";
     auto append = [&](const std::string& section) {
-        if (result.text.size() + section.size() + question_footer.size() + reserved_suffix_bytes > 8192) {
-            ++result.omitted_budget;
+        if (result.text.size() + section.size() + question_footer.size() + reserved_suffix_bytes > 8192)
             return false;
-        }
         result.text += section;
         return true;
     };
@@ -1306,21 +1304,22 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
         std::ostringstream section;
         section << "O " << experience.provenance_ref
                 << ": " << experience.content << "\n";
-        if (append(section.str())) ++result.included_observations;
+        if (!append(section.str())) {
+            ++result.omitted_budget;
+            result.omitted_representation_budget += item.representations.size();
+            continue;
+        }
+        ++result.included_observations;
         for (const auto& representation : item.representations) {
             std::ostringstream represented;
             represented << "R " << representation.representation_type
                         << " method=" << representation.method
                         << " uncertainty=" << representation.uncertainty_json
                         << ": " << representation.content_json << "\n";
-            if (append(represented.str())) {
-                ++result.included_representations;
-            } else {
-                ++result.omitted_representation_budget;
-            }
+            if (append(represented.str())) ++result.included_representations;
+            else ++result.omitted_representation_budget;
         }
     }
-    append("");
     for (const auto& belief : beliefs) {
         bool has_evidence = false;
         bool public_evidence_only = true;
@@ -1347,6 +1346,7 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
                 << " " << current.evidence_reliability
                 << ": " << belief.proposition << "\n";
         if (append(section.str())) ++result.included_beliefs;
+        else ++result.omitted_budget;
     }
     if (result.text.size() + question_footer.size() + reserved_suffix_bytes > 8192)
         throw std::runtime_error("cognition preview prompt exceeded its byte limit");
