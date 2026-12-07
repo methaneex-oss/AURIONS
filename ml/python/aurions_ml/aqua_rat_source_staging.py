@@ -243,7 +243,8 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
                     "reason": "multiple_non_ascii_letters_english_only_heuristic",
                     "question_sha256": hashlib.sha256(question.encode("utf-8", errors="surrogatepass")).hexdigest(),
                 })
-                continue
+                if split == "train":
+                    continue
             flags = _privacy_flags([question, rationale, *texts])
             if flags:
                 if split in ("validation", "test"):
