@@ -160,6 +160,39 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
         self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
 
+    def test_superscript_is_not_collapsed_into_an_ordinary_digit(self):
+        self.rows["train.json"] = [
+            record("Find x² when x is 3."),
+            record("Find x2 when x is 3."),
+            record("A separate unique problem."),
+        ]
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 3)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 0)
+
+    def test_superscript_and_caret_notation_are_equivalent(self):
+        self.rows["train.json"] = [
+            record("Find x² when x is 3."),
+            record("Find x^2 when x is 3."),
+            record("A separate unique problem."),
+        ]
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
+
+    def test_subscript_is_not_collapsed_into_an_ordinary_digit(self):
+        self.rows["train.json"] = [
+            record("Find a₁ when a is 3."),
+            record("Find a1 when a is 3."),
+            record("A separate unique problem."),
+        ]
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 3)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 0)
+
     def test_fraction_slash_and_ascii_slash_normalize_to_same_question(self):
         self.rows["train.json"] = [
             record("A boat travels 11⁄2 hours downstream and 1 hour upstream."),
