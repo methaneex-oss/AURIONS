@@ -109,14 +109,23 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(rejected[0]["field_names"], ["rationale"])
         self.assertNotIn("Đây", json.dumps(rejected))
 
-    def test_fails_closed_on_non_english_heuristic_in_evaluation(self):
+    def test_preserves_flagged_evaluation_rows_and_marks_split_ineligible(self):
         self.rows["test.json"][0] = record(
             "A clean English question.",
             rationale="SOLUTION: Đây 1 time = T1. Dày 2 time = T2.",
         )
         self._write_sources()
-        with self.assertRaisesRegex(staging.AquaStagingError, "non-English heuristic"):
-            staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertFalse(manifest["splits"]["test"]["evaluation_eligible"])
+        self.assertEqual(
+            manifest["splits"]["test"]["usage"],
+            "quarantined_evaluation_language_review_required",
+        )
+        row = json.loads((self.output / "test.jsonl").read_text().splitlines()[0])
+        self.assertEqual(row["rationale"], "SOLUTION: Đây 1 time = T1. Dày 2 time = T2.")
+        rejected = json.loads((self.output / "language-rejections.json").read_text())
+        self.assertEqual(rejected[0]["record_id"], "test:000001")
+        self.assertFalse(manifest["quality_checks"]["test_evaluation_eligible"])
 
     def test_rejects_unresolved_control_characters_in_training(self):
         self.rows["train.json"][0] = record("A question with an invalid \x00 control character.")
