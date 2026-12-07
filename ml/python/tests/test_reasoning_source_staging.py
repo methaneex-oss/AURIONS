@@ -118,6 +118,23 @@ class ReasoningSourceStagingTests(unittest.TestCase):
             self.assertEqual(len(train), 1)
             self.assertEqual(train[0]["task"], "Clean train question?")
 
+    def test_answer_mismatch_and_privacy_flags_are_reported_not_silently_cleared(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            aqua, svamp = self._sources(root)
+            mismatch = aqua_row("Rationale mismatch question?")
+            mismatch["rationale"] = "The final result is 12. Answer is A."
+            (aqua / "train.json").write_text(json.dumps(mismatch) + "\n", encoding="utf-8")
+            output = root / "out"
+            manifest = stage_reasoning_sources(aqua_source_dir=aqua, svamp_source_dir=svamp, output_dir=output)
+            self.assertEqual(manifest["review_artifacts"]["rationale_answer_mismatch_count"], 1)
+            self.assertEqual(manifest["review_state"]["dataset_admission"], "not_admitted")
+            audit = json.loads((output / "aqua-rat-duplicate-review.json").read_text(encoding="utf-8"))
+            self.assertEqual(audit["rationale_answer_mismatches"][0]["terminal_rationale_option"], "A")
+            privacy = json.loads((output / "privacy-signal-review.json").read_text(encoding="utf-8"))
+            self.assertTrue(all(item["review_state"] == "pending_independent_review" for item in privacy))
+            self.assertTrue(all(item["admission_blocking"] for item in privacy))
+
     def test_rejects_wrong_source_revision(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
