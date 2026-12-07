@@ -100,6 +100,12 @@ if(BUILD_TESTING)
             $<TARGET_FILE:aurions>
     )
     add_test(
+        NAME aurions.cognition.persistent_learning_cycle
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/cognitive_persistence_integration.py
+            $<TARGET_FILE:aurions>
+    )
+    add_test(
         NAME aurions.experience.process_restart
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/experience_store_integration.py
