@@ -319,8 +319,6 @@ def from_aqua_rat(
         normalized_options.append((match.group(1), match.group(2).strip()))
     if {label for label, _ in normalized_options} != set("ABCDE"):
         raise CandidateCorpusError("AQuA-RAT option labels must be exactly A, B, C, D and E")
-    if len({value.casefold() for _, value in normalized_options}) != 5:
-        raise CandidateCorpusError("AQuA-RAT options must be distinct")
     if not isinstance(correct, str) or correct not in set("ABCDE"):
         raise CandidateCorpusError("AQuA-RAT correct option must be A-E")
     if not isinstance(rationale, str) or not rationale.strip():
