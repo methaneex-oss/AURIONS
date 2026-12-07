@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -78,6 +79,45 @@ class CommonsenseQANearDuplicateAuditTests(unittest.TestCase):
             (root / "train.jsonl").write_text(json.dumps(changed[0]) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "digest mismatch"):
                 exclude_training_near_duplicates(root, root / "initial-audit.json")
+
+    def test_rejects_stale_audit_when_evaluation_split_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = [{"id": "tr-1", "question": "A small brown dog runs quickly through the green field near the old stone bridge"}]
+            validation = [{"id": "va-1", "question": "A small brown dog runs quickly across the green field near the old stone bridge"}]
+            test = [{"id": "te-1", "question": "Why do clouds form high above the warm ocean?"}]
+            for name, rows in (("train", train), ("validation", validation), ("test", test)):
+                (root / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+                )
+            audit_commonsenseqa(root, root / "initial-audit.json", threshold=0.5)
+            (root / "validation.jsonl").write_text(
+                json.dumps({"id": "va-1", "question": "changed evaluation record"}) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(RuntimeError, "split digest mismatch for validation"):
+                exclude_training_near_duplicates(root, root / "initial-audit.json")
+
+    def test_rejects_flagged_record_question_hash_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = [{"id": "tr-1", "question": "A small brown dog runs quickly through the green field near the old stone bridge"}]
+            validation = [{"id": "va-1", "question": "A small brown dog runs quickly across the green field near the old stone bridge"}]
+            test = [{"id": "te-1", "question": "Why do clouds form high above the warm ocean?"}]
+            for name, rows in (("train", train), ("validation", validation), ("test", test)):
+                (root / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+                )
+            audit_path = root / "initial-audit.json"
+            audit_commonsenseqa(root, audit_path, threshold=0.5)
+            changed_train = [{"id": "tr-1", "question": "A changed question retains the same record identifier"}]
+            train_path = root / "train.jsonl"
+            train_path.write_text(json.dumps(changed_train[0]) + "\n", encoding="utf-8")
+            audit = json.loads(audit_path.read_text())
+            audit["input_sha256"]["train"] = hashlib.sha256(train_path.read_bytes()).hexdigest()
+            audit_path.write_text(json.dumps(audit), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "question digest mismatch"):
+                exclude_training_near_duplicates(root, audit_path)
 
     def test_rejects_empty_or_invalid_split(self):
         with tempfile.TemporaryDirectory() as directory:
