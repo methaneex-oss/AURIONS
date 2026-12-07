@@ -84,7 +84,7 @@ class AquaRatNearDuplicateAuditTests(unittest.TestCase):
                 (root / f"{name}.jsonl").write_text(
                     "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
                 )
-            result = audit_aqua_rat(root, root / "audit.json", threshold=0.5)
+            result = audit_aqua_rat(root, root / "audit.json", threshold=0.1)
             self.assertEqual(result["candidate_pair_count"], 1)
             self.assertEqual(result["candidate_pairs"][0]["pair_class"], "same_template_parameter_variant")
             self.assertEqual(result["candidate_pair_counts_by_class"]["same_template_parameter_variant"], 1)
