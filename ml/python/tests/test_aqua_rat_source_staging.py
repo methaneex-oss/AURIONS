@@ -118,6 +118,14 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
         self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 0)
 
+    def test_question_punctuation_variants_are_deduplicated(self):
+        variant = record(self.rows["train.json"][0]["question"].rstrip(".") + "?")
+        self.rows["train.json"].append(variant)
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
+
     def test_same_question_with_different_correct_targets_is_excluded(self):
         variant = record(self.rows["train.json"][0]["question"], answer="A")
         variant["options"] = ["A) 11", "B) 22", "C) 33", "D) 44", "E) 55"]
