@@ -1409,8 +1409,9 @@ int run_cognition_chat(int argc, char** argv) {
 
     const std::string query = read_stdin_bounded(4096);
     aurions::ExperienceStore experiences(argv[3]);
+    aurions::RepresentationStore representations(argv[3]);
     aurions::BeliefStore beliefs(argv[3]);
-    aurions::MemoryContextBuilder builder(experiences);
+    aurions::MemoryContextBuilder builder(experiences, representations);
     const auto memory = builder.build(query, 8, 8192);
     const auto relevant_beliefs = beliefs.search(query, 8);
     constexpr std::string_view instruction =
