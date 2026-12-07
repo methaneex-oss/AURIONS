@@ -46,13 +46,26 @@ def _load_source(path: Path, filename: str) -> tuple[bytes, list[dict[str, Any]]
     if git_blob_sha1(raw) != spec["git_blob_sha1"]:
         raise AquaStagingError(f"{filename} Git blob SHA-1 differs from pinned Git tree")
     try:
-        payload = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        if filename in ("LICENSE", "README.md"):
-            return raw, []
-        raise AquaStagingError(f"{filename} is not valid UTF-8 JSON") from error
+        decoded = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise AquaStagingError(f"{filename} is not valid UTF-8 at byte offset {error.start}") from error
+    try:
+        payload = json.loads(decoded)
+    except json.JSONDecodeError as array_error:
+        # The archived release may be represented as JSONL rather than a JSON array.
+        payload = []
+        try:
+            for line_number, line in enumerate(decoded.splitlines(), start=1):
+                if not line.strip():
+                    continue
+                payload.append(json.loads(line))
+        except json.JSONDecodeError as line_error:
+            raise AquaStagingError(
+                f"{filename} is neither a JSON array nor valid JSONL "
+                f"(array error at line {array_error.lineno}; JSONL error at line {line_number})"
+            ) from line_error
     if not isinstance(payload, list):
-        raise AquaStagingError(f"{filename} must contain a JSON array")
+        raise AquaStagingError(f"{filename} must contain a JSON array or JSONL objects")
     if not all(isinstance(item, dict) for item in payload):
         raise AquaStagingError(f"{filename} contains a non-object record")
     return raw, payload
