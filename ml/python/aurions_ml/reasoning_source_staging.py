@@ -190,6 +190,7 @@ def _validate_aqua_splits(
             groups.setdefault(normalized, []).append((index, row))
         prepared[split] = []
         exact_removed = 0
+        same_answer_removed = 0
         conflicting_excluded = 0
         rationale_markers = 0
         rationale_mismatches = 0
@@ -201,24 +202,37 @@ def _validate_aqua_splits(
                     json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
                     for _, row in group
                 }
+                answer_values = set()
+                for _, row in group:
+                    option_values = {}
+                    for option in row["options"]:
+                        match = re.match(r"^([A-E])[)\].:-]\s*(.+)$", option.strip())
+                        option_values[match.group(1)] = _normalized(match.group(2))
+                    answer_values.add(option_values[row["correct"]])
                 if len(signatures) == 1:
                     selected = group[0]
                     exact_removed += len(group) - 1
-                    duplicate_report["within_split"].append({
-                        "split": split,
-                        "question_sha256": _sha256(normalized.encode("utf-8")),
-                        "status": "exact_duplicate_deduplicated_keep_first",
-                        "source_line_numbers": [line for line, _ in group],
-                    })
+                    status = "exact_duplicate_deduplicated_keep_first"
+                elif len(answer_values) == 1:
+                    selected = group[0]
+                    same_answer_removed += len(group) - 1
+                    status = "same_correct_answer_deduplicated_keep_first"
                 else:
                     conflicting_excluded += len(group)
                     duplicate_report["within_split"].append({
                         "split": split,
                         "question_sha256": _sha256(normalized.encode("utf-8")),
-                        "status": "conflicting_duplicate_group_excluded_all",
+                        "status": "conflicting_correct_answer_group_excluded_all",
                         "source_line_numbers": [line for line, _ in group],
                     })
                     continue
+                duplicate_report["within_split"].append({
+                    "split": split,
+                    "question_sha256": _sha256(normalized.encode("utf-8")),
+                    "correct_answer_sha256": _sha256(next(iter(answer_values)).encode("utf-8")),
+                    "status": status,
+                    "source_line_numbers": [line for line, _ in group],
+                })
             line_number, row = selected
             marker = _rationale_marker(row)
             if marker is not None:
@@ -230,6 +244,7 @@ def _validate_aqua_splits(
             "raw_record_count": len(rows),
             "record_count_before_cross_split_exclusion": len(prepared[split]),
             "exact_duplicate_removed_count": exact_removed,
+            "same_correct_answer_duplicate_removed_count": same_answer_removed,
             "conflicting_duplicate_excluded_record_count": conflicting_excluded,
             "rationale_answer_marker_found_count": rationale_markers,
             "rationale_answer_marker_mismatch_count": rationale_mismatches,
