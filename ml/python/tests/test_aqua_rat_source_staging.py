@@ -86,6 +86,38 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertIn("rationale", repair_log[0]["field_digests"])
         self.assertNotIn("fraction", json.dumps(repair_log))
 
+    def test_rejects_unresolved_mojibake_markers_after_repair(self):
+        self.rows["train.json"][0] = record(
+            "A clean English question.",
+            rationale="Ânswer: the source rationale still contains a mojibake marker.",
+        )
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["encoding_screen"]["unresolved_record_rejected_count"], 1)
+        rejected = json.loads((self.output / "encoding-rejections.json").read_text())
+        self.assertEqual(rejected[0]["reason"], "unresolved_control_replacement_or_mojibake_marker")
+
+    def test_rejects_obvious_non_english_rationale_under_english_only_heuristic(self):
+        self.rows["train.json"][0] = record(
+            "A clean English question.",
+            rationale="SOLUTION: Đây 1 time = T1. Dày 2 time = T2.",
+        )
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["language_screen"]["rejected_record_count"], 1)
+        rejected = json.loads((self.output / "language-rejections.json").read_text())
+        self.assertEqual(rejected[0]["field_names"], ["rationale"])
+        self.assertNotIn("Đây", json.dumps(rejected))
+
+    def test_fails_closed_on_non_english_heuristic_in_evaluation(self):
+        self.rows["test.json"][0] = record(
+            "A clean English question.",
+            rationale="SOLUTION: Đây 1 time = T1. Dày 2 time = T2.",
+        )
+        self._write_sources()
+        with self.assertRaisesRegex(staging.AquaStagingError, "non-English heuristic"):
+            staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+
     def test_rejects_unresolved_control_characters_in_training(self):
         self.rows["train.json"][0] = record("A question with an invalid \x00 control character.")
         self._write_sources()
