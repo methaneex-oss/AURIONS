@@ -40,7 +40,7 @@ class AquaRatNearDuplicateAuditTests(unittest.TestCase):
             test = [{"id": "te-1", "question": "A train travels from the station to the city in three hours"}]
             for name, rows in (("train", train), ("validation", validation), ("test", test)):
                 (root / f"{name}.jsonl").write_text(
-                    "".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8"
+                    "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
                 )
             validation_before = (root / "validation.jsonl").read_bytes()
             test_before = (root / "test.jsonl").read_bytes()
@@ -66,11 +66,11 @@ class AquaRatNearDuplicateAuditTests(unittest.TestCase):
                 ("validation", {"id": "va-1", "question": "A small brown dog runs quickly across the green field"}),
                 ("test", {"id": "te-1", "question": "A train travels through the city in three hours"}),
             ):
-                (root / f"{name}.jsonl").write_text(json.dumps(row) + "\\n", encoding="utf-8")
+                (root / f"{name}.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
             audit_path = root / "audit.json"
             audit_aqua_rat(root, audit_path)
             with (root / "train.jsonl").open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps({"id": "tr-2", "question": "New record after audit"}) + "\\n")
+                handle.write(json.dumps({"id": "tr-2", "question": "New record after audit"}) + "\n")
             with self.assertRaisesRegex(AquaRatAuditError, "changed since"):
                 exclude_training_near_duplicates(root, audit_path)
 
