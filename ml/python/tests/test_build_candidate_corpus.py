@@ -360,6 +360,48 @@ class BuildCandidateCorpusTests(unittest.TestCase):
                     output_dir=root / "output",
                 )
 
+    def test_rejects_reasoning_source_artifact_digest_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = list(self._make_inputs(root))
+            with zipfile.ZipFile(inputs[6], "r") as original:
+                files = {name: original.read(name) for name in original.namelist()}
+            files["source-artifacts/aqua-rat/train.json"] = b"tampered reasoning source"
+            _zip(inputs[6], files)
+            with self.assertRaisesRegex(CandidateBuildError, "AQuA-RAT train source artifact: evidence digest mismatch"):
+                build_candidate_package(
+                    loc_zip=inputs[0],
+                    gsm8k_zip=inputs[1],
+                    strategyqa_zip=inputs[2],
+                    wikidata_zip=inputs[3],
+                    openalex_zip=inputs[4],
+                    oasst_zip=inputs[5],
+                    reasoning_zip=inputs[6],
+                    output_dir=root / "output",
+                )
+
+    def test_rejects_reasoning_artifact_that_claims_training_authorization(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = list(self._make_inputs(root))
+            with zipfile.ZipFile(inputs[6], "r") as original:
+                files = {name: original.read(name) for name in original.namelist()}
+            manifest = json.loads(files["staging-manifest.json"])
+            manifest["review_state"]["training_authorized"] = True
+            files["staging-manifest.json"] = json.dumps(manifest).encode()
+            _zip(inputs[6], files)
+            with self.assertRaisesRegex(CandidateBuildError, "required unadmitted state"):
+                build_candidate_package(
+                    loc_zip=inputs[0],
+                    gsm8k_zip=inputs[1],
+                    strategyqa_zip=inputs[2],
+                    wikidata_zip=inputs[3],
+                    openalex_zip=inputs[4],
+                    oasst_zip=inputs[5],
+                    reasoning_zip=inputs[6],
+                    output_dir=root / "output",
+                )
+
     def test_rejects_source_artifact_digest_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
