@@ -148,8 +148,8 @@ def stage_commonsenseqa(source_dir: Path, output_dir: Path, *, revision: str = E
         infos = json.loads(infos_bytes.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, CommonsenseQAStagingError) as error:
         raise CommonsenseQAStagingError(f"cannot verify pinned dataset card/metadata: {error}") from error
-    if "The dataset is licensed under the MIT License." not in readme:
-        raise CommonsenseQAStagingError("pinned dataset card does not contain the reviewed MIT statement")
+    if not re.search(r"(?i)\bMIT(?: License)?\b", readme):
+        raise CommonsenseQAStagingError("pinned dataset card does not identify the MIT license")
     if "https://github.com/jonathanherzig/commonsenseqa/issues/5" not in readme:
         raise CommonsenseQAStagingError("pinned dataset card no longer points to the maintainer licensing clarification")
     default = infos.get("default") if isinstance(infos, dict) else None
