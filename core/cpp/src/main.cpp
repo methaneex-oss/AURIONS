@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <map>
 #include <array>
 #include <algorithm>
 #include <chrono>
@@ -481,6 +482,197 @@ void training_signal_handler(int) {
     });
 }
 
+
+struct WorkerJsonValue {
+    enum class Kind { null_value, boolean, number, string, array, object };
+    Kind kind{Kind::null_value};
+    bool boolean{};
+    std::string string_value;
+    std::vector<WorkerJsonValue> array_value;
+    std::map<std::string, WorkerJsonValue> object_value;
+};
+
+class WorkerJsonParser {
+public:
+    explicit WorkerJsonParser(std::string_view input) : input_(input) {}
+
+    WorkerJsonValue parse() {
+        auto value = parse_value(0);
+        skip_space();
+        if (position_ != input_.size()) fail("trailing data");
+        return value;
+    }
+
+private:
+    std::string_view input_;
+    std::size_t position_{};
+
+    [[noreturn]] static void fail(const char* reason) {
+        throw std::invalid_argument(std::string("invalid worker JSON: ") + reason);
+    }
+
+    void skip_space() {
+        while (position_ < input_.size() &&
+               (input_[position_] == ' ' || input_[position_] == '\n' ||
+                input_[position_] == '\r' || input_[position_] == '\t')) ++position_;
+    }
+
+    bool consume(char expected) {
+        skip_space();
+        if (position_ < input_.size() && input_[position_] == expected) {
+            ++position_;
+            return true;
+        }
+        return false;
+    }
+
+    static void append_utf8(std::string& out, std::uint32_t cp) {
+        if (cp <= 0x7f) out.push_back(static_cast<char>(cp));
+        else if (cp <= 0x7ff) {
+            out.push_back(static_cast<char>(0xc0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+        } else if (cp <= 0xffff) {
+            out.push_back(static_cast<char>(0xe0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+        } else {
+            out.push_back(static_cast<char>(0xf0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3f)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+        }
+    }
+
+    std::uint32_t hex4() {
+        if (position_ + 4 > input_.size()) fail("truncated unicode escape");
+        std::uint32_t value = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char ch = input_[position_++];
+            value <<= 4;
+            if (ch >= '0' && ch <= '9') value |= static_cast<std::uint32_t>(ch - '0');
+            else if (ch >= 'a' && ch <= 'f') value |= static_cast<std::uint32_t>(ch - 'a' + 10);
+            else if (ch >= 'A' && ch <= 'F') value |= static_cast<std::uint32_t>(ch - 'A' + 10);
+            else fail("invalid unicode escape");
+        }
+        return value;
+    }
+
+    std::string parse_string() {
+        skip_space();
+        if (position_ >= input_.size() || input_[position_++] != '"') fail("expected string");
+        std::string result;
+        while (position_ < input_.size()) {
+            const unsigned char ch = static_cast<unsigned char>(input_[position_++]);
+            if (ch == '"') return result;
+            if (ch < 0x20) fail("unescaped control character");
+            if (ch != '\\') {
+                result.push_back(static_cast<char>(ch));
+                continue;
+            }
+            if (position_ >= input_.size()) fail("truncated escape");
+            switch (input_[position_++]) {
+                case '"': result.push_back('"'); break;
+                case '\\': result.push_back('\\'); break;
+                case '/': result.push_back('/'); break;
+                case 'b': result.push_back('\b'); break;
+                case 'f': result.push_back('\f'); break;
+                case 'n': result.push_back('\n'); break;
+                case 'r': result.push_back('\r'); break;
+                case 't': result.push_back('\t'); break;
+                case 'u': {
+                    std::uint32_t cp = hex4();
+                    if (cp >= 0xd800 && cp <= 0xdbff) {
+                        if (position_ + 2 > input_.size() ||
+                            input_[position_] != '\\' || input_[position_ + 1] != 'u')
+                            fail("unpaired high surrogate");
+                        position_ += 2;
+                        const std::uint32_t low = hex4();
+                        if (low < 0xdc00 || low > 0xdfff) fail("invalid low surrogate");
+                        cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00);
+                    } else if (cp >= 0xdc00 && cp <= 0xdfff) fail("unpaired low surrogate");
+                    append_utf8(result, cp);
+                    break;
+                }
+                default: fail("invalid string escape");
+            }
+        }
+        fail("unterminated string");
+    }
+
+    WorkerJsonValue parse_value(unsigned depth) {
+        if (depth > 64) fail("maximum nesting depth exceeded");
+        skip_space();
+        if (position_ >= input_.size()) fail("unexpected end");
+        const char ch = input_[position_];
+        if (ch == '"') {
+            WorkerJsonValue value; value.kind = WorkerJsonValue::Kind::string;
+            value.string_value = parse_string(); return value;
+        }
+        if (ch == '{') {
+            ++position_;
+            WorkerJsonValue value; value.kind = WorkerJsonValue::Kind::object;
+            if (consume('}')) return value;
+            while (true) {
+                const std::string key = parse_string();
+                if (!consume(':')) fail("expected object colon");
+                auto child = parse_value(depth + 1);
+                if (!value.object_value.emplace(key, std::move(child)).second)
+                    fail("duplicate object key");
+                if (consume('}')) return value;
+                if (!consume(',')) fail("expected object comma");
+            }
+        }
+        if (ch == '[') {
+            ++position_;
+            WorkerJsonValue value; value.kind = WorkerJsonValue::Kind::array;
+            if (consume(']')) return value;
+            while (true) {
+                value.array_value.push_back(parse_value(depth + 1));
+                if (consume(']')) return value;
+                if (!consume(',')) fail("expected array comma");
+            }
+        }
+        if (input_.substr(position_, 4) == "true" || input_.substr(position_, 5) == "false") {
+            WorkerJsonValue value; value.kind = WorkerJsonValue::Kind::boolean;
+            value.boolean = input_[position_] == 't';
+            position_ += value.boolean ? 4 : 5; return value;
+        }
+        if (input_.substr(position_, 4) == "null") {
+            position_ += 4; return WorkerJsonValue{};
+        }
+        const std::size_t start = position_;
+        if (input_[position_] == '-') ++position_;
+        if (position_ >= input_.size()) fail("invalid number");
+        if (input_[position_] == '0') ++position_;
+        else {
+            if (input_[position_] < '1' || input_[position_] > '9') fail("invalid value");
+            while (position_ < input_.size() && input_[position_] >= '0' && input_[position_] <= '9') ++position_;
+        }
+        if (position_ < input_.size() && input_[position_] == '.') {
+            ++position_;
+            const auto digits = position_;
+            while (position_ < input_.size() && input_[position_] >= '0' && input_[position_] <= '9') ++position_;
+            if (digits == position_) fail("invalid fraction");
+        }
+        if (position_ < input_.size() && (input_[position_] == 'e' || input_[position_] == 'E')) {
+            ++position_;
+            if (position_ < input_.size() && (input_[position_] == '+' || input_[position_] == '-')) ++position_;
+            const auto digits = position_;
+            while (position_ < input_.size() && input_[position_] >= '0' && input_[position_] <= '9') ++position_;
+            if (digits == position_) fail("invalid exponent");
+        }
+        WorkerJsonValue value; value.kind = WorkerJsonValue::Kind::number;
+        value.string_value = std::string(input_.substr(start, position_ - start));
+        return value;
+    }
+};
+
+const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const char* key) {
+    if (value.kind != WorkerJsonValue::Kind::object) return nullptr;
+    const auto found = value.object_value.find(key);
+    return found == value.object_value.end() ? nullptr : &found->second;
+}
+
 [[nodiscard]] std::string run_training_worker_supervised(
     const std::string& python,
     const std::filesystem::path& module_root,
@@ -808,46 +1000,43 @@ void training_signal_handler(int) {
         throw std::runtime_error("AURIONS training worker failed [task_run_id=" + running.id + "]: " +
             (error_output.empty() ? std::string("no diagnostic output") : error_output.substr(0, 2048)));
     }
-    const std::string checkpoint_uri_marker = "\"uri\": \"artifact://sha256/";
-    const auto checkpoint_uri_position = output.find(checkpoint_uri_marker);
     std::string checkpoint_uri;
-    if (checkpoint_uri_position != std::string::npos) {
-        const auto digest_start = checkpoint_uri_position + checkpoint_uri_marker.size();
-        if (digest_start + 64 <= output.size()) {
-            const std::string digest = output.substr(digest_start, 64);
-            if (valid_sha256(digest) && output.compare(digest_start + 64, 1, "\"") == 0)
-                checkpoint_uri = "artifact://sha256/" + digest;
+    bool valid_result_contract = false;
+    try {
+        const auto document = WorkerJsonParser(output).parse();
+        const auto* schema = worker_json_member(document, "schema_version");
+        const auto* worker_ref = worker_json_member(document, "worker_job_ref");
+        const auto* status = worker_json_member(document, "status");
+        const auto* admission = worker_json_member(document, "admission_id");
+        const auto* training = worker_json_member(document, "training_result");
+        const auto* candidate = training ? worker_json_member(*training, "candidate_status") : nullptr;
+        const auto* activation = training ? worker_json_member(*training, "activation_eligible") : nullptr;
+        const auto* checkpoint = training ? worker_json_member(*training, "checkpoint") : nullptr;
+        const auto* uri = checkpoint ? worker_json_member(*checkpoint, "uri") : nullptr;
+        const auto* digest = checkpoint ? worker_json_member(*checkpoint, "sha256") : nullptr;
+        if (schema && schema->kind == WorkerJsonValue::Kind::string &&
+            schema->string_value == "aurions.training-worker-result.v1" &&
+            worker_ref && worker_ref->kind == WorkerJsonValue::Kind::string &&
+            worker_ref->string_value == running.id &&
+            status && status->kind == WorkerJsonValue::Kind::string &&
+            status->string_value == "completed" &&
+            admission && admission->kind == WorkerJsonValue::Kind::string &&
+            !admission->string_value.empty() &&
+            candidate && candidate->kind == WorkerJsonValue::Kind::string &&
+            candidate->string_value == "quarantined" &&
+            activation && activation->kind == WorkerJsonValue::Kind::boolean &&
+            !activation->boolean &&
+            uri && uri->kind == WorkerJsonValue::Kind::string &&
+            digest && digest->kind == WorkerJsonValue::Kind::string &&
+            valid_sha256(digest->string_value) &&
+            uri->string_value == "artifact://sha256/" + digest->string_value) {
+            checkpoint_uri = uri->string_value;
+            valid_result_contract = true;
         }
+    } catch (const std::invalid_argument&) {
+        valid_result_contract = false;
     }
-    const std::string worker_ref_field = "\"worker_job_ref\": \"" + running.id + "\"";
-    const std::string schema_field = "\"schema_version\": \"aurions.training-worker-result.v1\"";
-    const std::string status_field = "\"status\": \"completed\"";
-    const std::string admission_marker = "\"admission_id\": \"";
-    const auto admission_position = output.find(admission_marker);
-    bool has_admission_id = false;
-    if (admission_position != std::string::npos) {
-        const auto value_start = admission_position + admission_marker.size();
-        const auto value_end = output.find('"', value_start);
-        has_admission_id = value_end != std::string::npos && value_end > value_start;
-    }
-    const std::string checkpoint_digest_marker = "\"sha256\": \"";
-    const auto digest_position = output.find(checkpoint_digest_marker);
-    bool checkpoint_digest_matches_uri = false;
-    if (digest_position != std::string::npos && !checkpoint_uri.empty()) {
-        const auto value_start = digest_position + checkpoint_digest_marker.size();
-        const auto value_end = output.find('"', value_start);
-        checkpoint_digest_matches_uri =
-            value_end != std::string::npos &&
-            output.substr(value_start, value_end - value_start) ==
-                checkpoint_uri.substr(std::string("artifact://sha256/").size());
-    }
-    if (output.find(schema_field) == std::string::npos ||
-        output.find(worker_ref_field) == std::string::npos ||
-        output.find(status_field) == std::string::npos ||
-        !has_admission_id ||
-        output.find("\"candidate_status\": \"quarantined\"") == std::string::npos ||
-        output.find("\"activation_eligible\": false") == std::string::npos ||
-        checkpoint_uri.empty() || !checkpoint_digest_matches_uri) {
+    if (!valid_result_contract) {
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_invalid_result",
             running.id, owner_ref, std::nullopt, "invalid_training_worker_result_contract"));
         throw std::runtime_error("AURIONS training worker returned an invalid result contract");
