@@ -52,10 +52,10 @@ def main() -> int:
         belief_id = belief["belief_id"]
         supported = json.loads(run(
             executable, "belief", "evidence", db, belief_id, experience_id,
-            "supports", "0.9", "1.0",
+            "supports", "0.92", "1.0",
         ))
         assert supported["revisions"][-1]["epistemic_status"] == "supported"
-        assert supported["revisions"][-1]["confidence"] > 0.89
+        assert supported["revisions"][-1]["confidence"] > 0.91
 
         # A contradictory inspection is a new experience, not an overwrite.
         counter = json.loads(run(
