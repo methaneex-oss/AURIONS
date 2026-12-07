@@ -215,6 +215,7 @@ def _validate_aqua_splits(
         conflicting_excluded = 0
         rationale_markers = 0
         rationale_mismatches = 0
+        rationale_mismatch_excluded = 0
         for normalized, group in groups.items():
             if len(group) == 1:
                 selected = group[0]
@@ -260,14 +261,17 @@ def _validate_aqua_splits(
                 rationale_markers += 1
                 if marker != row["correct"]:
                     rationale_mismatches += 1
+                    rationale_mismatch_excluded += 1
                     duplicate_report["rationale_answer_mismatches"].append({
                         "split": split,
                         "source_line_number": line_number,
                         "record_id": "aqua-rat-" + hashlib.sha256(row["question"].strip().encode("utf-8")).hexdigest()[:24],
                         "source_correct_option": row["correct"],
                         "terminal_rationale_option": marker,
+                        "status": "excluded_from_candidate_split_pending_review",
                         "review_required": True,
                     })
+                    continue
             prepared[split].append((line_number, row, normalized))
         metrics[split] = {
             "raw_record_count": len(rows),
@@ -278,7 +282,8 @@ def _validate_aqua_splits(
             "conflicting_duplicate_excluded_record_count": conflicting_excluded,
             "rationale_answer_marker_found_count": rationale_markers,
             "rationale_answer_marker_mismatch_count": rationale_mismatches,
-            "rationale_answer_marker_coverage": round(rationale_markers / max(1, len(prepared[split])), 6),
+            "rationale_answer_marker_mismatch_excluded_record_count": rationale_mismatch_excluded,
+            "rationale_answer_marker_coverage": round(rationale_markers / max(1, len(prepared[split]) + rationale_mismatch_excluded), 6),
             "quality_approval": "pending_independent_review",
         }
 
