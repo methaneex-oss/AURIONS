@@ -129,7 +129,7 @@ class CommonsenseQAStagingTests(unittest.TestCase):
             staging.stage_commonsenseqa(self.source, self.output, revision="fixture-revision")
 
     def test_privacy_rejection_sidecar_does_not_retain_text(self):
-        self.rows["train"][0]["question"] = "Contact me at private.person@example.org"
+        self.rows["train"][0]["question"]["stem"] = "Contact me at private.person@example.org"
         self._write_sources()
         manifest = staging.stage_commonsenseqa(
             self.source, self.output, revision="fixture-revision"
