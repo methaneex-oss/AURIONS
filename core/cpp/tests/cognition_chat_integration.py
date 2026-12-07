@@ -20,7 +20,11 @@ if "simulate provider failure" in prompt.lower():
     raise SystemExit(7)
 marker = "cobalt river"
 private_marker = "violet harbor"
-if prompt.lower().count(marker) >= 2:
+if '"kind":"private_representation_marker"' in prompt.lower():
+    print("PRIVATE_REPRESENTATION_LEAK")
+elif '"kind":"remembered_phrase"' in prompt.lower() and prompt.lower().count(marker) >= 2:
+    print("CONTEXT_AND_REPRESENTATION_PRESENT")
+elif prompt.lower().count(marker) >= 2:
     print("CONTEXT_PRESENT")
 elif prompt.lower().count(private_marker) >= 2:
     print("PRIVATE_CONTEXT_PRESENT")
@@ -66,21 +70,46 @@ def main():
             "Remember this unique phrase: cobalt river.",
         )
         assert first.returncode == 0, first.stderr
-        assert json.loads(first.stdout)["answer"] == "CONTEXT_FILTERED"
+        first_result = json.loads(first.stdout)
+        assert first_result["answer"] == "CONTEXT_FILTERED"
 
-        # A separate process must retrieve the durable prior experience.
+        # A structured interpretation is linked to the source experience.
+        representation = subprocess.run(
+            [executable, "representation", "record", str(database),
+             first_result["user_experience_id"], "semantic_tag",
+             '{"kind":"remembered_phrase","phrase":"cobalt river"}',
+             "fixture_semantic_parser",
+             '{"confidence":0.99,"uncertainty":"synthetic_fixture"}'],
+            capture_output=True, text=True, check=False,
+        )
+        assert representation.returncode == 0, representation.stderr
+
+        # A separate process must retrieve both the experience and its
+        # source-linked representation into the provider's bounded context.
         second = invoke(
             executable, database, fake_python, module_root, config,
-            "What phrase did I ask you to remember: cobalt river?",
+            "What phrase did I ask you to remember?",
         )
         assert second.returncode == 0, second.stderr
-        assert json.loads(second.stdout)["answer"] == "CONTEXT_PRESENT"
+        second_result = json.loads(second.stdout)
+        assert second_result["answer"] == "CONTEXT_AND_REPRESENTATION_PRESENT"
+        assert second_result["included_representations"] >= 1
 
         private = invoke(
             executable, database, fake_python, module_root, config,
             "Private marker violet harbor.", sensitivity=2,
         )
         assert private.returncode == 0, private.stderr
+        private_result = json.loads(private.stdout)
+        private_representation = subprocess.run(
+            [executable, "representation", "record", str(database),
+             private_result["user_experience_id"], "private_tag",
+             '{"kind":"private_representation_marker","value":"violet harbor"}',
+             "fixture_private_parser",
+             '{"confidence":0.8,"uncertainty":"private_fixture"}'],
+            capture_output=True, text=True, check=False,
+        )
+        assert private_representation.returncode == 0, private_representation.stderr
         filtered = invoke(
             executable, database, fake_python, module_root, config,
             "Check private marker violet harbor.", sensitivity=0,
