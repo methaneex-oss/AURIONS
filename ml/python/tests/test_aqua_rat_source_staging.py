@@ -98,6 +98,16 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 1)
         self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 2)
 
+    def test_same_target_rationale_variations_deduplicate_without_answer_conflict(self):
+        self.rows["train.json"].append(
+            record(self.rows["train.json"][0]["question"], answer="A", rationale="An alternate worked explanation.")
+        )
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+        self.assertEqual(manifest["splits"]["train"]["conflicting_duplicate_record_excluded_count"], 0)
+        self.assertEqual(manifest["splits"]["train"]["rationale_variation_group_count"], 1)
+
     def test_removes_train_question_overlapping_blind_test(self):
         self.rows["train.json"][0]["question"] = self.rows["test.json"][0]["question"]
         self._write_sources()
