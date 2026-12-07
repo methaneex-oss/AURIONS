@@ -1172,20 +1172,7 @@ int run_experience(int argc, char** argv) {
                 << "\",\"provenance_ref\":\"" << json_escape(experience.provenance_ref)
                 << "\",\"observed_at_ms\":" << experience.observed_at_ms
                 << ",\"recorded_at_ms\":" << experience.recorded_at_ms
-                << ",\"sensitivity\":" << experience.sensitivity
-            << ",\"representations\":[";
-        for (std::size_t j = 0; j < item.representations.size(); ++j) {
-            if (j != 0) std::cout << ",";
-            const auto& representation = item.representations[j];
-            std::cout << "{\"representation_id\":\"" << representation.id
-                << "\",\"representation_type\":\"" << json_escape(representation.representation_type)
-                << "\",\"content_json\":\"" << json_escape(representation.content_json)
-                << "\",\"method\":\"" << json_escape(representation.method)
-                << "\",\"uncertainty_json\":\"" << json_escape(representation.uncertainty_json)
-                << "\"}";
-        }
-        std::cout << "]}";
-        }
+                << ",\"sensitivity\":" << experience.sensitivity << "}";
         std::cout << "]\n";
         return EXIT_SUCCESS;
     }
