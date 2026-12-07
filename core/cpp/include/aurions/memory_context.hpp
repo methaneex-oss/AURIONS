@@ -1,6 +1,7 @@
 #pragma once
 
 #include "aurions/experience_store.hpp"
+#include "aurions/representation_store.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,7 @@ namespace aurions {
 
 struct MemoryContextItem {
     Experience experience;
+    std::vector<Representation> representations;
     double relevance{};
     std::size_t estimated_bytes{};
 };
@@ -21,6 +23,7 @@ struct MemoryContext {
     std::vector<MemoryContextItem> evidence;
     std::size_t payload_bytes{};
     std::size_t omitted_count{};
+    std::size_t omitted_representation_count{};
 };
 
 // Builds a bounded, provenance-preserving evidence packet for a cognitive
@@ -29,6 +32,9 @@ struct MemoryContext {
 class MemoryContextBuilder final {
 public:
     explicit MemoryContextBuilder(const ExperienceStore& store) noexcept;
+    MemoryContextBuilder(
+        const ExperienceStore& store,
+        const RepresentationStore& representations) noexcept;
 
     [[nodiscard]] MemoryContext build(
         const std::string& query,
@@ -37,6 +43,7 @@ public:
 
 private:
     const ExperienceStore& store_;
+    const RepresentationStore* representations_{};
 };
 
 }  // namespace aurions
