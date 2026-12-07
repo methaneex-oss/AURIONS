@@ -223,6 +223,28 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
         self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
 
+    def test_superscript_letter_is_not_collapsed_into_plain_text(self):
+        self.rows["train.json"] = [
+            record("Find xᵃ when x is 3."),
+            record("Find xa when x is 3."),
+            record("A separate unique problem."),
+        ]
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 3)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 0)
+
+    def test_superscript_letter_and_caret_notation_are_equivalent(self):
+        self.rows["train.json"] = [
+            record("Find xᵃ when x is 3."),
+            record("Find x^a when x is 3."),
+            record("A separate unique problem."),
+        ]
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
+
     def test_subscript_is_not_collapsed_into_an_ordinary_digit(self):
         self.rows["train.json"] = [
             record("Find a₁ when a is 3."),
