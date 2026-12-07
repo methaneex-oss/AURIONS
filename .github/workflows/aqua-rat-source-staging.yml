@@ -45,6 +45,9 @@ jobs:
             https://raw.githubusercontent.com/google-deepmind/AQuA/26b64ed1f22208c6742f47df547dfd65088ec30d/test.json \
             --output _sources/aqua-rat/test.json
 
+      - name: Install pinned source-staging dependencies
+        run: python -m pip install --disable-pip-version-check -r ml/python/requirements-data-staging.txt
+
       - name: Test AQuA-RAT staging gates
         env:
           PYTHONPATH: ml/python
