@@ -175,6 +175,9 @@ def exclude_training_near_duplicates(source_dir: Path, audit_path: Path) -> int:
     train_metrics["candidate_sha256"] = hashlib.sha256(raw).hexdigest()
     train_metrics["near_duplicate_excluded_count"] = removed_count
     manifest["leakage_checks"]["training_near_duplicate_excluded_count"] = removed_count
+    manifest["leakage_checks"]["near_duplicate_screen"] = (
+        "automated lexical screen complete; final candidate pair count zero; independent semantic adjudication pending"
+    )
     manifest["quality_checks"]["near_duplicate_screen"] = (
         "lexical near-duplicate training records excluded; independent semantic adjudication pending"
     )
