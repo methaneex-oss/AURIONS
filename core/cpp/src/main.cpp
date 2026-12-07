@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 #include <map>
+#include <cstdint>
 #include <array>
 #include <algorithm>
 #include <chrono>
