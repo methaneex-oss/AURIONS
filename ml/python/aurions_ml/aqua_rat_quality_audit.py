@@ -6,11 +6,14 @@ import hashlib
 import json
 import re
 import sys
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-TOKEN_RE = re.compile(r"[a-z0-9]+")
+TOKEN_RE = re.compile(r"<=|>=|!=|==|[a-z]+|\\d+(?:\\.\\d+)?|[+\\-*/^=<>()[\\]{}%.,:;?]")
+MATH_OPERATOR_RE = re.compile(r"<=|>=|!=|==|[+\\-*/^=<>≤≥×÷−]")
+OPERATOR_TRANSLATION = str.maketrans({"×": "*", "÷": "/", "−": "-", "–": "-", "—": "-", "≤": "<=", "≥": ">="})
 DEFAULT_THRESHOLD = 0.80
 MAX_POSTINGS = 20
 MIN_SHARED_SHINGLES = 2
@@ -44,8 +47,16 @@ def _load_split(path: Path, split: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _normalised_math_text(question: str) -> str:
+    return unicodedata.normalize("NFKC", question).casefold().translate(OPERATOR_TRANSLATION)
+
+
+def _math_operator_signature(question: str) -> tuple[str, ...]:
+    return tuple(MATH_OPERATOR_RE.findall(_normalised_math_text(question)))
+
+
 def _shingles(question: str) -> set[str]:
-    tokens = TOKEN_RE.findall(question.casefold())
+    tokens = TOKEN_RE.findall(_normalised_math_text(question))
     if len(tokens) < 3:
         return set(tokens)
     return {" ".join(tokens[index:index + 3]) for index in range(len(tokens) - 2)}
@@ -67,6 +78,7 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
                 "split": split,
                 "id": row["id"],
                 "shingles": shingles,
+                "math_operator_signature": _math_operator_signature(row["question"]),
                 "question_sha256": hashlib.sha256(row["question"].encode("utf-8")).hexdigest(),
             })
 
@@ -93,6 +105,11 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
         if shared_shingles < MIN_SHARED_SHINGLES:
             continue
         left, right = records[left_index], records[right_index]
+        # Mathematical operators change problem semantics. Do not label two
+        # algebraically different expressions as near duplicates merely
+        # because a lexical tokenizer discarded +, -, /, ^, or comparison signs.
+        if left["math_operator_signature"] != right["math_operator_signature"]:
+            continue
         union = left["shingles"] | right["shingles"]
         similarity = len(left["shingles"] & right["shingles"]) / len(union)
         if similarity < threshold:
@@ -119,7 +136,7 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
     result = {
         "schema_version": "aurions.aqua-rat-near-duplicate-audit.v1",
         "threshold": threshold,
-        "method": "token 3-shingle Jaccard; ignores shingles with document frequency above 20 and requires at least two shared rare shingles; hard cap 2,000,000 candidate pairs",
+        "method": "Unicode-normalized token 3-shingle Jaccard preserving numeric literals and mathematical operators; requires identical ordered math-operator signatures, ignores shingles with document frequency above 20, requires at least two shared rare shingles; hard cap 2,000,000 candidate pairs",
         "record_count": len(records),
         "input_sha256": input_digests,
         "candidate_pair_count": len(candidates),
