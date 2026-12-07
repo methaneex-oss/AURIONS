@@ -157,7 +157,7 @@ def audit_aqua_rat(source_dir: Path, output_path: Path, *, threshold: float = DE
         if candidate["template_family_sha256"]:
             template_family_counts[candidate["template_family_sha256"]] += 1
     result = {
-        "schema_version": "aurions.aqua-rat-near-duplicate-audit.v1",
+        "schema_version": "aurions.aqua-rat-near-duplicate-audit.v2",
         "threshold": threshold,
         "method": "Unicode-normalized token 3-shingle Jaccard preserving numeric literals and mathematical operators; candidates are classified as same-template parameter variants when numeric literals are masked, otherwise lexical near-duplicate candidates; requires identical ordered math-operator signatures, ignores shingles with document frequency above 20, requires at least two shared rare shingles; hard cap 2,000,000 candidate pairs",
         "record_count": len(records),
@@ -191,7 +191,7 @@ def exclude_training_near_duplicates(source_dir: Path, audit_input: Path) -> int
         audit = json.loads(audit_input.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise AquaRatAuditError(f"cannot read prior near-duplicate audit: {error}") from error
-    if not isinstance(audit, dict) or audit.get("schema_version") != "aurions.aqua-rat-near-duplicate-audit.v1":
+    if not isinstance(audit, dict) or audit.get("schema_version") != "aurions.aqua-rat-near-duplicate-audit.v2":
         raise AquaRatAuditError("prior audit has an unsupported schema")
     expected = audit.get("input_sha256")
     if not isinstance(expected, dict):
