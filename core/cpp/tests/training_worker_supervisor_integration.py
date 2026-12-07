@@ -87,6 +87,10 @@ elif mode == 'overflow':
 elif mode == 'failure':
     print('synthetic worker failure', file=sys.stderr)
     raise SystemExit(7)
+elif mode == 'descendant_cancel':
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+    Path(__file__).with_name('child.pid').write_text(str(child.pid), encoding='utf-8')
+    time.sleep(60)
 elif mode in ('timeout', 'cancel'):
     time.sleep(60)
 else:
@@ -207,6 +211,40 @@ def main():
         assert process.returncode != 0, stdout
         assert "cancel" in stderr.lower(), stderr
         assert rows(cancel_paths[0])[0][0] == "cancelled"
+
+        descendant_paths = prepare(root / "descendant-cancel", "descendant_cancel")
+        process = subprocess.Popen(
+            command(binary, descendant_paths, 30),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        pid_file = descendant_paths[4] / "aurions_ml" / "child.pid"
+        deadline = time.monotonic() + 5
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert pid_file.exists(), "worker did not start its descendant process"
+        child_pid = int(pid_file.read_text(encoding="utf-8"))
+        process.send_signal(signal.SIGINT)
+        stdout, stderr = process.communicate(timeout=10)
+        assert process.returncode != 0, stdout
+        assert "cancel" in stderr.lower(), stderr
+        assert rows(descendant_paths[0])[0][0] == "cancelled"
+
+        # The process-group cancellation must terminate descendants too. A
+        # short-lived zombie is considered terminated; a running/sleeping
+        # descendant after the supervisor exits is a leak.
+        child_terminated = False
+        for _ in range(100):
+            try:
+                stat = Path(f"/proc/{child_pid}/stat").read_text(encoding="utf-8")
+                state = stat.rsplit(")", 1)[1].strip().split()[0]
+                if state == "Z":
+                    child_terminated = True
+                    break
+            except FileNotFoundError:
+                child_terminated = True
+                break
+            time.sleep(0.05)
+        assert child_terminated, f"worker descendant {child_pid} survived process-group cancellation"
 
 
 if __name__ == "__main__":
