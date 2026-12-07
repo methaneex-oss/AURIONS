@@ -76,6 +76,7 @@ def _read_jsonl(path: Path, split: str, expected: dict[str, Any]) -> tuple[bytes
     rows = []
     seen_ids = set()
     seen_questions = set()
+    duplicate_question_ids = []
     for line_number, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             raise CommonsenseQAStagingError(f"{split} contains blank line {line_number}")
@@ -128,13 +129,13 @@ def _read_jsonl(path: Path, split: str, expected: dict[str, Any]) -> tuple[bytes
             normalized_row["answerKey"] = row["answerKey"]
         normalized = " ".join(question.casefold().split())
         if normalized in seen_questions:
-            raise CommonsenseQAStagingError(f"{split} has duplicate normalized question at line {line_number}")
+            duplicate_question_ids.append(record_id)
         seen_ids.add(record_id)
         seen_questions.add(normalized)
         rows.append(normalized_row)
     if len(rows) != expected["expected_rows"]:
         raise CommonsenseQAStagingError(f"{split} record count differs from pinned metadata")
-    return raw, rows
+    return raw, rows, duplicate_question_ids
 
 
 def _privacy_flags(row: dict[str, Any]) -> list[str]:
@@ -179,8 +180,10 @@ def stage_commonsenseqa(source_dir: Path, output_dir: Path, *, revision: str = E
     split_rows: dict[str, list[dict[str, Any]]] = {}
     split_metrics: dict[str, dict[str, Any]] = {}
     rejected_privacy: list[dict[str, str]] = []
+    duplicate_question_ids: dict[str, list[str]] = {}
     for split_name, spec in SPLITS.items():
-        raw, rows = _read_jsonl(source_dir / spec["filename"], split_name, spec)
+        raw, rows, duplicate_ids = _read_jsonl(source_dir / spec["filename"], split_name, spec)
+        duplicate_question_ids[split_name] = duplicate_ids
         clean_rows = []
         for row in rows:
             flags = _privacy_flags(row)
@@ -204,6 +207,7 @@ def stage_commonsenseqa(source_dir: Path, output_dir: Path, *, revision: str = E
             "upstream_record_count": len(rows),
             "candidate_record_count": len(clean_rows),
             "privacy_pattern_rejected_count": len(rows) - len(clean_rows),
+            "duplicate_normalized_question_count": len(duplicate_ids),
             "usage": {
                 "train": "training_candidate_only",
                 "validation": "validation_and_model_selection_only",
@@ -211,21 +215,66 @@ def stage_commonsenseqa(source_dir: Path, output_dir: Path, *, revision: str = E
             }[split_name],
         }
 
+    # Keep evaluation splits intact. Remove any exact question seen in validation/test
+    # from the training candidate, then deduplicate train by question and full target.
+    evaluation_questions = {
+        " ".join(row["question"].casefold().split())
+        for split_name in ("validation", "test")
+        for row in split_rows[split_name]
+    }
+    train_overlap_ids = []
+    train_groups: dict[str, list[dict[str, Any]]] = {}
+    for row in split_rows["train"]:
+        normalized = " ".join(row["question"].casefold().split())
+        if normalized in evaluation_questions:
+            train_overlap_ids.append(row["id"])
+            continue
+        train_groups.setdefault(normalized, []).append(row)
+
+    train_deduplicated = []
+    train_exact_duplicates_removed = 0
+    train_conflicting_duplicate_ids = []
+    for normalized, group in train_groups.items():
+        signatures = {
+            json.dumps(
+                [row["question_concept"], row["choices"], row.get("answerKey")],
+                ensure_ascii=False, sort_keys=True,
+            )
+            for row in group
+        }
+        if len(signatures) == 1:
+            train_deduplicated.append(group[0])
+            train_exact_duplicates_removed += len(group) - 1
+        else:
+            train_conflicting_duplicate_ids.extend(row["id"] for row in group)
+    split_rows["train"] = train_deduplicated
+    split_metrics["train"]["candidate_record_count"] = len(train_deduplicated)
+    split_metrics["train"]["train_eval_overlap_removed_count"] = len(train_overlap_ids)
+    split_metrics["train"]["exact_duplicate_removed_count"] = train_exact_duplicates_removed
+    split_metrics["train"]["conflicting_duplicate_group_record_excluded_count"] = len(train_conflicting_duplicate_ids)
+    if not split_rows["train"]:
+        raise CommonsenseQAStagingError("no training candidates remain after duplicate/leakage controls")
+
+    duplicate_rejections = {
+        "train_evaluation_overlap_ids": train_overlap_ids,
+        "train_conflicting_duplicate_ids": train_conflicting_duplicate_ids,
+        "train_exact_duplicate_question_ids": duplicate_question_ids.get("train", []),
+    }
     all_ids: dict[str, str] = {}
-    all_questions: dict[str, str] = {}
     for split_name, rows in split_rows.items():
         for row in rows:
             if row["id"] in all_ids:
                 raise CommonsenseQAStagingError(
                     f"record id overlap between {all_ids[row['id']]} and {split_name}"
                 )
-            normalized = " ".join(row["question"].casefold().split())
-            if normalized in all_questions:
-                raise CommonsenseQAStagingError(
-                    f"exact normalized question overlap between {all_questions[normalized]} and {split_name}"
-                )
             all_ids[row["id"]] = split_name
-            all_questions[normalized] = split_name
+    validation_questions = {
+        " ".join(row["question"].casefold().split()) for row in split_rows["validation"]
+    }
+    test_questions = {
+        " ".join(row["question"].casefold().split()) for row in split_rows["test"]
+    }
+    validation_test_overlap_count = len(validation_questions & test_questions)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     for split_name, rows in split_rows.items():
@@ -238,6 +287,8 @@ def stage_commonsenseqa(source_dir: Path, output_dir: Path, *, revision: str = E
         temp.replace(target)
     rejected_path = output_dir / "privacy-rejections.json"
     rejected_path.write_text(json.dumps(rejected_privacy, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    duplicate_path = output_dir / "duplicate-rejections.json"
+    duplicate_path.write_text(json.dumps(duplicate_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     for filename, raw in (("README.md", readme_bytes), ("dataset_infos.json", infos_bytes)):
         (output_dir / filename).write_bytes(raw)
 
@@ -276,13 +327,19 @@ def stage_commonsenseqa(source_dir: Path, output_dir: Path, *, revision: str = E
         },
         "leakage_checks": {
             "cross_split_exact_id_overlap": 0,
-            "cross_split_exact_normalized_question_overlap": 0,
+            "train_evaluation_exact_question_overlap_remaining": 0,
+            "train_evaluation_overlap_removed_count": len(train_overlap_ids),
+            "train_exact_duplicate_rows_removed_count": train_exact_duplicates_removed,
+            "train_conflicting_duplicate_rows_excluded_count": len(train_conflicting_duplicate_ids),
+            "validation_test_exact_question_overlap_count": validation_test_overlap_count,
             "near_duplicate_screen": "pending_independent_quality_audit",
             "benchmark_contamination": "pending",
         },
         "quality_checks": {
             "schema_and_choice_integrity": "pass",
             "answer_key_membership": "pass",
+            "training_exact_duplicates": "deduplicated; conflicting targets excluded",
+            "evaluation_split_preservation": "validation/test records retained unchanged except canonical field projection",
             "semantic_answer_verification": "pending",
             "ambiguity_review": "pending",
             "crowd_annotation_quality_review": "pending",
