@@ -53,8 +53,11 @@ def audit_commonsenseqa(source_dir: Path, output_path: Path, *, threshold: float
     if not 0.5 <= threshold <= 1.0:
         raise CommonsenseQAAuditError("threshold must be between 0.5 and 1.0")
     records = []
+    input_digests = {}
     for split in ("train", "validation", "test"):
-        for row in _load_split(source_dir / f"{split}.jsonl", split):
+        split_path = source_dir / f"{split}.jsonl"
+        input_digests[split] = hashlib.sha256(split_path.read_bytes()).hexdigest()
+        for row in _load_split(split_path, split):
             shingles = _shingles(row["question"])
             if not shingles:
                 raise CommonsenseQAAuditError(f"record {row['id']} has no lexical shingles")
@@ -109,6 +112,7 @@ def audit_commonsenseqa(source_dir: Path, output_path: Path, *, threshold: float
         "threshold": threshold,
         "method": "token 3-shingle Jaccard; candidate generation ignores shingles with document frequency above 100",
         "record_count": len(records),
+        "input_sha256": input_digests,
         "candidate_pair_count": len(candidates),
         "candidate_pair_counts_by_type": dict(sorted(counts.items())),
         "candidate_pairs": candidates,
@@ -145,6 +149,14 @@ def exclude_training_near_duplicates(source_dir: Path, audit_path: Path) -> int:
                     "paired_record_id": pair.get("right" if side == "left" else "left", {}).get("id"),
                 }
     train_path = source_dir / "train.jsonl"
+    expected_digests = audit.get("input_sha256")
+    if not isinstance(expected_digests, dict) or set(expected_digests) != {"train", "validation", "test"}:
+        raise CommonsenseQAAuditError("initial audit does not contain all input split digests")
+    for split in ("train", "validation", "test"):
+        current_path = source_dir / f"{split}.jsonl"
+        current_digest = hashlib.sha256(current_path.read_bytes()).hexdigest()
+        if current_digest != expected_digests[split]:
+            raise CommonsenseQAAuditError(f"stale near-duplicate audit split digest mismatch for {split}")
     rows = _load_split(train_path, "train")
     rows_by_id = {row["id"]: row for row in rows}
     for record_id, evidence in excluded.items():
