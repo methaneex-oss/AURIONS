@@ -11,7 +11,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from .aqua_rat_source_staging import QUESTION_OPERATOR_TRANSLATION, QUESTION_SCRIPT_TRANSLATION
+from aurions_ml.aqua_rat_source_staging import QUESTION_OPERATOR_TRANSLATION, QUESTION_SCRIPT_TRANSLATION
 
 TOKEN_RE = re.compile(r"<=|>=|!=|==|\d+(?:\.\d+)?|[a-z]+|[+\-*/^=<>%.,:;?]|\(|\)|\[|\]|\{|\}")
 MATH_OPERATOR_RE = re.compile(r"<=|>=|!=|==|[+\-*/^=<>≤≥×÷−]")
