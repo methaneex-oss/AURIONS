@@ -184,7 +184,7 @@ def _validate_aqua_splits(
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, Any]]:
     metrics: dict[str, dict[str, Any]] = {}
     prepared: dict[str, list[tuple[int, dict[str, Any], str]]] = {}
-    duplicate_report: dict[str, Any] = {"within_split": [], "cross_split": [], "ocr_artifact_exclusions": []}
+    duplicate_report: dict[str, Any] = {"within_split": [], "cross_split": [], "ocr_artifact_exclusions": [], "rationale_answer_mismatches": []}
 
     # Validate every raw record before duplicate handling. Exact duplicate rows
     # are collapsed; same-question records with differing labels/options/rationales
@@ -260,6 +260,14 @@ def _validate_aqua_splits(
                 rationale_markers += 1
                 if marker != row["correct"]:
                     rationale_mismatches += 1
+                    duplicate_report["rationale_answer_mismatches"].append({
+                        "split": split,
+                        "source_line_number": line_number,
+                        "record_id": "aqua-rat-" + hashlib.sha256(row["question"].strip().encode("utf-8")).hexdigest()[:24],
+                        "source_correct_option": row["correct"],
+                        "terminal_rationale_option": marker,
+                        "review_required": True,
+                    })
             prepared[split].append((line_number, row, normalized))
         metrics[split] = {
             "raw_record_count": len(rows),
@@ -441,7 +449,27 @@ def stage_reasoning_sources(
         json.dumps(aqua_duplicate_report, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
     )
-    quality_path = output / "quality-screen.json"
+    privacy_review = []
+    for flag in quality["privacy_flags"]:
+        categories = sorted(flag["signal_counts"])
+        if categories == ["phone_or_numeric_identifier_like"]:
+            assessment = "likely_numeric_pattern_in_math_problem_false_positive"
+        elif categories == ["credential_assignment_like"]:
+            assessment = "likely_ordinary_word_problem_uses_secret_as_noun_false_positive"
+        else:
+            assessment = "unresolved_privacy_signal"
+        privacy_review.append({
+            "record_id": flag["record_id"],
+            "signal_categories": categories,
+            "builder_assessment": assessment,
+            "review_state": "pending_independent_review",
+            "admission_blocking": True,
+        })
+    (output / "privacy-signal-review.json").write_text(
+        json.dumps(privacy_review, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+        quality_path = output / "quality-screen.json"
     quality_path.write_text(
         json.dumps(quality, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
@@ -500,6 +528,12 @@ def stage_reasoning_sources(
             "exact_duplicate_group_count": quality["exact_duplicate_group_count"],
             "near_duplicate_pair_count": quality["near_duplicate_pair_count"],
             "approval_state": quality["approval_state"],
+        },
+        "review_artifacts": {
+            "rationale_answer_mismatch_count": len(aqua_duplicate_report["rationale_answer_mismatches"]),
+            "rationale_answer_mismatch_report": "aqua-rat-duplicate-review.json",
+            "privacy_signal_count": len(privacy_review),
+            "privacy_signal_review_report": "privacy-signal-review.json",
         },
         "review_state": {
             "source_authorization": "not_created",
