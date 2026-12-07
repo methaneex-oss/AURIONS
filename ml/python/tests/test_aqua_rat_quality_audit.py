@@ -74,6 +74,19 @@ class AquaRatNearDuplicateAuditTests(unittest.TestCase):
             with self.assertRaisesRegex(AquaRatAuditError, "changed since"):
                 exclude_training_near_duplicates(root, audit_path)
 
+    def test_math_operator_changes_do_not_count_as_near_duplicates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = [{"id": "tr-1", "question": "If 2x^2 + y^2 = 2xy, then (x - y)^2 ="}]
+            validation = [{"id": "va-1", "question": "If 2x^2 + y^2 = 2xy, then (x + y)^2 ="}]
+            test = [{"id": "te-1", "question": "A train travels from the station to the city in three hours"}]
+            for name, rows in (("train", train), ("validation", validation), ("test", test)):
+                (root / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8"
+                )
+            result = audit_aqua_rat(root, root / "audit.json", threshold=0.5)
+            self.assertEqual(result["candidate_pair_count"], 0)
+
     def test_rejects_empty_split(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
