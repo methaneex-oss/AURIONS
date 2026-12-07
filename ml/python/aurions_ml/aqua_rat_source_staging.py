@@ -28,7 +28,7 @@ OPTION_RE = re.compile(r"^\s*([A-E])\s*\)\s*(.*?)\s*$", re.DOTALL)
 EMAIL_RE = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
 PHONE_RE = re.compile(r"(?<!\w)(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]?\d{4}(?!\w)")
 SSN_RE = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
-MOJIBAKE_MARKER_RE = re.compile(r"(?:Ã|â|Â|ï¿½|�)")
+MOJIBAKE_MARKER_RE = re.compile(r"(?:Ânswer|(?<=[A-Za-z])âs\b|Ã[^\x00-\x7f]|â[^\x00-\x7f]|Â[^\x00-\x7f]|ï¿½|�)")
 
 
 class AquaStagingError(RuntimeError):
