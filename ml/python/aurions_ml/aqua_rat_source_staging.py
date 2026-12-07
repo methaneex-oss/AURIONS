@@ -278,12 +278,19 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             raise AquaStagingError(f"{split} split contains malformed records; refusing to alter evaluation split")
         if split in ("validation", "test") and any(item["split"] == split for item in encoding_rejections):
             raise AquaStagingError(f"{split} split contains unresolved encoding/control characters; refusing to alter evaluation split")
-        if split in ("validation", "test") and any(item["split"] == split for item in language_rejections):
-            raise AquaStagingError(f"{split} split contains non-English heuristic flags; refusing to alter evaluation split")
         if not clean_rows:
             raise AquaStagingError(f"{split} has no valid records after structural/privacy screening")
         split_rows[split] = clean_rows
         duplicate_question_ids[split] = duplicate_ids
+        language_flag_count = sum(1 for item in language_rejections if item["split"] == split)
+        evaluation_eligible = split == "train" or language_flag_count == 0
+        split_usage = {
+            "train": "training_candidate_only",
+            "validation": "validation_and_model_selection_only",
+            "test": "blind_held_out_never_training_or_model_selection",
+        }[split]
+        if split in ("validation", "test") and language_flag_count:
+            split_usage = "quarantined_evaluation_language_review_required"
         split_metrics[split] = {
             "upstream_filename": filename,
             "upstream_bytes": len(raw),
@@ -295,13 +302,10 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "malformed_record_count": sum(1 for item in malformed_rejections if item["split"] == split),
             "missing_rationale_rejected_count": sum(1 for item in missing_rationale_rejections if item["split"] == split),
             "encoding_rejected_count": sum(1 for item in encoding_rejections if item["split"] == split),
-            "language_heuristic_rejected_count": sum(1 for item in language_rejections if item["split"] == split),
+            "language_heuristic_rejected_count": language_flag_count,
+            "evaluation_eligible": evaluation_eligible,
             "duplicate_normalized_prompt_count": len(duplicate_ids),
-            "usage": {
-                "train": "training_candidate_only",
-                "validation": "validation_and_model_selection_only",
-                "test": "blind_held_out_never_training_or_model_selection",
-            }[split],
+            "usage": split_usage,
         }
 
     # Exclude exact question overlap with evaluation splits from training.
@@ -425,8 +429,10 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "repair_sidecar_contains_only_ids_field_names_and_before_after_field_digests": True,
         },
         "language_screen": {
-            "policy": "English-only heuristic: reject records with two or more non-ASCII alphabetic characters in any text field",
+            "policy": "Conservative English-only heuristic: exclude flagged training records; preserve flagged evaluation rows unchanged but mark their split ineligible",
             "rejected_record_count": len(language_rejections),
+            "training_rows_excluded_count": sum(1 for item in language_rejections if item["split"] == "train"),
+            "evaluation_splits_with_flags": sorted({item["split"] for item in language_rejections if item["split"] in ("validation", "test")}),
             "not_a_full_language_identification_model": True,
             "sidecar_contains_only_ids_field_names_reason_codes_and_question_digests": True,
         },
@@ -443,6 +449,8 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "near_duplicate_screen": "pending",
             "semantic_answer_verification": "pending",
             "benchmark_contamination": "pending",
+            "validation_evaluation_eligible": split_metrics["validation"]["evaluation_eligible"],
+            "test_evaluation_eligible": split_metrics["test"]["evaluation_eligible"],
             "ambiguity_review": "pending",
         },
         "review_state": {
