@@ -144,6 +144,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     malformed_rejections = []
     missing_rationale_rejections = []
     encoding_rejections = []
+    encoding_repair_records = []
     encoding_repaired_records = 0
     encoding_repaired_fields = 0
     duplicate_question_ids: dict[str, list[str]] = {}
@@ -187,6 +188,18 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             if changed_fields:
                 encoding_repaired_records += 1
                 encoding_repaired_fields += len(changed_fields)
+                encoding_repair_records.append({
+                    "split": split,
+                    "record_id": record_id,
+                    "field_digests": {
+                        name: {
+                            "before_sha256": hashlib.sha256(original.encode("utf-8", errors="surrogatepass")).hexdigest(),
+                            "after_sha256": hashlib.sha256(repaired.encode("utf-8", errors="surrogatepass")).hexdigest(),
+                        }
+                        for name, original, repaired in zip(field_names, original_fields, repaired_fields)
+                        if original != repaired
+                    },
+                })
             invalid_controls = [
                 name for name, value in zip(field_names, repaired_fields)
                 if any(unicodedata.category(char) == "Cc" and char not in "\n\r\t" for char in value)
@@ -338,6 +351,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     (output_dir / "malformed-rejections.json").write_text(json.dumps(malformed_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "missing-rationale-rejections.json").write_text(json.dumps(missing_rationale_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "encoding-rejections.json").write_text(json.dumps(encoding_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (output_dir / "encoding-repairs.json").write_text(json.dumps(encoding_repair_records, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "duplicate-rejections.json").write_text(json.dumps({
         "train_evaluation_question_overlap_ids": train_overlap_ids,
         "train_conflicting_duplicate_ids": conflicting_ids,
@@ -373,7 +387,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "repaired_record_count": encoding_repaired_records,
             "repaired_field_count": encoding_repaired_fields,
             "unresolved_record_rejected_count": len(encoding_rejections),
-            "sidecar_contains_only_ids_field_names_reason_codes_and_question_digests": True,
+            "repair_sidecar_contains_only_ids_field_names_and_before_after_field_digests": True,
         },
         "quality_checks": {
             "json_schema_and_choice_integrity": "pass_for_retained_records",
