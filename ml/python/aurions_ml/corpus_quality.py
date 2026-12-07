@@ -67,6 +67,52 @@ def _privacy_signals(text: str) -> dict[str, int]:
     }
 
 
+
+def screen_privacy_signals(
+    records: Iterable[Mapping[str, Any]],
+    *,
+    max_records: int = DEFAULT_MAX_RECORDS,
+) -> dict[str, Any]:
+    """Run only the bounded privacy-pattern pass, without SimHash work."""
+    if max_records < 1:
+        raise CorpusQualityError("max_records must be positive")
+    seen_ids: set[str] = set()
+    flags: list[dict[str, Any]] = []
+    count = 0
+    for record in records:
+        count += 1
+        if count > max_records:
+            raise CorpusQualityError("record count exceeds configured privacy scan bound")
+        if not isinstance(record, Mapping):
+            raise CorpusQualityError(f"record {count} is not an object")
+        record_id = record.get("record_id")
+        text = record.get("text")
+        if not isinstance(record_id, str) or not record_id.strip():
+            raise CorpusQualityError(f"record {count} has no stable record_id")
+        if record_id in seen_ids:
+            raise CorpusQualityError(f"duplicate record_id: {record_id}")
+        seen_ids.add(record_id)
+        if not isinstance(text, str) or not text.strip():
+            raise CorpusQualityError(f"record {record_id} has no non-empty text")
+        signals = _privacy_signals(text)
+        if signals:
+            flags.append({
+                "record_id": record_id,
+                "signal_counts": signals,
+                "review_required": True,
+            })
+    return {
+        "schema_version": "aurions.privacy-signal-screen.v1",
+        "record_count": count,
+        "privacy_flagged_record_count": len(flags),
+        "privacy_flags": sorted(flags, key=lambda item: item["record_id"]),
+        "approval_state": "blocked_pending_review" if flags else "screen_only_not_quality_approval",
+        "limitations": [
+            "Regex signals are triage indicators, not comprehensive PII or secret detection.",
+            "A clean result does not establish privacy, sensitive-content, factuality, copyright or licence clearance.",
+        ],
+    }
+
 def _tokens(normalized: str) -> list[str]:
     return re.findall(r"[^\W_]+(?:['’][^\W_]+)?", normalized, flags=re.UNICODE)
 
