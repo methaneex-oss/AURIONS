@@ -94,8 +94,8 @@ def _normalise_options(value: Any) -> tuple[list[str], list[str]]:
 
 def _normalise_question(value: str) -> str:
     text = unicodedata.normalize("NFKC", value).casefold()
-    text = re.sub(r"\\s+([,.;:!?])", r"\\1", text)
-    text = re.sub(r"([,.;:!?])(?=\\S)", r"\\1 ", text)
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
+    text = re.sub(r"([,.;:!?])(?=\S)", r"\1 ", text)
     text = " ".join(text.split()).strip()
     return re.sub(r"[.,;:!?]+$", "", text).strip()
 
