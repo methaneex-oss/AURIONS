@@ -157,7 +157,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             flags = _privacy_flags([question, rationale, *texts])
             if flags:
                 if split in ("validation", "test"):
-                    raise AquaStagingError(f"evaluation record {record_id} triggered privacy screen")
+                    raise AquaStagingError(f"evaluation record {record_id} triggered privacy screen: {flags}")
                 privacy_rejections.append({
                     "split": split, "record_id": record_id,
                     "reason_codes": ",".join(flags),
