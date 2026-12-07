@@ -27,6 +27,53 @@ class AquaRatNearDuplicateAuditTests(unittest.TestCase):
             self.assertEqual((root / "train.jsonl").read_bytes(), before)
             self.assertNotIn("small brown dog", (root / "audit.json").read_text())
 
+    def test_excludes_only_digest_bound_training_cross_split_candidates(self):
+        from aurions_ml.aqua_rat_quality_audit import exclude_training_near_duplicates
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = [
+                {"id": "tr-1", "question": "A small brown dog runs quickly through the green field near the old stone bridge"},
+                {"id": "tr-2", "question": "A mathematician solves a quadratic equation using the discriminant"},
+            ]
+            validation = [{"id": "va-1", "question": "A small brown dog runs quickly through the green field near the old stone bridge"}]
+            test = [{"id": "te-1", "question": "A train travels from the station to the city in three hours"}]
+            for name, rows in (("train", train), ("validation", validation), ("test", test)):
+                (root / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8"
+                )
+            validation_before = (root / "validation.jsonl").read_bytes()
+            test_before = (root / "test.jsonl").read_bytes()
+            audit_path = root / "audit-before.json"
+            audit_aqua_rat(root, audit_path)
+            removed = exclude_training_near_duplicates(root, audit_path)
+            self.assertEqual(removed, 1)
+            remaining = [json.loads(line) for line in (root / "train.jsonl").read_text().splitlines()]
+            self.assertEqual([row["id"] for row in remaining], ["tr-2"])
+            self.assertEqual((root / "validation.jsonl").read_bytes(), validation_before)
+            self.assertEqual((root / "test.jsonl").read_bytes(), test_before)
+            sidecar = json.loads((root / "training-near-duplicate-exclusions.json").read_text())
+            self.assertEqual(sidecar["excluded_count"], 1)
+            self.assertFalse(sidecar["evaluation_splits_modified"])
+
+    def test_refuses_stale_audit_before_training_exclusion(self):
+        from aurions_ml.aqua_rat_quality_audit import AquaRatAuditError, exclude_training_near_duplicates
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, row in (
+                ("train", {"id": "tr-1", "question": "A small brown dog runs quickly through the green field"}),
+                ("validation", {"id": "va-1", "question": "A small brown dog runs quickly across the green field"}),
+                ("test", {"id": "te-1", "question": "A train travels through the city in three hours"}),
+            ):
+                (root / f"{name}.jsonl").write_text(json.dumps(row) + "\\n", encoding="utf-8")
+            audit_path = root / "audit.json"
+            audit_aqua_rat(root, audit_path)
+            with (root / "train.jsonl").open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"id": "tr-2", "question": "New record after audit"}) + "\\n")
+            with self.assertRaisesRegex(AquaRatAuditError, "changed since"):
+                exclude_training_near_duplicates(root, audit_path)
+
     def test_rejects_empty_split(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
