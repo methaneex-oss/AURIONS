@@ -108,13 +108,30 @@ class ReasoningSourceStagingTests(unittest.TestCase):
             with self.assertRaises(ReasoningStagingError):
                 stage_reasoning_sources(aqua_source_dir=aqua, svamp_source_dir=svamp, output_dir=root / "out")
 
-    def test_rejects_cross_split_question_leakage(self):
+    def test_excludes_all_cross_split_question_occurrences_and_reports_them(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             aqua, svamp = self._sources(root)
-            (aqua / "dev.json").write_text(json.dumps(aqua_row("Train question one?")) + "\n", encoding="utf-8")
-            with self.assertRaises(ReasoningStagingError):
-                stage_reasoning_sources(aqua_source_dir=aqua, svamp_source_dir=svamp, output_dir=root / "out")
+            (aqua / "train.json").write_text(
+                json.dumps(aqua_row("Train question one?")) + "\n"
+                + json.dumps(aqua_row("Unique train question four?")) + "\n",
+                encoding="utf-8",
+            )
+            (aqua / "dev.json").write_text(
+                json.dumps(aqua_row("Train question one?", "A")) + "\n"
+                + json.dumps(aqua_row("Unique validation question five?", "C")) + "\n",
+                encoding="utf-8",
+            )
+            output = root / "out"
+            manifest = stage_reasoning_sources(aqua_source_dir=aqua, svamp_source_dir=svamp, output_dir=output)
+            self.assertEqual(len(manifest["sources"]["aqua_rat"]["duplicate_review"]["cross_split"]), 1)
+            self.assertEqual(manifest["sources"]["aqua_rat"]["splits"]["train"]["cross_split_excluded_record_count"], 1)
+            self.assertEqual(manifest["sources"]["aqua_rat"]["splits"]["dev"]["cross_split_excluded_record_count"], 1)
+            train = [json.loads(line) for line in (output / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+            validation = [json.loads(line) for line in (output / "validation.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(train), 1)
+            self.assertEqual(len(validation), 1)
+            self.assertNotEqual(train[0]["task"], validation[0]["task"])
 
     def test_rejects_malformed_aqua_option_labels(self):
         with tempfile.TemporaryDirectory() as directory:
