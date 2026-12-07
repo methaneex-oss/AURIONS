@@ -95,7 +95,7 @@ class AquaRatNearDuplicateAuditTests(unittest.TestCase):
             test = [{"id": "te-1", "question": "A train travels from one city to another"}]
             for name, rows in (("train", train), ("validation", validation), ("test", test)):
                 (root / f"{name}.jsonl").write_text(
-                    "".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8"
+                    "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
                 )
             result = audit_aqua_rat(root, root / "audit.json", threshold=0.5)
             self.assertEqual(result["candidate_pair_count"], 0)
