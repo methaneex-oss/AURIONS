@@ -1,0 +1,325 @@
+"""Stage the original AQuA-RAT files as a quarantined quantitative-reasoning candidate."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+SOURCE_REVISION = "26b64ed1f22208c6742f47df547dfd65088ec30d"
+SOURCE_TREE = "4a9cf24091ab1f000d43a3fc42debfabceaf6f21"
+FILES = {
+    "LICENSE": {"bytes": 552, "git_blob_sha1": "d7e363d0c7bf685f52c5a172d54aca328ca55d90"},
+    "README.md": {"bytes": 1812, "git_blob_sha1": "b49262b8d368c0fb0981478b555fce30bd4afd9c"},
+    "train.json": {"bytes": 47_570_935, "git_blob_sha1": "a805bddefde8d70fdb66ff7ab85a1999bdc3eece"},
+    "dev.json": {"bytes": 132_008, "git_blob_sha1": "cfed85490f72da6bb4d108e040c510d3e0b22d2a"},
+    "test.json": {"bytes": 130_192, "git_blob_sha1": "a62ef3e8bc0446de096c8384a0bf5c99867043b2"},
+}
+SPLITS = {"train": "train.json", "validation": "dev.json", "test": "test.json"}
+OPTION_RE = re.compile(r"^\s*([A-E])\s*\)\s*(.*?)\s*$", re.DOTALL)
+EMAIL_RE = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
+PHONE_RE = re.compile(r"(?<!\w)(?:\+?1[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}(?!\w)")
+SSN_RE = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+
+
+class AquaStagingError(RuntimeError):
+    """AQuA-RAT candidate failed source or quality validation."""
+
+
+def git_blob_sha1(data: bytes) -> str:
+    header = f"blob {len(data)}\0".encode("ascii")
+    return hashlib.sha1(header + data).hexdigest()
+
+
+def _load_source(path: Path, filename: str) -> tuple[bytes, list[dict[str, Any]]]:
+    spec = FILES[filename]
+    try:
+        raw = path.read_bytes()
+    except OSError as error:
+        raise AquaStagingError(f"cannot read {filename}: {error}") from error
+    if len(raw) != spec["bytes"]:
+        raise AquaStagingError(f"{filename} byte size differs from pinned Git tree")
+    if git_blob_sha1(raw) != spec["git_blob_sha1"]:
+        raise AquaStagingError(f"{filename} Git blob SHA-1 differs from pinned Git tree")
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        if filename in ("LICENSE", "README.md"):
+            return raw, []
+        raise AquaStagingError(f"{filename} is not valid UTF-8 JSON") from error
+    if not isinstance(payload, list):
+        raise AquaStagingError(f"{filename} must contain a JSON array")
+    if not all(isinstance(item, dict) for item in payload):
+        raise AquaStagingError(f"{filename} contains a non-object record")
+    return raw, payload
+
+
+def _normalise_options(value: Any) -> tuple[list[str], list[str]]:
+    if not isinstance(value, list) or len(value) != 5:
+        raise AquaStagingError("options must contain exactly five entries")
+    labels, texts = [], []
+    for option in value:
+        if not isinstance(option, str):
+            raise AquaStagingError("option entry must be a string")
+        match = OPTION_RE.match(option)
+        if not match:
+            raise AquaStagingError("option must use an A) through E) prefix")
+        label, text = match.groups()
+        if not text.strip():
+            raise AquaStagingError("option text is empty")
+        labels.append(label)
+        texts.append(text.strip())
+    if tuple(labels) != ("A", "B", "C", "D", "E"):
+        raise AquaStagingError("option labels must be ordered A through E")
+    return labels, texts
+
+
+def _privacy_flags(values: list[str]) -> list[str]:
+    joined = "\n".join(values)
+    flags = []
+    if EMAIL_RE.search(joined):
+        flags.append("email_pattern")
+    if PHONE_RE.search(joined):
+        flags.append("US_phone_pattern")
+    if SSN_RE.search(joined):
+        flags.append("US_SSN_pattern")
+    return flags
+
+
+def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE_REVISION) -> dict[str, Any]:
+    if revision != SOURCE_REVISION:
+        raise AquaStagingError("AQuA-RAT source revision differs from pinned commit")
+    license_bytes = (source_dir / "LICENSE").read_bytes()
+    readme_bytes = (source_dir / "README.md").read_bytes()
+    if git_blob_sha1(license_bytes) != FILES["LICENSE"]["git_blob_sha1"]:
+        raise AquaStagingError("LICENSE Git blob SHA-1 mismatch")
+    if git_blob_sha1(readme_bytes) != FILES["README.md"]["git_blob_sha1"]:
+        raise AquaStagingError("README Git blob SHA-1 mismatch")
+    license_text = license_bytes.decode("utf-8")
+    readme_text = readme_bytes.decode("utf-8")
+    if "Apache License, Version 2.0" not in license_text:
+        raise AquaStagingError("pinned repository LICENSE is not Apache-2.0")
+    if "fully crowdsourced" not in readme_text:
+        raise AquaStagingError("pinned README does not contain expected dataset description")
+
+    split_rows: dict[str, list[dict[str, Any]]] = {}
+    split_metrics: dict[str, dict[str, Any]] = {}
+    privacy_rejections = []
+    malformed_rejections = []
+    missing_rationale_rejections = []
+    duplicate_question_ids: dict[str, list[str]] = {}
+
+    for split, filename in SPLITS.items():
+        raw, records = _load_source(source_dir / filename, filename)
+        clean_rows = []
+        seen_ids = set()
+        seen_questions = set()
+        duplicate_ids = []
+        for index, record in enumerate(records, start=1):
+            required = {"question", "options", "rationale", "correct"}
+            if not required.issubset(record):
+                malformed_rejections.append({"split": split, "source_index": index, "reason": "missing_required_fields"})
+                continue
+            question, rationale, correct = record["question"], record["rationale"], record["correct"]
+            if not isinstance(question, str) or not question.strip() or len(question) > 20_000:
+                malformed_rejections.append({"split": split, "source_index": index, "reason": "invalid_question"})
+                continue
+            if not isinstance(rationale, str):
+                malformed_rejections.append({"split": split, "source_index": index, "reason": "invalid_rationale_type"})
+                continue
+            try:
+                labels, texts = _normalise_options(record["options"])
+            except AquaStagingError as error:
+                malformed_rejections.append({"split": split, "source_index": index, "reason": str(error)})
+                continue
+            answer = str(correct).strip().upper().rstrip(".")
+            if answer not in labels:
+                malformed_rejections.append({"split": split, "source_index": index, "reason": "invalid_correct_label"})
+                continue
+            record_id = f"{split}:{index:06d}"
+            flags = _privacy_flags([question, rationale, *texts])
+            if flags:
+                if split == "test":
+                    raise AquaStagingError(f"blind test record {record_id} triggered privacy screen")
+                privacy_rejections.append({
+                    "split": split, "record_id": record_id,
+                    "reason_codes": ",".join(flags),
+                    "question_sha256": hashlib.sha256(question.encode("utf-8")).hexdigest(),
+                })
+                continue
+            if split == "train" and not rationale.strip():
+                missing_rationale_rejections.append({
+                    "split": split, "record_id": record_id,
+                    "question_sha256": hashlib.sha256(question.encode("utf-8")).hexdigest(),
+                })
+                continue
+            normalized = " ".join(question.casefold().split())
+            if normalized in seen_questions:
+                duplicate_ids.append(record_id)
+            seen_ids.add(record_id)
+            seen_questions.add(normalized)
+            clean_rows.append({
+                "id": record_id,
+                "question": question.strip(),
+                "choices": {"label": labels, "text": texts},
+                "rationale": rationale.strip(),
+                "answerKey": answer,
+                "rationale_quality": "crowdsourced_unverified",
+            })
+        if split == "test" and malformed_rejections:
+            raise AquaStagingError("test split contains malformed records; refusing to alter blind evaluation split")
+        if not clean_rows:
+            raise AquaStagingError(f"{split} has no valid records after structural/privacy screening")
+        split_rows[split] = clean_rows
+        duplicate_question_ids[split] = duplicate_ids
+        split_metrics[split] = {
+            "upstream_filename": filename,
+            "upstream_bytes": len(raw),
+            "upstream_git_blob_sha1": git_blob_sha1(raw),
+            "upstream_sha256": hashlib.sha256(raw).hexdigest(),
+            "upstream_record_count": len(records),
+            "candidate_record_count": len(clean_rows),
+            "privacy_pattern_rejected_count": sum(1 for item in privacy_rejections if item["split"] == split),
+            "malformed_record_count": sum(1 for item in malformed_rejections if item["split"] == split),
+            "missing_rationale_rejected_count": sum(1 for item in missing_rationale_rejections if item["split"] == split),
+            "duplicate_normalized_question_count": len(duplicate_ids),
+            "usage": {
+                "train": "training_candidate_only",
+                "validation": "validation_and_model_selection_only",
+                "test": "blind_held_out_never_training_or_model_selection",
+            }[split],
+        }
+
+    # Exclude exact question overlap with evaluation splits from training.
+    evaluation_questions = {
+        " ".join(row["question"].casefold().split())
+        for split in ("validation", "test")
+        for row in split_rows[split]
+    }
+    train_overlap_ids = []
+    train_groups: dict[str, list[dict[str, Any]]] = {}
+    for row in split_rows["train"]:
+        normalized = " ".join(row["question"].casefold().split())
+        if normalized in evaluation_questions:
+            train_overlap_ids.append(row["id"])
+            continue
+        train_groups.setdefault(normalized, []).append(row)
+    train_clean = []
+    conflicting_ids = []
+    exact_duplicate_count = 0
+    for group in train_groups.values():
+        signatures = {
+            json.dumps([row["choices"], row["answerKey"], row["rationale"]], sort_keys=True)
+            for row in group
+        }
+        if len(signatures) == 1:
+            train_clean.append(group[0])
+            exact_duplicate_count += len(group) - 1
+        else:
+            conflicting_ids.extend(row["id"] for row in group)
+    if not train_clean:
+        raise AquaStagingError("no training records remain after duplicate/leakage controls")
+    split_rows["train"] = train_clean
+    split_metrics["train"]["candidate_record_count"] = len(train_clean)
+    split_metrics["train"]["train_eval_overlap_removed_count"] = len(train_overlap_ids)
+    split_metrics["train"]["exact_duplicate_removed_count"] = exact_duplicate_count
+    split_metrics["train"]["conflicting_duplicate_record_excluded_count"] = len(conflicting_ids)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for split, rows in split_rows.items():
+        path = output_dir / f"{split}.jsonl"
+        temp = path.with_suffix(".jsonl.tmp")
+        temp.write_text(
+            "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows),
+            encoding="utf-8",
+        )
+        temp.replace(path)
+        raw = path.read_bytes()
+        split_metrics[split]["candidate_bytes"] = len(raw)
+        split_metrics[split]["candidate_sha256"] = hashlib.sha256(raw).hexdigest()
+
+    (output_dir / "LICENSE").write_bytes(license_bytes)
+    (output_dir / "README.md").write_bytes(readme_bytes)
+    (output_dir / "privacy-rejections.json").write_text(json.dumps(privacy_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (output_dir / "malformed-rejections.json").write_text(json.dumps(malformed_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (output_dir / "missing-rationale-rejections.json").write_text(json.dumps(missing_rationale_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (output_dir / "duplicate-rejections.json").write_text(json.dumps({
+        "train_evaluation_overlap_ids": train_overlap_ids,
+        "train_conflicting_duplicate_ids": conflicting_ids,
+        "train_duplicate_question_record_ids": duplicate_question_ids.get("train", []),
+    }, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+
+    manifest = {
+        "schema_version": "aurions.aqua-rat-source-staging.v1",
+        "staged_at_utc": datetime.now(timezone.utc).isoformat(),
+        "source": {
+            "dataset": "AQuA-RAT",
+            "repository": "google-deepmind/AQuA",
+            "revision": revision,
+            "tree_sha": SOURCE_TREE,
+            "license": "Apache-2.0",
+            "license_scope": "LICENSE and dataset JSON files are all present in the same pinned upstream repository tree",
+            "homepage": "https://github.com/google-deepmind/AQuA",
+            "paper": "https://arxiv.org/abs/1705.04146",
+            "license_file_sha256": hashlib.sha256(license_bytes).hexdigest(),
+            "readme_sha256": hashlib.sha256(readme_bytes).hexdigest(),
+        },
+        "splits": split_metrics,
+        "privacy_screen": {
+            "patterns": ["email", "US_phone", "US_SSN"],
+            "rejected_count": len(privacy_rejections),
+            "sidecar_contains_only_ids_reason_codes_and_question_digests": True,
+        },
+        "quality_checks": {
+            "json_schema_and_choice_integrity": "pass_for_retained_records",
+            "answer_key_membership": "pass_for_retained_records",
+            "exact_train_evaluation_question_overlap_remaining": 0,
+            "exact_duplicate_training_records_removed": exact_duplicate_count,
+            "conflicting_duplicate_training_records_excluded": len(conflicting_ids),
+            "rationales": "crowdsourced_unverified; independent correctness audit pending",
+            "near_duplicate_screen": "pending",
+            "semantic_answer_verification": "pending",
+            "benchmark_contamination": "pending",
+            "ambiguity_review": "pending",
+        },
+        "review_state": {
+            "rights_screen": "Apache-2.0 repository license candidate pending independent review",
+            "source_authorization": "not_created",
+            "dataset_admission": "not_admitted",
+            "training_authorized": False,
+        },
+    }
+    temp_manifest = output_dir / "staging-manifest.json.tmp"
+    temp_manifest.write_text(json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    temp_manifest.replace(output_dir / "staging-manifest.json")
+    return manifest
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-dir", required=True, type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--revision", default=SOURCE_REVISION)
+    args = parser.parse_args(argv)
+    try:
+        manifest = stage_aqua_rat(args.source_dir, args.output_dir, revision=args.revision)
+    except (AquaStagingError, OSError) as error:
+        print(f"AQuA-RAT staging failed: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps({
+        "splits": {name: {"records": value["candidate_record_count"], "sha256": value["candidate_sha256"]}
+                   for name, value in manifest["splits"].items()},
+        "privacy_rejected": manifest["privacy_screen"]["rejected_count"],
+        "source_authorization": "not_created",
+        "dataset_admission": "not_admitted",
+        "training_authorized": False,
+    }, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
