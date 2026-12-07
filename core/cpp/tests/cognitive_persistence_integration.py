@@ -93,6 +93,14 @@ def main() -> int:
         assert experience_id in memory_ids
         assert counter_id in memory_ids
         assert belief_id in belief_ids
+        context_experience = next(
+            item for item in context["memory_evidence"]
+            if item["experience_id"] == experience_id
+        )
+        context_representation_ids = {
+            item["representation_id"] for item in context_experience["representations"]
+        }
+        assert representation_id in context_representation_ids
         context_belief = next(item for item in context["beliefs"] if item["belief_id"] == belief_id)
         assert context_belief["revision"] == 3
         assert context_belief["epistemic_status"] == "provisional"
