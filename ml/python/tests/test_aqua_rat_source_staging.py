@@ -267,6 +267,17 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
         self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
 
+    def test_number_unit_spacing_variants_are_deduplicated(self):
+        self.rows["train.json"] = [
+            record("A car travels 100 metres in 10 seconds. What is its speed?"),
+            record("A car travels 100metres in 10seconds. What is its speed?"),
+            record("A separate unique problem."),
+        ]
+        self._write_sources()
+        manifest = staging.stage_aqua_rat(self.source, self.output, revision="fixture-revision")
+        self.assertEqual(manifest["splits"]["train"]["candidate_record_count"], 2)
+        self.assertEqual(manifest["splits"]["train"]["exact_duplicate_removed_count"], 1)
+
     def test_currency_spacing_variants_with_conflicting_targets_are_excluded(self):
         question_a = "The length of a rectangular plot is 20 metres more than its breadth. If the cost of fencing the plot @ Rs. 26.50 per metre is Rs. 5300, what is the length of the plot in metres?"
         question_b = "The length of a rectangular plot is 20 metres more than its breadth. If the cost of fencing the plot @Rs.26.50 per metre is Rs.5300, what is the length of the plot in metres?"
