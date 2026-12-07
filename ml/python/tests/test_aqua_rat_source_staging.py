@@ -80,6 +80,11 @@ class AquaRatStagingTests(unittest.TestCase):
         self.assertNotIn("\x81", row["question"] + row["rationale"])
         self.assertEqual(manifest["encoding_screen"]["repaired_record_count"], 1)
         self.assertGreaterEqual(manifest["encoding_screen"]["repaired_field_count"], 2)
+        repair_log = json.loads((self.output / "encoding-repairs.json").read_text())
+        self.assertEqual(repair_log[0]["record_id"], "train:000001")
+        self.assertIn("question", repair_log[0]["field_digests"])
+        self.assertIn("rationale", repair_log[0]["field_digests"])
+        self.assertNotIn("11", json.dumps(repair_log))
 
     def test_rejects_unresolved_control_characters_in_training(self):
         self.rows["train.json"][0] = record("A question with an invalid \x00 control character.")
