@@ -91,11 +91,11 @@ class ReasoningSourceStagingTests(unittest.TestCase):
 
     def test_rationale_marker_uses_only_the_terminal_answer_line(self):
         self.assertEqual(
-            _rationale_marker("Answer E: this option is eliminated.\\nA"),
+            _rationale_marker("Answer E: this option is eliminated.\nA"),
             "A",
         )
         self.assertIsNone(
-            _rationale_marker("Answer D: this option is false.\\n(D) is outside the possible range.")
+            _rationale_marker("Answer D: this option is false.\n(D) is outside the possible range.")
         )
 
     def test_excludes_known_ocr_control_tokens_and_reports_source_lines(self):
@@ -104,7 +104,7 @@ class ReasoningSourceStagingTests(unittest.TestCase):
             aqua, svamp = self._sources(root)
             corrupted = aqua_row("Corrupted question @SS with OCR control tokens?")
             (aqua / "train.json").write_text(
-                json.dumps(corrupted) + "\\n" + json.dumps(aqua_row("Clean train question?")) + "\\n",
+                json.dumps(corrupted) + "\n" + json.dumps(aqua_row("Clean train question?")) + "\n",
                 encoding="utf-8",
             )
             output = root / "out"
