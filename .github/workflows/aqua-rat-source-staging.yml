@@ -1,0 +1,64 @@
+name: AURIONS AQuA-RAT source staging
+
+on:
+  push:
+    branches: ["data/**"]
+    paths:
+      - "ml/python/aurions_ml/aqua_rat_source_staging.py"
+      - "ml/python/tests/test_aqua_rat_source_staging.py"
+      - ".github/workflows/aqua-rat-source-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aqua-rat-source-staging
+  cancel-in-progress: true
+
+jobs:
+  stage-pinned-aqua-rat-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out AURIONS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download pinned original AQuA-RAT repository files
+        run: |
+          mkdir -p _sources/aqua-rat
+          curl --fail --location --retry 2 --max-time 120 \
+            https://raw.githubusercontent.com/google-deepmind/AQuA/26b64ed1f22208c6742f47df547dfd65088ec30d/LICENSE \
+            --output _sources/aqua-rat/LICENSE
+          curl --fail --location --retry 2 --max-time 120 \
+            https://raw.githubusercontent.com/google-deepmind/AQuA/26b64ed1f22208c6742f47df547dfd65088ec30d/README.md \
+            --output _sources/aqua-rat/README.md
+          curl --fail --location --retry 2 --max-time 120 \
+            https://raw.githubusercontent.com/google-deepmind/AQuA/26b64ed1f22208c6742f47df547dfd65088ec30d/train.json \
+            --output _sources/aqua-rat/train.json
+          curl --fail --location --retry 2 --max-time 120 \
+            https://raw.githubusercontent.com/google-deepmind/AQuA/26b64ed1f22208c6742f47df547dfd65088ec30d/dev.json \
+            --output _sources/aqua-rat/dev.json
+          curl --fail --location --retry 2 --max-time 120 \
+            https://raw.githubusercontent.com/google-deepmind/AQuA/26b64ed1f22208c6742f47df547dfd65088ec30d/test.json \
+            --output _sources/aqua-rat/test.json
+
+      - name: Test AQuA-RAT staging gates
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m unittest discover -s ml/python/tests -p test_aqua_rat_source_staging.py -v
+
+      - name: Validate and stage quarantined AQuA-RAT candidate
+        run: |
+          python ml/python/aurions_ml/aqua_rat_source_staging.py \
+            --source-dir _sources/aqua-rat \
+            --output-dir artifacts/aqua-rat
+
+      - name: Publish quarantined AQuA-RAT source artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: aurions-aqua-rat-quarantined-source
+          path: artifacts/aqua-rat/
+          if-no-files-found: error
+          retention-days: 90
