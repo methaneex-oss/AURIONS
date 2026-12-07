@@ -82,3 +82,30 @@ AURIONS remains the cognitive system. Persistent experiences, representations, b
 - PR #50 remains draft/open/unmerged.
 - This branch is a stacked implementation branch based on PR #50; it is not merged into `main`.
 - Independent Reviewer and Blind Fresh Tester requests are required for this new supervisor delta before clearance.
+
+
+## Builder hardening pass — 2026-12-07
+
+**Code/test target:** `d5ed62dba83c2ecd1e6ce03ea25f404892f2675c`
+
+A second self-review found additional failure-path and result-contract gaps in the C++ supervisor. The Builder corrected them:
+
+- `posix_spawn_file_actions_init` and `posix_spawnattr_init` are now handled separately; a partially initialized spawn configuration is cleaned up.
+- Every spawn file-action and attribute configuration call is checked. Any setup failure closes descriptors, records a failed task run, and stops before worker launch.
+- Nonblocking pipe configuration is checked instead of silently continuing with potentially blocking reads.
+- SIGINT and SIGTERM handler installation is checked. A partial signal-handler installation is rolled back, the child process group is terminated, and the task run is marked failed.
+- The worker result check now requires the exact schema version, exact task-run/worker-job reference, completed status, non-empty admission ID, quarantined/non-activatable candidate flags, a content-addressed checkpoint URI, and a checkpoint digest matching the URI digest.
+- Added regression cases for missing admission ID, mismatched worker reference, URI/digest mismatch, stdout overflow, and cancellation of a worker that has spawned a descendant process.
+
+### Exact-head verification
+
+- C++ Core workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47779106062 — all four configurations completed successfully: GCC Ubuntu 22.04, GCC Ubuntu 24.04, GCC ASan+UBSan Ubuntu 24.04, and Clang Ubuntu 24.04. Each ran the CTest suite successfully.
+- Model/training workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/47779106093 — provider runtime, full Python model/training suite, C++ build, quarantined-candidate cognition preview, expanded supervisor lifecycle integration, real synthetic admission/training E2E, checkpoint production, local inference and artifact publication all completed successfully.
+- The expanded supervisor lifecycle test is registered as `aurions.training.worker_supervision`; the exact-head C++ matrix exercised it under GCC, Clang and ASan/UBSan.
+- The synthetic end-to-end training test remains a fixture-only proof of dispatch/admission/training/checkpoint/inference wiring. It does not authorize or represent real-corpus training.
+
+### Current limitations remain
+
+Supervisor crash recovery/reconciliation, retry policy, heartbeat/lease renewal, OS-level CPU/memory quotas, and non-POSIX process supervision remain unimplemented. The result contract is checked against the trusted in-repository worker's serialized output; it is not a general-purpose hostile-process protocol or a substitute for independent security review.
+
+PR #52 remains draft/open/unmerged and stacked on PR #50. Independent Reviewer and Blind Fresh Tester reports for the new exact head are still required. No source authorization, real-data admission, real-corpus training, checkpoint activation, merge, or rebase has occurred.
