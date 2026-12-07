@@ -8,6 +8,8 @@ from pathlib import Path
 from aurions_ml.candidate_corpus import (
     CandidateCorpusError,
     from_gsm8k,
+    from_aqua_rat,
+    from_svamp,
     from_loc_book,
     from_openalex,
     from_strategyqa,
@@ -112,6 +114,71 @@ class CandidateCorpusTests(unittest.TestCase):
         )
         self.assertEqual(record["record_id"], "loc-unk83015035")
         self.assertEqual(record["text"], "A complete source text.")
+
+    def test_aqua_rat_preserves_options_rationale_and_correct_option(self):
+        record = from_aqua_rat(
+            {
+                "question": "What is 3 times 4?",
+                "options": ["A) 7", "B) 12", "C) 9", "D) 16", "E) 24"],
+                "rationale": "Multiply 3 by 4 to obtain 12. Answer is B.",
+                "correct": "B",
+            },
+            source_ref=SOURCE_REF,
+            source_content_sha256=SOURCE_DIGEST,
+            split="train",
+        )
+        self.assertEqual(record["record_type"], "reasoning")
+        self.assertEqual(record["expected_output"], "B: 12")
+        self.assertIn("Worked rationale", record["text"])
+        self.assertIn("B) 12", record["text"])
+        self.assertEqual(record["quality"]["status"], "pending")
+
+    def test_aqua_rat_rejects_duplicate_or_missing_option_labels(self):
+        with self.assertRaises(CandidateCorpusError):
+            from_aqua_rat(
+                {
+                    "question": "Question?",
+                    "options": ["A) 1", "A) 2", "C) 3", "D) 4", "E) 5"],
+                    "rationale": "Reason.",
+                    "correct": "A",
+                },
+                source_ref=SOURCE_REF,
+                source_content_sha256=SOURCE_DIGEST,
+                split="train",
+            )
+
+    def test_svamp_is_held_out_and_preserves_equation_as_evidence(self):
+        record = from_svamp(
+            {
+                "ID": "chal-1",
+                "Body": "There are 12 apples.",
+                "Question": "How many remain after 5 are eaten?",
+                "Equation": "(12.0 - 5.0)",
+                "Answer": 7.0,
+                "Type": "Subtraction",
+            },
+            source_ref=SOURCE_REF,
+            source_content_sha256=SOURCE_DIGEST,
+        )
+        self.assertEqual(record["split"], "held_out")
+        self.assertEqual(record["expected_output"], "7")
+        self.assertEqual(record["reasoning_evidence"], "(12.0 - 5.0)")
+        self.assertIn("structural_robustness", record["domain_tags"])
+
+    def test_svamp_rejects_non_numeric_answer(self):
+        with self.assertRaises(CandidateCorpusError):
+            from_svamp(
+                {
+                    "ID": "chal-2",
+                    "Body": "Body",
+                    "Question": "Question?",
+                    "Equation": "1 + 1",
+                    "Answer": "2",
+                    "Type": "Addition",
+                },
+                source_ref=SOURCE_REF,
+                source_content_sha256=SOURCE_DIGEST,
+            )
 
     def test_candidate_writer_is_deterministic_and_rejects_duplicate_ids(self):
         record = from_gsm8k(
