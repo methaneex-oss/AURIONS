@@ -195,15 +195,12 @@ def _validate_aqua_splits(
         for index, row in enumerate(rows, start=1):
             if not isinstance(row, dict):
                 raise ReasoningStagingError(f"{split} record {index} is not an object")
-            question_text = row.get("question")
-            rationale_text = row.get("rationale")
-            if isinstance(question_text, str) and isinstance(rationale_text, str) and (
-                "@SS" in question_text or "@CC" in question_text or
-                "@SS" in rationale_text or "@CC" in rationale_text
-            ):
+            _validate_aqua_row(row, split, index)
+            question_text = row["question"]
+            rationale_text = row["rationale"]
+            if "@SS" in question_text or "@CC" in question_text or "@SS" in rationale_text or "@CC" in rationale_text:
                 ocr_excluded_lines.append(index)
                 continue
-            _validate_aqua_row(row, split, index)
             normalized = _normalized(row["question"])
             groups.setdefault(normalized, []).append((index, row))
         if ocr_excluded_lines:
