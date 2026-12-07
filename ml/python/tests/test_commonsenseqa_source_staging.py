@@ -13,11 +13,16 @@ from aurions_ml import commonsenseqa_source_staging as staging
 def row(record_id: str, question: str, *, labeled: bool = True):
     result = {
         "id": record_id,
-        "question": question,
-        "question_concept": "concept",
-        "choices": {
-            "label": ["A", "B", "C", "D", "E"],
-            "text": ["one", "two", "three", "four", "five"],
+        "question": {
+            "stem": question,
+            "question_concept": "concept",
+            "choices": [
+                {"label": "A", "text": "one"},
+                {"label": "B", "text": "two"},
+                {"label": "C", "text": "three"},
+                {"label": "D", "text": "four"},
+                {"label": "E", "text": "five"},
+            ],
         },
     }
     if labeled:
