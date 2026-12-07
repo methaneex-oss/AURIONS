@@ -6,6 +6,8 @@ on:
     paths:
       - "ml/python/aurions_ml/commonsenseqa_source_staging.py"
       - "ml/python/tests/test_commonsenseqa_source_staging.py"
+      - "ml/python/aurions_ml/commonsenseqa_quality_audit.py"
+      - "ml/python/tests/test_commonsenseqa_quality_audit.py"
       - ".github/workflows/commonsenseqa-source-staging.yml"
   workflow_dispatch:
 
@@ -57,6 +59,15 @@ jobs:
           python ml/python/aurions_ml/commonsenseqa_source_staging.py \
             --source-dir _sources/commonsenseqa \
             --output-dir artifacts/commonsenseqa
+
+      - name: Audit lexical near duplicates and split contamination candidates
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m unittest discover -s ml/python/tests -p test_commonsenseqa_quality_audit.py -v
+          python ml/python/aurions_ml/commonsenseqa_quality_audit.py \
+            --source-dir artifacts/commonsenseqa \
+            --output artifacts/commonsenseqa/quality-audit.json
 
       - name: Publish quarantined CommonsenseQA source artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
