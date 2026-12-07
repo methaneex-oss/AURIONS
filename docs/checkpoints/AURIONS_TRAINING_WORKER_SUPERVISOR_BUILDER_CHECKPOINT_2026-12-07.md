@@ -109,3 +109,29 @@ A second self-review found additional failure-path and result-contract gaps in t
 Supervisor crash recovery/reconciliation, retry policy, heartbeat/lease renewal, OS-level CPU/memory quotas, and non-POSIX process supervision remain unimplemented. The result contract is checked against the trusted in-repository worker's serialized output; it is not a general-purpose hostile-process protocol or a substitute for independent security review.
 
 PR #52 remains draft/open/unmerged and stacked on PR #50. Independent Reviewer and Blind Fresh Tester reports for the new exact head are still required. No source authorization, real-data admission, real-corpus training, checkpoint activation, merge, or rebase has occurred.
+
+
+## Executable-path hardening — 2026-12-07
+
+**Exact code/test SHA:** `59afd2ea0e68223142f719cf643f85b96ba5c00d`.
+
+A further self-review identified that `posix_spawnp` resolved the caller-supplied Python executable through inherited `PATH`. The supervisor now:
+- Requires Python to be an absolute path to a regular executable file.
+- Uses `posix_spawn` with that exact path; it no longer performs PATH lookup.
+- Supplies a fixed minimal worker `PATH=/usr/bin:/bin`, rather than inheriting the caller's PATH.
+- Rejects a relative executable path before creating a task-run record.
+- Adds a regression test for this preflight rejection.
+
+### Exact-head verification
+
+- C++ Core run https://github.com/methaneex-oss/AURIONS/actions/runs/47779749173: all four matrix jobs SUCCESS (GCC Ubuntu 22.04, GCC Ubuntu 24.04, GCC ASan+UBSan Ubuntu 24.04, Clang Ubuntu 24.04). Each ran **14/14 CTest cases**, including the expanded worker-supervision test.
+- Model/training run https://github.com/methaneex-oss/AURIONS/actions/runs/47779749097: SUCCESS. Provider runtime **19 passed + 18 subtests**; full Python suite **180 passed + 21 subtests**; C++ build/CTest **14/14**; C++ cognition preview, supervised worker lifecycle, synthetic admission/training E2E, checkpoint load, C++ preview and artifact publication all passed.
+- Exact synthetic E2E output:
+  - Task run: `5da81f4d-70b1-4172-aec4-37ff7c5f64f0`
+  - Admission: `5d7327eb-b1cd-47dd-b46c-b36e4ec151dc`
+  - Checkpoint SHA-256: `69eee3df1aeccf151f002cdc85b5667827c65f0b0d828709a2c684922e317cdb`
+  - Validation loss: `31.6984806060791` → `12.743523359298706`
+  - Final held-out loss: `12.667510747909546`
+  - Candidate: `quarantined`; `activation_eligible=false`.
+
+This remains a synthetic fixture run only. No real-source admission, real-corpus training, checkpoint activation, merge or rebase occurred. Supervisor crash recovery, retry, heartbeat/lease, OS resource quotas and non-POSIX support remain explicit limitations.
