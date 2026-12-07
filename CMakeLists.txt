@@ -106,6 +106,12 @@ if(BUILD_TESTING)
             $<TARGET_FILE:aurions>
     )
     add_test(
+        NAME aurions.cognition.persistent_learning_cycle
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/cognitive_persistence_integration.py
+            $<TARGET_FILE:aurions>
+    )
+    add_test(
         NAME aurions.inference.process_preview
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/inference_adapter_integration.py
