@@ -74,6 +74,21 @@ class AquaRatNearDuplicateAuditTests(unittest.TestCase):
             with self.assertRaisesRegex(AquaRatAuditError, "changed since"):
                 exclude_training_near_duplicates(root, audit_path)
 
+    def test_numeric_parameter_variants_are_classified_as_same_template(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = [{"id": "tr-1", "question": "A car travels 100 km in 2 hours. What is its speed?"}]
+            validation = [{"id": "va-1", "question": "A car travels 120 km in 3 hours. What is its speed?"}]
+            test = [{"id": "te-1", "question": "A train travels from the station to the city in three hours"}]
+            for name, rows in (("train", train), ("validation", validation), ("test", test)):
+                (root / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8"
+                )
+            result = audit_aqua_rat(root, root / "audit.json", threshold=0.5)
+            self.assertEqual(result["candidate_pair_count"], 1)
+            self.assertEqual(result["candidate_pairs"][0]["pair_class"], "same_template_parameter_variant")
+            self.assertEqual(result["candidate_pair_counts_by_class"]["same_template_parameter_variant"], 1)
+
     def test_math_operator_changes_do_not_count_as_near_duplicates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
