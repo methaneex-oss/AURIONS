@@ -295,6 +295,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "malformed_record_count": sum(1 for item in malformed_rejections if item["split"] == split),
             "missing_rationale_rejected_count": sum(1 for item in missing_rationale_rejections if item["split"] == split),
             "encoding_rejected_count": sum(1 for item in encoding_rejections if item["split"] == split),
+            "language_heuristic_rejected_count": sum(1 for item in language_rejections if item["split"] == split),
             "duplicate_normalized_prompt_count": len(duplicate_ids),
             "usage": {
                 "train": "training_candidate_only",
@@ -384,6 +385,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     (output_dir / "malformed-rejections.json").write_text(json.dumps(malformed_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "missing-rationale-rejections.json").write_text(json.dumps(missing_rationale_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "encoding-rejections.json").write_text(json.dumps(encoding_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (output_dir / "language-rejections.json").write_text(json.dumps(language_rejections, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "encoding-repairs.json").write_text(json.dumps(encoding_repair_records, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (output_dir / "duplicate-rejections.json").write_text(json.dumps({
         "train_evaluation_question_overlap_ids": train_overlap_ids,
@@ -421,6 +423,12 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             "repaired_field_count": encoding_repaired_fields,
             "unresolved_record_rejected_count": len(encoding_rejections),
             "repair_sidecar_contains_only_ids_field_names_and_before_after_field_digests": True,
+        },
+        "language_screen": {
+            "policy": "English-only heuristic: reject records with two or more non-ASCII alphabetic characters in any text field",
+            "rejected_record_count": len(language_rejections),
+            "not_a_full_language_identification_model": True,
+            "sidecar_contains_only_ids_field_names_reason_codes_and_question_digests": True,
         },
         "quality_checks": {
             "json_schema_and_choice_integrity": "pass_for_retained_records",
@@ -467,6 +475,7 @@ def main(argv: list[str] | None = None) -> int:
         "privacy_rejected": manifest["privacy_screen"]["rejected_count"],
         "encoding_repaired_records": manifest["encoding_screen"]["repaired_record_count"],
         "encoding_rejected": manifest["encoding_screen"]["unresolved_record_rejected_count"],
+        "language_rejected": manifest["language_screen"]["rejected_record_count"],
         "source_authorization": "not_created",
         "dataset_admission": "not_admitted",
         "training_authorized": False,
