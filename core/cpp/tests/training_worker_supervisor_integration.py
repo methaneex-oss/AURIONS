@@ -110,6 +110,11 @@ elif mode == 'descendant_cancel':
     child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
     Path(__file__).with_name('child.pid').write_text(str(child.pid), encoding='utf-8')
     time.sleep(60)
+elif mode == 'leader_exit_descendant':
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+    Path(__file__).with_name('child.pid').write_text(str(child.pid), encoding='utf-8')
+    # Exit successfully while the descendant keeps inherited output pipes open.
+    raise SystemExit(0)
 elif mode in ('timeout', 'cancel'):
     time.sleep(60)
 else:
@@ -229,6 +234,37 @@ def main():
         assert timeout.returncode != 0
         assert "timeout" in timeout.stderr.lower()
         assert rows(timeout_paths[0])[0][0] == "failed"
+
+        leader_exit_paths = prepare(root / "leader-exit-descendant", "leader_exit_descendant")
+        leader_exit_process = subprocess.Popen(
+            command(binary, leader_exit_paths, 1),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        leader_pid_file = leader_exit_paths[4] / "aurions_ml" / "child.pid"
+        leader_deadline = time.monotonic() + 5
+        while not leader_pid_file.exists() and time.monotonic() < leader_deadline:
+            time.sleep(0.02)
+        assert leader_pid_file.exists(), "worker did not start the pipe-holding descendant"
+        leader_child_pid = int(leader_pid_file.read_text(encoding="utf-8"))
+        leader_stdout, leader_stderr = leader_exit_process.communicate(timeout=10)
+        assert leader_exit_process.returncode != 0, leader_stdout
+        assert "timeout" in leader_stderr.lower(), leader_stderr
+        assert rows(leader_exit_paths[0])[0][0] == "failed"
+        leader_child_terminated = False
+        for _ in range(100):
+            try:
+                stat = Path(f"/proc/{leader_child_pid}/stat").read_text(encoding="utf-8")
+                state = stat.rsplit(")", 1)[1].strip().split()[0]
+                if state == "Z":
+                    leader_child_terminated = True
+                    break
+            except FileNotFoundError:
+                leader_child_terminated = True
+                break
+            time.sleep(0.05)
+        assert leader_child_terminated, (
+            f"worker descendant {leader_child_pid} survived after worker leader exited"
+        )
 
         cancel_paths = prepare(root / "cancel", "cancel")
         process = subprocess.Popen(
