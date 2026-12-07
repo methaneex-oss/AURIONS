@@ -87,6 +87,27 @@ class AquaRatNearDuplicateAuditTests(unittest.TestCase):
             result = audit_aqua_rat(root, root / "audit.json", threshold=0.5)
             self.assertEqual(result["candidate_pair_count"], 0)
 
+    def test_superscript_and_plain_digit_are_not_near_duplicate_equivalents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = [{"id": "tr-1", "question": "Find x² when x is 3"}]
+            validation = [{"id": "va-1", "question": "Find x2 when x is 3"}]
+            test = [{"id": "te-1", "question": "A train travels from one city to another"}]
+            for name, rows in (("train", train), ("validation", validation), ("test", test)):
+                (root / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8"
+                )
+            result = audit_aqua_rat(root, root / "audit.json", threshold=0.5)
+            self.assertEqual(result["candidate_pair_count"], 0)
+
+    def test_superscript_and_caret_notation_share_math_identity(self):
+        from aurions_ml.aqua_rat_quality_audit import _normalised_math_text
+
+        self.assertEqual(_normalised_math_text("Find x² when x is 3"),
+                         _normalised_math_text("Find x^2 when x is 3"))
+        self.assertNotEqual(_normalised_math_text("Find x² when x is 3"),
+                            _normalised_math_text("Find x2 when x is 3"))
+
     def test_rejects_empty_split(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
