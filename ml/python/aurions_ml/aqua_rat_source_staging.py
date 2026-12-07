@@ -28,6 +28,7 @@ OPTION_RE = re.compile(r"^\s*([A-E])\s*\)\s*(.*?)\s*$", re.DOTALL)
 EMAIL_RE = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
 PHONE_RE = re.compile(r"(?<!\w)(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]?\d{4}(?!\w)")
 SSN_RE = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+MOJIBAKE_MARKER_RE = re.compile(r"(?:Ã|â|Â|ï¿½|�)")
 
 
 class AquaStagingError(RuntimeError):
@@ -161,6 +162,7 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
     malformed_rejections = []
     missing_rationale_rejections = []
     encoding_rejections = []
+    language_rejections = []
     encoding_repair_records = []
     encoding_repaired_records = 0
     encoding_repaired_fields = 0
