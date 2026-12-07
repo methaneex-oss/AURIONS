@@ -2,6 +2,7 @@ import hashlib
 import math
 from pathlib import Path
 
+import pytest
 import torch
 
 from aurions_ml.model import ByteBPETokenizer, ByteTokenizer, DecoderConfig, DecoderOnlyTransformer
@@ -190,3 +191,26 @@ def test_bpe_metadata_rejects_excessive_token_expansion():
         assert "per-token byte limit" in str(error)
     else:
         raise AssertionError("excessive BPE token expansion was accepted")
+
+
+@pytest.mark.parametrize("field,value", [
+    ("vocab_size", 100_000),
+    ("context_length", 100_000),
+    ("width", 100_000),
+    ("heads", 100_000),
+    ("layers", 100_000),
+    ("feed_forward_width", 100_000),
+    ("width", True),
+    ("context_length", False),
+])
+def test_decoder_config_rejects_unbounded_or_noninteger_architecture_fields(field, value):
+    config = DecoderConfig(**{field: value})
+    with pytest.raises(ValueError):
+        config.validate()
+
+
+def test_decoder_config_accepts_supported_resource_ceiling():
+    DecoderConfig(
+        vocab_size=4096, context_length=2048, width=512,
+        heads=16, layers=8, feed_forward_width=2048,
+    ).validate()

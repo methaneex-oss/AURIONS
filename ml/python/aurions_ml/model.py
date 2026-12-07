@@ -27,14 +27,28 @@ class DecoderConfig:
     dropout: float = 0.0
 
     def validate(self) -> None:
-        if self.vocab_size < 259:
-            raise ValueError("vocab_size must reserve byte, BOS, EOS and PAD IDs")
-        if self.context_length < 2:
-            raise ValueError("context_length must be at least 2")
-        if self.width < 8 or self.heads < 1 or self.width % self.heads:
-            raise ValueError("width must be >= 8 and divisible by heads")
-        if self.layers < 1 or self.feed_forward_width < self.width:
-            raise ValueError("invalid Transformer depth or feed-forward width")
+        # Checkpoint architecture metadata is untrusted input at the preview boundary.
+        # Cap allocations and quadratic attention work for local-device preview workers.
+        integer_fields = {
+            "vocab_size": self.vocab_size,
+            "context_length": self.context_length,
+            "width": self.width,
+            "heads": self.heads,
+            "layers": self.layers,
+            "feed_forward_width": self.feed_forward_width,
+        }
+        if any(type(value) is not int for value in integer_fields.values()):
+            raise ValueError("Transformer architecture fields must be integers")
+        if not 259 <= self.vocab_size <= 4096:
+            raise ValueError("vocab_size must be between 259 and 4096")
+        if not 2 <= self.context_length <= 2048:
+            raise ValueError("context_length must be between 2 and 2048")
+        if not 8 <= self.width <= 512 or not 1 <= self.heads <= 16 or self.width % self.heads:
+            raise ValueError("width must be 8-512 and divisible by 1-16 heads")
+        if not 1 <= self.layers <= 8 or not self.width <= self.feed_forward_width <= 2048:
+            raise ValueError("layers must be 1-8 and feed_forward_width must be width-2048")
+        if isinstance(self.dropout, bool) or not isinstance(self.dropout, (int, float)):
+            raise ValueError("dropout must be numeric")
         if not 0.0 <= self.dropout < 1.0:
             raise ValueError("dropout must be in [0, 1)")
 
