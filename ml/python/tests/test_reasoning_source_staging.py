@@ -31,8 +31,8 @@ def aqua_row(question: str, correct: str = "B") -> dict:
 def svamp_row(record_id: str, equation: str = "(12.0 - 5.0)", answer: float = 7.0) -> dict:
     return {
         "ID": record_id,
-        "Body": "There are 12 apples in a basket.",
-        "Question": "How many remain after 5 are eaten?",
+        "Body": f"There are 12 apples in a basket, scenario {record_id}.",
+        "Question": f"How many remain after 5 are eaten in {record_id}?",
         "Equation": equation,
         "Answer": answer,
         "Type": "Subtraction",
