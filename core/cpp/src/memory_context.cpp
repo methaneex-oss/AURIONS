@@ -87,7 +87,7 @@ MemoryContext MemoryContextBuilder::build(
         // never promoted to independent or verified observations.
         if (representations_ != nullptr) {
             const auto available = representations_->list_for_experience(
-                candidate.experience.id, 100);
+                candidate.experience.id, 8);
             for (const auto& representation : available) {
                 const std::size_t representation_bytes =
                     json_escaped_size(representation.id) +
