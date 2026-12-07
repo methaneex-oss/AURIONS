@@ -262,6 +262,15 @@ def _append_reasoning_source_candidates(
             raise CandidateBuildError("SVAMP candidate provenance/split mismatch")
     if len(svamp_rows) != svamp.get("equation_answer_verified_count"):
         raise CandidateBuildError("SVAMP verified candidate count mismatch")
+    classified_candidate_count = (
+        sum(len(rows) for rows in aqua_candidate_rows.values()) + len(svamp_rows)
+    )
+    expected_candidate_count = sum(
+        manifest.get("candidate_outputs", {}).get(split, {}).get("record_count", -1)
+        for split in _SPLITS
+    )
+    if classified_candidate_count != expected_candidate_count:
+        raise CandidateBuildError("reasoning candidate package contains unclassified or missing records")
     candidates["train"].extend(aqua_candidate_rows["train"])
     candidates["validation"].extend(aqua_candidate_rows["validation"])
     candidates["held_out"].extend(aqua_candidate_rows["held_out"])
