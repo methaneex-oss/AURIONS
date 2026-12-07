@@ -98,7 +98,7 @@ def _normalise_options(value: Any) -> tuple[list[str], list[str]]:
 QUESTION_TOKEN_RE = re.compile(r"\w+|[^\w\s]", re.UNICODE)
 QUESTION_OPERATOR_TRANSLATION = str.maketrans({
     "×": "*", "÷": "/", "−": "-", "–": "-", "—": "-",
-    "≤": "<=", "≥": ">=",
+    "≤": "<=", "≥": ">=", "⁄": "/",
 })
 
 
