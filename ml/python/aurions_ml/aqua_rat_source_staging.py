@@ -143,8 +143,8 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
             record_id = f"{split}:{index:06d}"
             flags = _privacy_flags([question, rationale, *texts])
             if flags:
-                if split == "test":
-                    raise AquaStagingError(f"blind test record {record_id} triggered privacy screen")
+                if split in ("validation", "test"):
+                    raise AquaStagingError(f"evaluation record {record_id} triggered privacy screen")
                 privacy_rejections.append({
                     "split": split, "record_id": record_id,
                     "reason_codes": ",".join(flags),
@@ -170,8 +170,8 @@ def stage_aqua_rat(source_dir: Path, output_dir: Path, *, revision: str = SOURCE
                 "answerKey": answer,
                 "rationale_quality": "crowdsourced_unverified",
             })
-        if split == "test" and malformed_rejections:
-            raise AquaStagingError("test split contains malformed records; refusing to alter blind evaluation split")
+        if split in ("validation", "test") and any(item["split"] == split for item in malformed_rejections):
+            raise AquaStagingError(f"{split} split contains malformed records; refusing to alter evaluation split")
         if not clean_rows:
             raise AquaStagingError(f"{split} has no valid records after structural/privacy screening")
         split_rows[split] = clean_rows
