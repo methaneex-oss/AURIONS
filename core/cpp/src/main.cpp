@@ -547,6 +547,33 @@ void training_signal_handler(int) {
     return ec ? true : false;
 }
 
+[[nodiscard]] bool terminate_recorded_supervisor(const aurions::TaskRunExecution& execution) {
+    const auto pid = static_cast<pid_t>(execution.supervisor_pid);
+    if (pid <= 0 || pid == getpid()) return false;
+    const auto current_start = linux_process_start_ticks(pid);
+    if (!current_start) return !process_id_exists(pid);
+    if (*current_start != execution.supervisor_start_ticks)
+        return true; // Original supervisor is gone; never signal a reused PID.
+    if (kill(pid, SIGTERM) != 0 && errno != ESRCH) return false;
+    const auto grace = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < grace) {
+        const auto observed = linux_process_start_ticks(pid);
+        if (!observed || *observed != execution.supervisor_start_ticks) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    const auto observed = linux_process_start_ticks(pid);
+    if (observed && *observed == execution.supervisor_start_ticks && kill(pid, SIGKILL) != 0 && errno != ESRCH)
+        return false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (std::chrono::steady_clock::now() < deadline) {
+        const auto final_start = linux_process_start_ticks(pid);
+        if (!final_start || *final_start != execution.supervisor_start_ticks) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    const auto final_start = linux_process_start_ticks(pid);
+    return !final_start || *final_start != execution.supervisor_start_ticks;
+}
+
 [[nodiscard]] bool terminate_recorded_worker_group(const aurions::TaskRunExecution& execution) {
     if (!execution.worker_pid || !execution.worker_start_ticks || !execution.worker_process_group)
         return true;
@@ -615,6 +642,8 @@ struct RecoveredTaskRun {
                 continue; // Live supervisor with a current lease.
             if (!supervisor_start && process_id_exists(supervisor_pid))
                 continue; // PID exists but identity cannot be safely verified.
+            if (same_supervisor && !terminate_recorded_supervisor(*execution))
+                continue; // Lease expired but supervisor termination could not be verified.
             worker_terminated = terminate_recorded_worker_group(*execution);
         }
         const std::string cause =
@@ -1102,7 +1131,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     bool cancelled = false;
     bool heartbeat_failed = false;
     const bool heartbeat_enabled = linux_proc_available();
-    auto next_heartbeat = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    auto next_heartbeat = std::chrono::steady_clock::now() + kSupervisorHeartbeatInterval;
     const auto deadline = std::chrono::steady_clock::now() +
         std::chrono::seconds(timeout_seconds);
 
@@ -1128,7 +1157,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         if (heartbeat_enabled && std::chrono::steady_clock::now() >= next_heartbeat) {
             try {
                 task_store.heartbeat(running.id, running.revision);
-                next_heartbeat = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                next_heartbeat = std::chrono::steady_clock::now() + kSupervisorHeartbeatInterval;
             } catch (...) {
                 heartbeat_failed = true;
                 terminate_child(SIGKILL);
