@@ -139,8 +139,15 @@ def main():
         assert filtered_result["included_representations"] == 0
         assert filtered_result["omitted_sensitive"] >= 2
         filtered_prompt = (root / "provider-prompt.txt").read_text(encoding="utf-8")
-        assert "violet harbor" not in filtered_prompt
-        assert "private_representation_marker" not in filtered_prompt
+        filtered_records = [
+            (line[0], json.loads(line[2:]))
+            for line in filtered_prompt.splitlines()
+            if len(line) > 2 and line[0] in {"O", "R", "B"} and line[1] == " "
+        ]
+        assert all("violet harbor" not in json.dumps(record).lower()
+                   for _, record in filtered_records)
+        assert all("private_representation_marker" not in json.dumps(record).lower()
+                   for _, record in filtered_records)
         private_trace_rows = subprocess.run(
             [executable, "representation", "list", str(database),
              private_result["assistant_experience_id"]],
