@@ -204,7 +204,7 @@ def test_builds_one_reproducible_candidate_with_real_source_boundaries(tmp_path:
 
 def test_rejects_cross_split_question_leakage(tmp_path: Path):
     duplicate = "GSM training question 0?"
-    gsm, csqa, loc = _fixtures(tmp_path, csqa_validation_question=duplicate)
+    gsm, csqa, strategy, loc = _fixtures(tmp_path, csqa_validation_question=duplicate)
     with pytest.raises(FoundationCorpusBuildError, match="duplicate normalized question|leakage"):
         build_foundation_corpus(gsm, csqa, strategy, loc, tmp_path / "out", seed=17)
 
