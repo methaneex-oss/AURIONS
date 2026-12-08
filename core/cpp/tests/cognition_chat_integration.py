@@ -13,6 +13,12 @@ prompt = sys.stdin.read()
 if "--config" in sys.argv:
     config_path = Path(sys.argv[sys.argv.index("--config") + 1])
     config_path.with_name("provider-prompt.txt").write_text(prompt, encoding="utf-8")
+if prompt.startswith("AURIONS_REPRESENTATION_EXTRACT_V1"):
+    if "force malformed representation extraction" in prompt.lower():
+        print("{malformed")
+    else:
+        print('{"schema_version":"aurions.semantic-interaction-representation.v1","summary":"The user asked to store an item for later.","salient_terms":["store","item","later"],"claims":[{"speaker":"user","statement":"The user requested that an item be stored for later.","evidence":"Store this item for later.","epistemic_status":"explicit"}],"open_questions":[]}')
+    raise SystemExit(0)
 if len(prompt.encode("utf-8")) > 8192:
     raise SystemExit(9)
 if "simulate auth failure" in prompt.lower():
@@ -58,13 +64,15 @@ else:
 
 
 def invoke(executable, database, fake_python, module_root, config, query,
-           *, sensitivity=0, route="local", allow_cloud=False):
+           *, sensitivity=0, route="local", allow_cloud=False, auto_represent=False):
     command = [
         executable, "cognition", "chat", str(database), str(fake_python),
         str(module_root), str(config), route, str(sensitivity), "-", 
     ]
     if allow_cloud:
         command.append("--allow-cloud")
+    if auto_represent:
+        command.append("--auto-represent")
     command.append("--stdin")
     return subprocess.run(
         command, input=query, capture_output=True, text=True, check=False,
@@ -87,11 +95,35 @@ def main():
 
         first = invoke(
             executable, database, fake_python, module_root, config,
-            "Store this item for later.",
+            "Store this item for later.", auto_represent=True,
         )
         assert first.returncode == 0, first.stderr
         first_result = json.loads(first.stdout)
         assert first_result["answer"] == "NO_MATCH"
+        assert first_result["representation_status"] == "stored_unverified"
+        assert first_result["representation_id"]
+        auto_representations = json.loads(run(
+            executable, "representation", "list", str(database),
+            first_result["user_experience_id"],
+        ))
+        automatic = next(
+            item for item in auto_representations
+            if item["representation_id"] == first_result["representation_id"]
+        )
+        assert automatic["representation_type"] == "semantic_interaction_representation"
+        assert automatic["method"] == "provider_semantic_extraction_v1"
+        assert json.loads(automatic["uncertainty_json"])["automatic_belief_update"] is False
+
+        # A malformed extraction is rejected without discarding the answer.
+        malformed = invoke(
+            executable, database, fake_python, module_root, config,
+            "Force malformed representation extraction.", auto_represent=True,
+        )
+        assert malformed.returncode == 0, malformed.stderr
+        malformed_result = json.loads(malformed.stdout)
+        assert malformed_result["answer"] == "NO_MATCH"
+        assert malformed_result["representation_status"] == "rejected_invalid_output"
+        assert malformed_result["representation_id"] == ""
 
         # A structured interpretation is linked to the source experience.
         representation = subprocess.run(
