@@ -324,6 +324,11 @@ def main():
             item["belief_id"] and item["revision"] > 0 and item["evidence_source_ref"]
             for item in decision_payload["included_belief_revisions"]
         )
+        assert any(
+            item["belief_id"] == trace_belief_id and
+            item["evidence_source_ref"] == "evaluation:strategy-loop"
+            for item in decision_payload["included_belief_revisions"]
+        )
 
         first_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(database),
