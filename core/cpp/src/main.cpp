@@ -1129,6 +1129,7 @@ void usage() {
         << "  aurions task show <database> <task-run-uuid>\n"
         << "  aurions task transition <database> <task-run-uuid> <expected-revision> <target-state> <cause-type> <cause-ref> <actor-ref> <checkpoint-ref|-> <failure-ref|-> <reconciliation-ref|->\n"
         << "  aurions task events <database> <task-run-uuid>\n"
+        << "  aurions task list <database> (NDJSON nonterminal runs)\n"
         << "  aurions representation record <database> <experience-uuid> <type> <content-json> <method> <uncertainty-json>\n"
         << "  aurions representation show <database> <representation-uuid>\n"
         << "  aurions representation list <database> <experience-uuid> [limit 1-100]\n"
@@ -1514,6 +1515,10 @@ int run_task(int argc, char** argv) {
         else std::cout << "null";
         std::cout << "}\n";
     };
+    if (operation == "list" && argc == 4) {
+        for (const auto& run : store.list_nonterminal()) print_run(run);
+        return EXIT_SUCCESS;
+    }
     if (operation == "create" && argc == 9) {
         print_run(store.create(argv[4], parse_real(argv[5], "priority"), argv[6], argv[7], argv[8]));
         return EXIT_SUCCESS;
