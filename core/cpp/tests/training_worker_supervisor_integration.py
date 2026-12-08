@@ -115,6 +115,9 @@ elif mode == 'leader_exit_descendant':
     Path(__file__).with_name('child.pid').write_text(str(child.pid), encoding='utf-8')
     # Exit successfully while the descendant keeps inherited output pipes open.
     raise SystemExit(0)
+elif mode == 'crash_parent':
+    Path(__file__).with_name('worker.pid').write_text(str(os.getpid()), encoding='utf-8')
+    time.sleep(60)
 elif mode in ('timeout', 'cancel'):
     time.sleep(60)
 else:
@@ -311,6 +314,81 @@ def main():
                 break
             time.sleep(0.05)
         assert child_terminated, f"worker descendant {child_pid} survived process-group cancellation"
+
+
+        crash_paths = prepare(root / "crash-parent", "crash_parent")
+        crash_process = subprocess.Popen(
+            command(binary, crash_paths, 30),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        crash_worker_pid_file = crash_paths[4] / "aurions_ml" / "worker.pid"
+        crash_deadline = time.monotonic() + 5
+        while not crash_worker_pid_file.exists() and time.monotonic() < crash_deadline:
+            time.sleep(0.02)
+        assert crash_worker_pid_file.exists(), "crash-recovery worker did not start"
+        crash_worker_pid = int(crash_worker_pid_file.read_text(encoding="utf-8"))
+        task_run_id = None
+        supervisor_identity = None
+        identity_deadline = time.monotonic() + 5
+        while time.monotonic() < identity_deadline:
+            with sqlite3.connect(crash_paths[0]) as connection:
+                task = connection.execute(
+                    "SELECT task_run_id,state FROM task_runs ORDER BY created_at_ms DESC LIMIT 1"
+                ).fetchone()
+                if task and task[1] == "running":
+                    identity = connection.execute(
+                        "SELECT supervisor_pid,worker_pid,worker_process_group "
+                        "FROM task_run_execution WHERE task_run_id=?",
+                        (task[0],),
+                    ).fetchone()
+                    if identity and identity[1] == crash_worker_pid and identity[2] == crash_worker_pid:
+                        task_run_id = task[0]
+                        supervisor_identity = identity
+                        break
+            time.sleep(0.02)
+        assert task_run_id is not None and supervisor_identity is not None, (
+            "supervisor/worker process identities were not durably registered"
+        )
+
+        # Simulate an uncatchable supervisor crash. The worker remains in its
+        # own process group until the next process performs explicit recovery.
+        crash_process.kill()
+        crash_process.wait(timeout=5)
+        recovered = subprocess.run(
+            [binary, "task", "recover", str(crash_paths[0])],
+            text=True, capture_output=True, timeout=10, check=False,
+        )
+        assert recovered.returncode == 0, recovered.stderr
+        recovery_payload = json.loads(recovered.stdout)
+        assert len(recovery_payload["recovered"]) == 1, recovery_payload
+        recovered_run = recovery_payload["recovered"][0]
+        assert recovered_run["state"] == "lost"
+        assert recovered_run["worker_group_terminated"] is True, recovery_payload
+        assert rows(crash_paths[0])[0][0] == "lost"
+
+        crash_worker_terminated = False
+        for _ in range(100):
+            try:
+                stat = Path(f"/proc/{crash_worker_pid}/stat").read_text(encoding="utf-8")
+                state = stat.rsplit(")", 1)[1].strip().split()[0]
+                if state == "Z":
+                    crash_worker_terminated = True
+                    break
+            except FileNotFoundError:
+                crash_worker_terminated = True
+                break
+            time.sleep(0.05)
+        assert crash_worker_terminated, (
+            f"orphaned training worker {crash_worker_pid} survived crash recovery"
+        )
+        crash_stdout, crash_stderr = crash_process.communicate(timeout=5)
+        second_recovery = subprocess.run(
+            [binary, "task", "recover", str(crash_paths[0])],
+            text=True, capture_output=True, timeout=10, check=False,
+        )
+        assert second_recovery.returncode == 0, second_recovery.stderr
+        assert json.loads(second_recovery.stdout)["recovered"] == []
+        assert rows(crash_paths[0])[0][0] == "lost"
 
 
 if __name__ == "__main__":
