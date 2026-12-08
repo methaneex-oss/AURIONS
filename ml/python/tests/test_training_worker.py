@@ -278,3 +278,28 @@ def test_worker_start_gate_treats_pipe_eof_as_closed():
             assert str(error) == "training worker start gate closed before durable process registration"
         else:
             raise AssertionError("training worker continued after start-gate EOF")
+
+
+def test_training_worker_main_has_no_admission_side_effect_before_gate():
+    import os
+
+    read_fd, write_fd = os.pipe()
+    os.close(write_fd)
+    admit = Mock()
+    record = Mock()
+    train = Mock()
+    with (
+        patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}),
+        patch.object(training_worker, "admit_dataset", admit),
+        patch.object(training_worker, "record_admission_decision", record),
+        patch.object(training_worker, "train_admitted_dataset", train),
+    ):
+        try:
+            training_worker.main()
+        except SystemExit as error:
+            assert str(error) == "training worker start gate closed before durable process registration"
+        else:
+            raise AssertionError("training worker parsed arguments before rejecting a closed gate")
+    admit.assert_not_called()
+    record.assert_not_called()
+    train.assert_not_called()
