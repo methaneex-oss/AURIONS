@@ -35,6 +35,16 @@ TaskRunStore::TaskRunStore(const std::filesystem::path&p){auto parent=p.parent_p
 CREATE TABLE IF NOT EXISTS task_runs(task_run_id BLOB PRIMARY KEY CHECK(length(task_run_id)=16),task_definition_ref TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN('queued','running','paused','completed','failed','cancelled','blocked','lost')),revision INTEGER NOT NULL CHECK(revision>=1),priority REAL NOT NULL,budget_json TEXT NOT NULL CHECK(json_valid(budget_json) AND json_type(budget_json)='object'),checkpoint_refs_json TEXT NOT NULL CHECK(json_valid(checkpoint_refs_json) AND json_type(checkpoint_refs_json)='array'),created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,failure_ref TEXT) STRICT;
 CREATE TABLE IF NOT EXISTS task_run_transitions(event_id BLOB PRIMARY KEY CHECK(length(event_id)=16),task_run_id BLOB NOT NULL REFERENCES task_runs(task_run_id),from_state TEXT,to_state TEXT NOT NULL,previous_revision INTEGER NOT NULL CHECK(previous_revision>=0),revision INTEGER NOT NULL CHECK(revision>=1),cause_type TEXT NOT NULL,cause_ref TEXT NOT NULL,actor_ref TEXT NOT NULL,checkpoint_ref TEXT,failure_ref TEXT,reconciliation_ref TEXT,occurred_at_ms INTEGER NOT NULL,UNIQUE(task_run_id,revision)) STRICT;
 CREATE INDEX IF NOT EXISTS idx_task_run_transitions_order ON task_run_transitions(task_run_id,revision);
+CREATE TRIGGER IF NOT EXISTS task_run_transitions_no_update
+BEFORE UPDATE ON task_run_transitions
+BEGIN
+    SELECT RAISE(ABORT,'task-run transition history is immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS task_run_transitions_no_delete
+BEFORE DELETE ON task_run_transitions
+BEGIN
+    SELECT RAISE(ABORT,'task-run transition history is immutable');
+END;
 )sql");exec(db_,"PRAGMA user_version=1");schema_tx.commit();}catch(...){sqlite3_close(db_);db_=nullptr;throw;}}
 TaskRunStore::~TaskRunStore(){if(db_)sqlite3_close(db_);}
 TaskRun TaskRunStore::create(const std::string&def,double priority,const std::string&budget,const std::string&cause,const std::string&actor){if(def.empty()||cause.empty()||actor.empty())throw std::invalid_argument("task definition, cause, actor required");if(!std::isfinite(priority))throw std::invalid_argument("priority must be finite");if(budget.empty()||budget.size()>8192)throw std::invalid_argument("budget JSON size invalid");auto id=make_id(),ev=make_id();auto t=now();Tx tx(db_);{St q(db_,"INSERT INTO task_runs(task_run_id,task_definition_ref,state,revision,priority,budget_json,checkpoint_refs_json,created_at_ms,updated_at_ms,failure_ref)VALUES(?1,?2,'queued',1,?3,?4,'[]',?5,?5,NULL)");bid(db_,q.get(),1,id);bt(db_,q.get(),2,def);check(sqlite3_bind_double(q.get(),3,priority),db_,"priority");bt(db_,q.get(),4,budget);check(sqlite3_bind_int64(q.get(),5,t),db_,"created");check(sqlite3_step(q.get()),db_,"create run");}{St q(db_,"INSERT INTO task_run_transitions(event_id,task_run_id,from_state,to_state,previous_revision,revision,cause_type,cause_ref,actor_ref,occurred_at_ms)VALUES(?1,?2,NULL,'queued',0,1,'created',?3,?4,?5)");bid(db_,q.get(),1,ev);bid(db_,q.get(),2,id);bt(db_,q.get(),3,cause);bt(db_,q.get(),4,actor);check(sqlite3_bind_int64(q.get(),5,t),db_,"event time");check(sqlite3_step(q.get()),db_,"creation event");}tx.commit();return TaskRun{fmt(id),def,"queued",1,priority,budget,"[]",t,t,std::nullopt};}
