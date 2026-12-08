@@ -144,7 +144,7 @@ def test_builds_one_reproducible_candidate_with_real_source_boundaries(tmp_path:
     assert first["governance"]["dataset_admitted"] is False
     assert first["governance"]["training_authorized"] is False
     assert first["governance"]["real_training_started"] is False
-    assert first["splits"]["train"]["record_count"] == 26  # 18 GSM + 8 CSQA + LOC
+    assert first["splits"]["train"]["record_count"] == 27  # 18 GSM + 8 CSQA + LOC
     assert first["splits"]["validation"]["record_count"] == 5  # 2 GSM + 3 CSQA
     assert first["splits"]["held_out"]["record_count"] == 6  # 3 GSM + 3 blind CSQA
     assert first["split_policy"]["cross_split_exact_question_overlap"] == 0
