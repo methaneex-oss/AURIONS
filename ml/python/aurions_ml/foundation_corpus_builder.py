@@ -66,7 +66,8 @@ def _record(
     *, source_ref: str, source_split: str, record_id: str,
     rights_evidence_ref: str, text: str, split: str,
 ) -> dict[str, str]:
-    if not text.strip():
+    normalized_text = text.strip()
+    if not normalized_text:
         raise FoundationCorpusBuildError(f"empty rendered record: {source_ref}/{record_id}")
     return {
         "split": split,
@@ -74,8 +75,8 @@ def _record(
         "source_split": source_split,
         "source_record_id": record_id,
         "rights_evidence_ref": rights_evidence_ref,
-        "content_sha256": _sha256(text.encode("utf-8")),
-        "text": text.strip(),
+        "content_sha256": _sha256(normalized_text.encode("utf-8")),
+        "text": normalized_text,
     }
 
 
