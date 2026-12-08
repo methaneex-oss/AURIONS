@@ -339,9 +339,10 @@ StrategyOutcome StrategyStore::record_outcome(
     Transaction transaction(db_);
     std::string source_type;
     std::string provenance_ref;
+    int sensitivity = 0;
     {
         Statement experience(db_, R"sql(
-            SELECT source_type,provenance_ref FROM experiences
+            SELECT source_type,provenance_ref,sensitivity FROM experiences
             WHERE experience_id=?1 AND retention_state='active'
         )sql");
         bind_id(db_, experience.get(), 1, experience_bytes);
@@ -350,6 +351,9 @@ StrategyOutcome StrategyStore::record_outcome(
         check(rc, db_, "read outcome experience");
         source_type = column_text(experience.get(), 0);
         provenance_ref = column_text(experience.get(), 1);
+        sensitivity = sqlite3_column_int(experience.get(), 2);
+        if (sensitivity != 0)
+            throw std::runtime_error("non-public outcome experience cannot be used for shared strategy learning");
     }
 
     std::string context_ref;
