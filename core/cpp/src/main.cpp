@@ -157,7 +157,12 @@ void usage();
 }
 
 
-[[nodiscard]] std::string run_provider_process(
+struct ProviderInferenceResult {
+    std::string answer;
+    std::string model_ref;
+};
+
+[[nodiscard]] ProviderInferenceResult run_provider_process(
     const std::string& python,
     const std::filesystem::path& module_root,
     const std::filesystem::path& provider_config,
@@ -221,7 +226,7 @@ void usage();
         setenv("LANG", "C.UTF-8", 1);
         if (credential_env != "-") setenv(credential_env.c_str(), credential.c_str(), 1);
         execlp(python.c_str(), python.c_str(), "-m", "aurions_ml.provider_runtime",
-               "--config", config_path.c_str(), "--route", route.c_str(), "--stdin",
+               "--config", config_path.c_str(), "--route", route.c_str(), "--report-model", "--stdin",
                static_cast<char*>(nullptr));
         _exit(127);
     }
@@ -309,8 +314,36 @@ void usage();
         }
         throw std::runtime_error("provider inference process failed");
     }
-    if (output.empty()) throw std::runtime_error("provider returned an empty response");
-    return output;
+    constexpr std::string_view model_prefix = "AURIONS_PROVIDER_MODEL_HEX:";
+    if (output.rfind(model_prefix, 0) != 0)
+        throw std::runtime_error("provider response omitted its configured model identity");
+    const auto separator = output.find('\n');
+    if (separator == std::string::npos)
+        throw std::runtime_error("provider model identity header is malformed");
+    const std::string encoded_model = output.substr(model_prefix.size(),
+        separator - model_prefix.size());
+    if (encoded_model.empty() || encoded_model.size() > 2048 || encoded_model.size() % 2 != 0)
+        throw std::runtime_error("provider model identity header is invalid");
+    auto hex_value = [](char value) -> unsigned char {
+        if (value >= '0' && value <= '9') return static_cast<unsigned char>(value - '0');
+        if (value >= 'a' && value <= 'f') return static_cast<unsigned char>(value - 'a' + 10);
+        if (value >= 'A' && value <= 'F') return static_cast<unsigned char>(value - 'A' + 10);
+        throw std::runtime_error("provider model identity header is not hexadecimal");
+    };
+    std::string model_ref;
+    model_ref.reserve(encoded_model.size() / 2);
+    for (std::size_t index = 0; index < encoded_model.size(); index += 2) {
+        model_ref.push_back(static_cast<char>(
+            (hex_value(encoded_model[index]) << 4U) | hex_value(encoded_model[index + 1])));
+    }
+    if (model_ref.empty() || model_ref.size() > 1024 ||
+        std::any_of(model_ref.begin(), model_ref.end(), [](unsigned char ch) { return ch < 0x20; }))
+        throw std::runtime_error("provider model identity is invalid");
+    std::string answer = output.substr(separator + 1);
+    while (!answer.empty() && (answer.back() == '\n' || answer.back() == '\r'))
+        answer.pop_back();
+    if (answer.empty()) throw std::runtime_error("provider returned an empty response");
+    return ProviderInferenceResult{std::move(answer), std::move(model_ref)};
 }
 
 
@@ -1727,9 +1760,9 @@ int run_cognition_chat(int argc, char** argv) {
         query, memory, relevant_beliefs, instruction.size());
     prompt.text += instruction;
 
-    std::string answer;
+    ProviderInferenceResult provider_result;
     try {
-        answer = run_provider_process(
+        provider_result = run_provider_process(
             argv[4], argv[5], argv[6], route, argv[9], prompt.text);
     } catch (...) {
         // Failed provider calls are not completed decisions and must not remain
@@ -1737,13 +1770,14 @@ int run_cognition_chat(int argc, char** argv) {
         try { strategies.cancel_prediction(choice.prediction_id); } catch (...) {}
         throw;
     }
+    const std::string& answer = provider_result.answer;
     const auto turn = experiences.record_conversation_turn(query, answer, sensitivity);
 
     std::ostringstream decision;
     decision << "{\"kind\":\"cognitive_decision_trace\","
              << "\"schema_version\":\"aurions.cognitive-decision.v1\","
              << "\"route\":\"" << json_escape(route) << "\","
-             << "\"model_ref\":\"unreported\","
+             << "\"model_ref\":\"" << json_escape(provider_result.model_ref) << "\","
              << "\"sensitivity\":" << sensitivity << ","
              << "\"prediction_id\":\"" << choice.prediction_id << "\","
              << "\"context_ref\":\"" << json_escape(choice.context_ref) << "\","
@@ -1783,7 +1817,7 @@ int run_cognition_chat(int argc, char** argv) {
         "strategy_store_ucb1_v1", uncertainty.str());
 
     std::cout << "{\"response_status\":\"display_only\",\"route\":\"" << route
-              << "\",\"model_ref\":\"unreported\""
+              << "\",\"model_ref\":\"" << json_escape(provider_result.model_ref) << "\""
               << ",\"answer\":\"" << json_escape(answer)
               << "\",\"user_experience_id\":\"" << turn.user.id
               << "\",\"assistant_experience_id\":\"" << turn.assistant.id

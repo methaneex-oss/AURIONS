@@ -130,6 +130,8 @@ def main():
     prompt_source.add_argument("--prompt",help="prompt text (visible in process arguments)")
     prompt_source.add_argument("--stdin",action="store_true",help="read prompt from standard input")
     p.add_argument("--check", action="store_true", help="validate configuration and credential availability without a network request")
+    p.add_argument("--report-model", action="store_true",
+                   help="prefix successful output with the configured model identity for the parent process")
     a=p.parse_args()
     if a.check and (a.stdin or a.prompt is not None):
         p.error("--check cannot be combined with --prompt or --stdin")
@@ -163,10 +165,15 @@ def main():
             return 1
     else:
         prompt=a.prompt
-    try: output=chat(load_config(a.config, route=a.route),prompt)
+    try:
+        config = load_config(a.config, route=a.route)
+        output = chat(config, prompt)
     except (ProviderConfigurationError,RuntimeError,ValueError) as e:
         print("AURIONS_PROVIDER_ERROR:" + provider_error_code(e), flush=True)
         print("aurions-provider: " + str(e), file=sys.stderr)
         return 1
-    print(output); return 0
+    if a.report_model:
+        print("AURIONS_PROVIDER_MODEL_HEX:" + config["model"].encode("utf-8").hex())
+    print(output)
+    return 0
 if __name__=="__main__": raise SystemExit(main())
