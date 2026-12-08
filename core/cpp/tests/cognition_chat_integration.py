@@ -9,6 +9,9 @@ from pathlib import Path
 FAKE_PROVIDER = r'''#!/usr/bin/env python3
 import sys
 prompt = sys.stdin.read()
+if "--config" in sys.argv:
+    config_path = Path(sys.argv[sys.argv.index("--config") + 1])
+    config_path.with_name("provider-prompt.txt").write_text(prompt, encoding="utf-8")
 if len(prompt.encode("utf-8")) > 8192:
     raise SystemExit(9)
 if "simulate auth failure" in prompt.lower():
@@ -134,6 +137,9 @@ def main():
         assert filtered_result["answer"] == "PRIVATE_CONTEXT_FILTERED"
         assert filtered_result["included_representations"] == 0
         assert filtered_result["omitted_sensitive"] >= 2
+        filtered_prompt = (root / "provider-prompt.txt").read_text(encoding="utf-8")
+        assert "violet harbor" not in filtered_prompt
+        assert "private_representation_marker" not in filtered_prompt
         private_trace_rows = subprocess.run(
             [executable, "representation", "list", str(database),
              private_result["assistant_experience_id"]],
@@ -316,6 +322,34 @@ def main():
             if row["representation_id"] == first_cycle_result["decision_trace_id"]
         )
         decision_payload = json.loads(decision_trace["content_json"])
+        captured_prompt = (root / "provider-prompt.txt").read_text(encoding="utf-8")
+        assert captured_prompt.startswith("SYSTEM:")
+        assert "BEGIN_RETRIEVED_EVIDENCE" in captured_prompt
+        assert cycle_query in captured_prompt
+        prompt_records = [
+            (line[0], json.loads(line[2:]))
+            for line in captured_prompt.splitlines()
+            if len(line) > 2 and line[0] in {"O", "R", "B"} and line[1] == " "
+        ]
+        prompt_observation_ids = {
+            record["experience_id"] for kind, record in prompt_records if kind == "O"
+        }
+        prompt_representation_ids = {
+            record["representation_id"] for kind, record in prompt_records if kind == "R"
+        }
+        prompt_belief_revisions = {
+            (record["belief_id"], record["revision"], record["evidence_source_ref"])
+            for kind, record in prompt_records if kind == "B"
+        }
+        trace_belief_revisions = {
+            (item["belief_id"], item["revision"], item["evidence_source_ref"])
+            for item in decision_payload["included_belief_revisions"]
+        }
+        assert prompt_observation_ids == set(decision_payload["included_experience_ids"])
+        assert prompt_representation_ids == set(decision_payload["included_representation_ids"])
+        assert prompt_belief_revisions == trace_belief_revisions
+        assert trace_belief_revisions
+        assert "violet harbor" not in captured_prompt
         assert decision_payload["prediction_id"] == first_cycle_result["prediction_id"]
         assert decision_payload["model_ref"] == "unreported"
         assert decision_payload["route"] == "local"

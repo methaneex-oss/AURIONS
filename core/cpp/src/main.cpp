@@ -1569,7 +1569,8 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
             continue;
         }
         std::ostringstream section;
-        section << "O {\"provenance_ref\":" << json_quote(experience.provenance_ref)
+        section << "O {\"experience_id\":" << json_quote(experience.id)
+                << ",\"provenance_ref\":" << json_quote(experience.provenance_ref)
                 << ",\"content\":" << json_quote(experience.content) << "}\n";
         if (!append(section.str())) {
             ++result.omitted_budget;
@@ -1580,7 +1581,8 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
         result.included_experience_ids.push_back(experience.id);
         for (const auto& representation : item.representations) {
             std::ostringstream represented;
-            represented << "R {\"type\":" << json_quote(representation.representation_type)
+            represented << "R {\"representation_id\":" << json_quote(representation.id)
+                        << ",\"type\":" << json_quote(representation.representation_type)
                         << ",\"method\":" << json_quote(representation.method)
                         << ",\"uncertainty_json\":" << json_quote(representation.uncertainty_json)
                         << ",\"content_json\":" << json_quote(representation.content_json) << "}\n";
