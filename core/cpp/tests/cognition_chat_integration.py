@@ -81,6 +81,12 @@ def invoke(executable, database, fake_python, module_root, config, query,
     )
 
 
+def evaluate_fixture_outcome(result, expected_strategy):
+    """Score the observed provider action against this scenario's fixed oracle."""
+    expected_answer = f"STRATEGY_PROMPT:{expected_strategy}"
+    return "success" if result.get("answer") == expected_answer else "failure"
+
+
 def main():
     executable = os.path.abspath(__import__("sys").argv[1])
     with tempfile.TemporaryDirectory(prefix="aurions-cognition-chat-") as directory:
@@ -446,10 +452,14 @@ def main():
             for item in decision_payload["included_belief_revisions"]
         )
 
+        first_outcome = evaluate_fixture_outcome(
+            first_cycle_result, "answer_with_evidence",
+        )
+        assert first_outcome == "success"
         first_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(database),
-             first_cycle_result["prediction_id"], "success", "0",
-             "The selected strategy produced a useful response."],
+             first_cycle_result["prediction_id"], first_outcome, "0",
+             "Fixture evaluator scored the observed provider response."],
             capture_output=True, text=True, check=False, timeout=15,
         )
         assert first_feedback.returncode == 0, first_feedback.stderr
@@ -464,10 +474,14 @@ def main():
         second_cycle_result = json.loads(second_cycle.stdout)
         assert second_cycle_result["selected_strategy"] != first_cycle_result["selected_strategy"]
         assert second_cycle_result["answer"] == "STRATEGY_PROMPT:clarify_or_abstain"
+        second_outcome = evaluate_fixture_outcome(
+            second_cycle_result, "answer_with_evidence",
+        )
+        assert second_outcome == "failure"
         second_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(database),
-             second_cycle_result["prediction_id"], "failure", "0",
-             "The selected strategy did not resolve the request."],
+             second_cycle_result["prediction_id"], second_outcome, "0",
+             "Fixture evaluator rejected the observed provider response."],
             capture_output=True, text=True, check=False, timeout=15,
         )
         assert second_feedback.returncode == 0, second_feedback.stderr
@@ -520,10 +534,14 @@ def main():
         assert reverse_first.returncode == 0, reverse_first.stderr
         reverse_first_result = json.loads(reverse_first.stdout)
         assert reverse_first_result["selected_strategy"] == "strategy:answer_with_evidence"
+        reverse_first_outcome = evaluate_fixture_outcome(
+            reverse_first_result, "clarify_or_abstain",
+        )
+        assert reverse_first_outcome == "failure"
         reverse_first_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(reverse_database),
-             reverse_first_result["prediction_id"], "failure", "0",
-             "Counterfactual evaluator marks evidence-backed strategy unsuccessful."],
+             reverse_first_result["prediction_id"], reverse_first_outcome, "0",
+             "Counterfactual fixture oracle rejects this observed response."],
             capture_output=True, text=True, check=False, timeout=15,
         )
         assert reverse_first_feedback.returncode == 0, reverse_first_feedback.stderr
@@ -535,10 +553,14 @@ def main():
         assert reverse_second.returncode == 0, reverse_second.stderr
         reverse_second_result = json.loads(reverse_second.stdout)
         assert reverse_second_result["selected_strategy"] == "strategy:clarify_or_abstain"
+        reverse_second_outcome = evaluate_fixture_outcome(
+            reverse_second_result, "clarify_or_abstain",
+        )
+        assert reverse_second_outcome == "success"
         reverse_second_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(reverse_database),
-             reverse_second_result["prediction_id"], "success", "0",
-             "Counterfactual evaluator marks clarification strategy successful."],
+             reverse_second_result["prediction_id"], reverse_second_outcome, "0",
+             "Counterfactual fixture oracle accepts this observed response."],
             capture_output=True, text=True, check=False, timeout=15,
         )
         assert reverse_second_feedback.returncode == 0, reverse_second_feedback.stderr
@@ -569,8 +591,8 @@ def main():
                 "prediction_id": first_cycle_result["prediction_id"],
             },
             "feedback_sequence": [
-                {"outcome": "success", "strategy": first_cycle_result["selected_strategy"]},
-                {"outcome": "failure", "strategy": second_cycle_result["selected_strategy"]},
+                {"outcome": first_outcome, "strategy": first_cycle_result["selected_strategy"]},
+                {"outcome": second_outcome, "strategy": second_cycle_result["selected_strategy"]},
             ],
             "subsequent_strategy": {
                 "strategy": third_cycle_result["selected_strategy"],
@@ -582,8 +604,8 @@ def main():
                 "selection_basis": cloud_context_result["strategy_selection_basis"],
             },
             "reversed_feedback_control": {
-                "first_outcome": "failure",
-                "second_outcome": "success",
+                "first_outcome": reverse_first_outcome,
+                "second_outcome": reverse_second_outcome,
                 "subsequent_strategy": reverse_third_result["selected_strategy"],
                 "selection_basis": reverse_third_result["strategy_selection_basis"],
             },
@@ -591,7 +613,8 @@ def main():
             "provider_model": first_cycle_result["configured_model_ref"],
             "limitations": [
                 "deterministic fake provider; validates orchestration, not model quality",
-                "caller-supplied outcome labels; evaluator calibration is not established",
+                "fixture oracle derives labels from observed responses; real-world evaluator calibration is not established",
+                "production feedback still accepts explicit labels; autonomous outcome evaluation is not implemented",
                 "cloud context is isolated; cross-route transfer is not claimed",
             ],
         }, sort_keys=True))
