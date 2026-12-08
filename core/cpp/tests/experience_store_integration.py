@@ -108,6 +108,25 @@ def main() -> int:
         assert ranked[0]["source_type"] == "owner_correction"
         assert ranked[0]["provenance_ref"] == "owner-guidance-003"
 
+        # BM25 length normalization must rank a concise exact evidence
+        # record above a newer long record containing the same single term.
+        concise_id = parse_json(run(
+            executable, "experience", "record", database,
+            "retrieval_benchmark", "bm25-concise", "0", "raremarker",
+        ))["experience_id"]
+        verbose_id = parse_json(run(
+            executable, "experience", "record", database,
+            "retrieval_benchmark", "bm25-verbose", "0",
+            "raremarker " + ("filler " * 400),
+        ))["experience_id"]
+        bm25_ranked = parse_json(run(
+            executable, "experience", "search", database, "raremarker", "10",
+        ))
+        assert [item["experience_id"] for item in bm25_ranked[:2]] == [
+            concise_id, verbose_id
+        ], bm25_ranked
+        assert bm25_ranked[0]["relevance"] > bm25_ranked[1]["relevance"]
+
         # Optional limits must not be mistaken for the query argument.
         ranked_default = json.loads(run(
             executable, "experience", "search", database, "AURIONS local brain",
