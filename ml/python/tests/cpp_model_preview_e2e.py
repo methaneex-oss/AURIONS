@@ -88,7 +88,7 @@ def main():
             '"revision":2,"confidence":0.8,"epistemic_status":"supported","evidence_count":1,'
             '"evidence_source_ref":"source:public","evidence_stance":"supports",'
             '"evidence_reliability":0.8,'
-            '"proposition":"AURIONS public evidence supports the public hypothesis."}\\n'
+            '"proposition":"AURIONS public evidence supports the public hypothesis."}\n'
             'USER_QUERY "AURIONS evidence"\n'
         )
 
