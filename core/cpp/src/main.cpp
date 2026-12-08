@@ -823,7 +823,13 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
                 "supervisor_identity_unavailable", queued.id, owner_ref));
             throw std::runtime_error("could not establish supervisor process identity");
         }
-        task_store.register_supervisor(queued.id, queued.revision, getpid(), *supervisor_start);
+        try {
+            task_store.register_supervisor(queued.id, queued.revision, getpid(), *supervisor_start);
+        } catch (...) {
+            try { static_cast<void>(task_store.transition(queued.id, queued.revision, "cancelled",
+                "supervisor_identity_persistence_failed", queued.id, owner_ref)); } catch (...) {}
+            throw;
+        }
     }
     auto running = task_store.transition(
         queued.id, queued.revision, "running", "worker_dispatch",
