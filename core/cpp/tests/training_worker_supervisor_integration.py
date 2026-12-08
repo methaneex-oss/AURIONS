@@ -293,15 +293,19 @@ def main():
         cancel_deadline = time.monotonic() + 5
         cancel_worker_registered = False
         while time.monotonic() < cancel_deadline:
-            with sqlite3.connect(cancel_paths[0]) as connection:
-                task = connection.execute(
-                    "SELECT r.state,e.worker_pid FROM task_runs r "
-                    "JOIN task_run_execution e USING(task_run_id) "
-                    "ORDER BY r.created_at_ms DESC LIMIT 1"
-                ).fetchone()
+            try:
+                with sqlite3.connect(cancel_paths[0]) as connection:
+                    task = connection.execute(
+                        "SELECT r.state,e.worker_pid FROM task_runs r "
+                        "JOIN task_run_execution e USING(task_run_id) "
+                        "ORDER BY r.created_at_ms DESC LIMIT 1"
+                    ).fetchone()
                 if task and task[0] == "running" and task[1] is not None:
                     cancel_worker_registered = True
                     break
+            except sqlite3.OperationalError as error:
+                if "no such table" not in str(error).lower():
+                    raise
             time.sleep(0.02)
         assert cancel_worker_registered, "cancel worker was not durably registered before SIGINT"
         process.send_signal(signal.SIGINT)
