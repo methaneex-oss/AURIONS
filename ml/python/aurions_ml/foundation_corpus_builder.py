@@ -408,6 +408,18 @@ def build_foundation_corpus(
             temporary = output_dir / f"{split_name}.parquet.tmp"
             pq.write_table(table, temporary, compression="zstd")
             temporary.replace(parquet_path)
+            # A successful writer call is not enough: reopen the artifact and
+            # verify that the persisted Parquet rows round-trip exactly.
+            try:
+                restored = pq.read_table(parquet_path)
+            except Exception as error:
+                raise FoundationCorpusBuildError(
+                    f"Parquet read-back failed for {split_name}: {type(error).__name__}"
+                ) from error
+            if restored.num_rows != len(rows) or restored.to_pylist() != rows:
+                raise FoundationCorpusBuildError(
+                    f"Parquet read-back content mismatch for {split_name}"
+                )
             parquet_bytes = parquet_path.read_bytes()
             split_metrics[split_name]["parquet_status"] = "built"
             split_metrics[split_name]["parquet_bytes"] = len(parquet_bytes)
