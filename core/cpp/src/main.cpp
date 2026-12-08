@@ -2033,7 +2033,8 @@ int run_strategy(int argc, char** argv) {
             << "\",\"outcome\":\"" << result.outcome
             << "\",\"evaluation_result\":\"" << result.evaluation_result
             << "\",\"predicted_success_probability\":"
-            << result.predicted_success_probability << "}\n";
+            << result.predicted_success_probability
+            << ",\"brier_score\":" << result.brier_score << "}\n";
         return EXIT_SUCCESS;
     }
     usage();
