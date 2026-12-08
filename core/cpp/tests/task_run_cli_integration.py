@@ -27,5 +27,7 @@ def main():
   recovered=json.loads(run(exe,"task","transition",db,lost["task_run_id"],"2","running","recovery","cause:reconciled","actor:runtime","-","-","reconciliation:verified"));assert recovered["revision"]==3
   inventory=[json.loads(line) for line in run(exe,"task","list",db).splitlines() if line]
   assert len(inventory)==1 and inventory[0]["task_run_id"]==lost["task_run_id"] and inventory[0]["state"]=="running"
+  recovery=json.loads(run(exe,"task","recover",db))
+  assert recovery["recovered"]==[]  # Legacy runs without process identity are not guessed or mutated.
  return 0
 if __name__=="__main__":raise SystemExit(main())
