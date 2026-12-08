@@ -93,6 +93,80 @@ def main() -> int:
             expected="outcome must be success or failure",
         )
 
+        # Public aggregate strategy evidence transfers as a prior to a new
+        # public route, while route-local counts remain separate.
+        public_local = "cognition-chat-v1:public:local"
+        public_cloud = "cognition-chat-v1:public:cloud"
+        exp3 = json.loads(run(
+            executable, "experience", "record", db, "evaluation", "test:public-alpha",
+            "0", "Public local route evidence: alpha succeeded.",
+        ))["experience_id"]
+        exp4 = json.loads(run(
+            executable, "experience", "record", db, "evaluation", "test:public-beta",
+            "0", "Public local route evidence: beta failed.",
+        ))["experience_id"]
+        local_alpha = json.loads(run(
+            executable, "strategy", "choose", db, public_local,
+            "strategy:alpha", "strategy:beta",
+        ))
+        assert local_alpha["strategy_ref"] == "strategy:alpha"
+        assert local_alpha["selection_basis"] == "untried"
+        run(executable, "strategy", "outcome", db, local_alpha["prediction_id"], exp3, "success")
+
+        local_beta = json.loads(run(
+            executable, "strategy", "choose", db, public_local,
+            "strategy:alpha", "strategy:beta",
+        ))
+        assert local_beta["strategy_ref"] == "strategy:beta"
+        assert local_beta["selection_basis"] == "untried"
+        run(executable, "strategy", "outcome", db, local_beta["prediction_id"], exp4, "failure")
+
+        transferred = json.loads(run(
+            executable, "strategy", "choose", db, public_cloud,
+            "strategy:alpha", "strategy:beta",
+        ))
+        assert transferred["strategy_ref"] == "strategy:alpha"
+        assert transferred["selection_basis"] == "public_transfer_ucb1"
+        assert transferred["local_trials"] == 0
+        assert transferred["local_successes"] == 0
+        assert transferred["transferred_trials"] == 1
+        assert transferred["transferred_successes"] == 1
+        assert abs(transferred["posterior_success_probability"] - (2.0 / 3.0)) < 1e-12
+
+        # Neither private outcome content nor private-context predictions may
+        # contribute to the public transfer prior.
+        private_exp = json.loads(run(
+            executable, "experience", "record", db, "evaluation", "test:private",
+            "1", "Private outcome must never become shared strategy evidence.",
+        ))["experience_id"]
+        private_choice = json.loads(run(
+            executable, "strategy", "choose", db,
+            "cognition-chat-v1:non-public:local", "strategy:alpha",
+        ))
+        reject(
+            executable, "strategy", "outcome", db, private_choice["prediction_id"],
+            private_exp, "success",
+            expected="non-public outcome experience cannot be used for shared strategy learning",
+        )
+        public_exp = json.loads(run(
+            executable, "experience", "record", db, "evaluation", "test:public-for-private-context",
+            "0", "Public experience cannot evaluate a private-context prediction.",
+        ))["experience_id"]
+        reject(
+            executable, "strategy", "outcome", db, private_choice["prediction_id"],
+            public_exp, "success",
+            expected="non-public cognition predictions cannot update shared strategy learning",
+        )
+
+        transferred_after_private_attempts = json.loads(run(
+            executable, "strategy", "choose", db, public_cloud,
+            "strategy:alpha", "strategy:beta",
+        ))
+        assert transferred_after_private_attempts["strategy_ref"] == "strategy:alpha"
+        assert transferred_after_private_attempts["selection_basis"] == "public_transfer_ucb1"
+        assert transferred_after_private_attempts["transferred_trials"] == 1
+        assert transferred_after_private_attempts["local_trials"] == 0
+
     return 0
 
 
