@@ -578,6 +578,9 @@ void training_signal_handler(int) {
     return !process_group_has_live_members(group);
 }
 
+constexpr std::int64_t kSupervisorLeaseMilliseconds = 10000;
+constexpr std::chrono::seconds kSupervisorHeartbeatInterval{2};
+
 struct RecoveredTaskRun {
     std::string task_run_id;
     std::string previous_state;
@@ -602,15 +605,26 @@ struct RecoveredTaskRun {
         } else {
             const auto supervisor_pid = static_cast<pid_t>(execution->supervisor_pid);
             const auto supervisor_start = linux_process_start_ticks(supervisor_pid);
-            if ((supervisor_start && *supervisor_start == execution->supervisor_start_ticks) ||
-                (!supervisor_start && process_id_exists(supervisor_pid)))
-                continue; // Same live process, or process identity cannot be safely verified.
+            const auto heartbeat_age_ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count() -
+                execution->updated_at_ms;
+            const bool same_supervisor = supervisor_start &&
+                *supervisor_start == execution->supervisor_start_ticks;
+            if (same_supervisor && heartbeat_age_ms <= kSupervisorLeaseMilliseconds)
+                continue; // Live supervisor with a current lease.
+            if (!supervisor_start && process_id_exists(supervisor_pid))
+                continue; // PID exists but identity cannot be safely verified.
             worker_terminated = terminate_recorded_worker_group(*execution);
         }
         const std::string cause =
             "supervisor_pid=" + std::to_string(execution->supervisor_pid) +
             ";supervisor_start_ticks=" + std::to_string(execution->supervisor_start_ticks) +
             ";boot_id=" + execution->boot_id +
+            ";heartbeat_age_ms=" + std::to_string(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count() -
+                execution->updated_at_ms) +
             ";worker_group_terminated=" + (worker_terminated ? "true" : "false");
         const auto latest = store.get(run.id);
         if (!latest || latest->revision != run.revision ||
