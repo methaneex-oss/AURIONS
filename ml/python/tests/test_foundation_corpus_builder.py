@@ -118,6 +118,48 @@ def _fixtures(root: Path, *, csqa_validation_question: str | None = None):
         "splits": csqa_metrics,
     })
 
+    strategy = root / "strategyqa"
+    strategy_license = b"MIT License\nCopyright (c) 2021 Elad Segal\n"
+    strategy_readme = b"This repository contains the official StrategyQA dataset files.\n"
+    _write(strategy / "LICENSE", strategy_license)
+    _write(strategy / "README.md", strategy_readme)
+    strategy_rows = {
+        "train": [
+            {"qid": f"strategy-train-{i}", "question": f"Can reasoning step {i} be verified?",
+             "answer": bool(i % 2), "decomposition": [f"Check premise {i}.", f"Compare evidence {i}."]}
+            for i in range(4)
+        ],
+        "dev": [
+            {"qid": f"strategy-dev-{i}", "question": f"Does validation premise {i} hold?",
+             "answer": bool(i % 2), "decomposition": [f"Inspect premise {i}.", f"Evaluate result {i}."]}
+            for i in range(2)
+        ],
+    }
+    strategy_metrics = {}
+    for name, rows in strategy_rows.items():
+        raw = _jsonl(strategy / ("train-allowed.jsonl" if name == "train" else "dev-allowed.jsonl"), rows)
+        strategy_metrics[name] = {"staged_jsonl_sha256": _sha(raw)}
+    _json(strategy / "staging-manifest.json", {
+        "schema_version": "aurions.strategyqa-field-allowlist-staging.v1",
+        "source": {
+            "repository": "https://github.com/eladsegal/strategyqa",
+            "commit": "1ba1e97452e189569357876f2854b01357ffbe37",
+            "license": "MIT",
+            "license_url": "https://github.com/eladsegal/strategyqa/blob/1ba1e97452e189569357876f2854b01357ffbe37/LICENSE",
+            "license_sha256": _sha(strategy_license),
+            "readme_sha256": _sha(strategy_readme),
+        },
+        "field_policy": {
+            "retained": ["qid", "question", "answer", "decomposition"],
+            "excluded": ["facts", "term", "description", "evidence"],
+        },
+        "leakage_checks": {
+            "qid_overlap_train_dev": 0,
+            "normalized_question_overlap_between_all_staged_splits": 0,
+        },
+        "splits": strategy_metrics,
+    })
+
     loc = root / "loc"
     loc_text = ("A historical public-domain paragraph with stable prose and useful facts. " * 30).encode()
     _write(loc / "loc-unk83015035-clean.txt", loc_text)
@@ -132,20 +174,20 @@ def _fixtures(root: Path, *, csqa_validation_question: str | None = None):
             "clean_word_count": len(re.findall(r"\b[\w’'-]+\b", loc_text.decode(), flags=re.UNICODE)),
         },
     })
-    return gsm, csqa, loc
+    return gsm, csqa, strategy, loc
 
 
 def test_builds_one_reproducible_candidate_with_real_source_boundaries(tmp_path: Path):
-    gsm, csqa, loc = _fixtures(tmp_path)
+    gsm, csqa, strategy, loc = _fixtures(tmp_path)
     first_dir, second_dir = tmp_path / "first", tmp_path / "second"
-    first = build_foundation_corpus(gsm, csqa, loc, first_dir, seed=17)
+    first = build_foundation_corpus(gsm, csqa, strategy, loc, first_dir, seed=17)
     second = build_foundation_corpus(gsm, csqa, loc, second_dir, seed=17)
 
     assert first["governance"]["dataset_admitted"] is False
     assert first["governance"]["training_authorized"] is False
     assert first["governance"]["real_training_started"] is False
-    assert first["splits"]["train"]["record_count"] == 27  # 18 GSM + 8 CSQA + LOC
-    assert first["splits"]["validation"]["record_count"] == 5  # 2 GSM + 3 CSQA
+    assert first["splits"]["train"]["record_count"] == 31  # 18 GSM + 8 CSQA + 4 StrategyQA + LOC
+    assert first["splits"]["validation"]["record_count"] == 7  # 2 GSM + 3 CSQA + 2 StrategyQA
     assert first["splits"]["held_out"]["record_count"] == 6  # 3 GSM + 3 blind CSQA
     assert first["split_policy"]["cross_split_exact_question_overlap"] == 0
     for name in ("train", "validation", "held_out"):
@@ -157,6 +199,7 @@ def test_builds_one_reproducible_candidate_with_real_source_boundaries(tmp_path:
     blind_csqa = [row for row in held_out_rows if row["source_ref"].endswith("tau/commonsense_qa")]
     assert blind_csqa and all("Answer:" not in row["text"] for row in blind_csqa)
     assert "Thomas Jefferson (1884)" in (first_dir / "train.txt").read_text()
+    assert "Reasoning decomposition" in (first_dir / "train.txt").read_text()
 
 
 def test_rejects_cross_split_question_leakage(tmp_path: Path):
