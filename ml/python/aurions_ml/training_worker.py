@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from dataclasses import asdict
 from pathlib import Path
 
@@ -21,7 +22,25 @@ def _admission_snapshot(admission: AdmissionResult) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
+def _await_supervisor_start_gate() -> None:
+    """Do not perform admission/training until the supervisor persists our identity."""
+    descriptor = os.environ.get("AURIONS_WORKER_START_GATE_FD")
+    if descriptor is None:
+        return  # Direct test/developer invocation outside the C++ supervisor.
+    try:
+        fd = int(descriptor)
+    except ValueError as error:
+        raise RuntimeError("invalid worker start-gate descriptor") from error
+    try:
+        token = os.read(fd, 1)
+    finally:
+        os.close(fd)
+    if token != b"\\x01":
+        raise SystemExit("training worker start gate closed before durable process registration")
+
+
 def main() -> None:
+    _await_supervisor_start_gate()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--governance-db", type=Path, required=True)
     parser.add_argument("--memory-db", type=Path, required=True)
