@@ -47,6 +47,8 @@ public:
         const std::string& experience_id,
         const std::string& outcome);
 
+    void cancel_prediction(const std::string& prediction_id);
+
 private:
     sqlite3* db_{};
 };
