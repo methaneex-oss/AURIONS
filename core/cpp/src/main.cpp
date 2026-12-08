@@ -1971,6 +1971,7 @@ int run_cognition_chat(int argc, char** argv) {
               << ",\"included_beliefs\":" << prompt.included_beliefs
               << ",\"included_representations\":" << prompt.included_representations
               << ",\"omitted_representation_budget\":" << prompt.omitted_representation_budget
+              << ",\"omitted_budget\":" << prompt.omitted_budget
               << ",\"omitted_sensitive\":" << prompt.omitted_sensitive
               << ",\"omitted_unverified\":" << prompt.omitted_unverified
               << "}\n";
