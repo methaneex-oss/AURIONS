@@ -265,11 +265,13 @@ std::vector<RepresentationMatch> RepresentationStore::search(
 
     std::vector<std::string> terms;
     std::string token;
+    bool too_many_terms = false;
     auto flush = [&]() {
         if (token.size() >= 2 &&
-            std::find(terms.begin(), terms.end(), token) == terms.end() &&
-            terms.size() < 32)
-            terms.push_back(token);
+            std::find(terms.begin(), terms.end(), token) == terms.end()) {
+            if (terms.size() == 32) too_many_terms = true;
+            else terms.push_back(token);
+        }
         token.clear();
     };
     for (const unsigned char ch : query_text) {
@@ -277,6 +279,8 @@ std::vector<RepresentationMatch> RepresentationStore::search(
         else flush();
     }
     flush();
+    if (too_many_terms)
+        throw std::invalid_argument("representation search query may contain at most 32 distinct terms");
     if (terms.empty())
         throw std::invalid_argument("representation search query must contain a term of at least two characters");
 
