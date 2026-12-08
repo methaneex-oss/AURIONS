@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 int main() {
@@ -42,6 +43,33 @@ int main() {
                 source.id, "semantic",
                 R"({"summary":"vehicle approaching","entities":["vehicle"]})",
                 "test-semantic-v1", R"({"confidence":0.7})");
+
+            const auto matches = representations.search("entities relations", 10);
+            if (matches.empty() || matches.front().representation.id != recorded.id ||
+                matches.front().relevance != 1.0) {
+                throw std::runtime_error("structured representation search failed to rank exact field matches");
+            }
+            bool empty_query_rejected = false;
+            try {
+                static_cast<void>(representations.search("a", 10));
+            } catch (const std::invalid_argument&) {
+                empty_query_rejected = true;
+            }
+            if (!empty_query_rejected)
+                throw std::runtime_error("representation search accepted a query without searchable terms");
+            std::ostringstream excessive_query;
+            for (int term = 0; term < 33; ++term) {
+                if (term != 0) excessive_query << ' ';
+                excessive_query << "token" << term;
+            }
+            bool excessive_query_rejected = false;
+            try {
+                static_cast<void>(representations.search(excessive_query.str(), 10));
+            } catch (const std::invalid_argument&) {
+                excessive_query_rejected = true;
+            }
+            if (!excessive_query_rejected)
+                throw std::runtime_error("representation search exceeded its distinct-term budget");
             const auto all = representations.list_for_experience(source.id, 10);
             if (all.size() != 2 || all[0].experience_id != source.id ||
                 all[1].experience_id != source.id) {
