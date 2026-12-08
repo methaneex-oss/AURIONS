@@ -17,6 +17,10 @@ on:
         description: Successful pinned CommonsenseQA source-staging run
         required: false
         default: "47812442027"
+      strategyqa_run_id:
+        description: Successful pinned StrategyQA source-staging run (train/dev only)
+        required: false
+        default: "47569431893"
       loc_run_id:
         description: Successful item-specific LOC source-staging run
         required: false
@@ -58,9 +62,10 @@ jobs:
         env:
           GSM8K_RUN_ID: ${{ inputs.gsm8k_run_id || '47569423480' }}
           COMMONSENSEQA_RUN_ID: ${{ inputs.commonsenseqa_run_id || '47812442027' }}
+          STRATEGYQA_RUN_ID: ${{ inputs.strategyqa_run_id || '47569431893' }}
           LOC_RUN_ID: ${{ inputs.loc_run_id || '47566873496' }}
         run: |
-          for value in "$GSM8K_RUN_ID" "$COMMONSENSEQA_RUN_ID" "$LOC_RUN_ID"; do
+          for value in "$GSM8K_RUN_ID" "$COMMONSENSEQA_RUN_ID" "$STRATEGYQA_RUN_ID" "$LOC_RUN_ID"; do
             [[ "$value" =~ ^[0-9]+$ ]] || { echo "Workflow run IDs must be decimal integers" >&2; exit 2; }
           done
 
@@ -82,6 +87,15 @@ jobs:
           run-id: ${{ inputs.commonsenseqa_run_id || '47812442027' }}
           path: artifacts/commonsenseqa
 
+      - name: Download pinned StrategyQA train/dev candidate
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: aurions-strategyqa-quarantined-source
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.strategyqa_run_id || '47569431893' }}
+          path: artifacts/strategyqa
+
       - name: Download item-specific LOC candidate
         uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
@@ -98,6 +112,7 @@ jobs:
           python -m aurions_ml.foundation_corpus_builder \
             --gsm8k-dir artifacts/gsm8k \
             --commonsenseqa-dir artifacts/commonsenseqa \
+            --strategyqa-dir artifacts/strategyqa \
             --loc-dir artifacts/loc \
             --output-dir artifacts/foundation-corpus-candidate \
             --seed 1729 \
