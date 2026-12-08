@@ -130,3 +130,33 @@ No source authorization, training authorization, dataset admission, manifest sea
 - AQuA exact pinned upstream license: https://github.com/google-deepmind/AQuA/blob/26b64ed1f22208c6742f47df547dfd65088ec30d/LICENSE
 - LOC item-specific rights statement: https://www.loc.gov/item/unk83015035/
 - Wikidata structured-data license: https://www.wikidata.org/wiki/Wikidata:Licensing
+
+## Unified foundation-corpus candidate — 2026-12-08
+
+A deterministic composition pass now combines the three source artifacts with source-level rights evidence that is sufficiently explicit to continue through independent review: GSM8K (MIT), CommonsenseQA (MIT dataset card plus original-maintainer evidence), and the item-specific LOC public-domain book. It deliberately excludes StrategyQA pending direct dataset-host terms capture, AQuA-RAT pending independent content-rights/semantic review, and Wikidata from language-model text because the current sample is a small structured-claims set.
+
+**Composition workflow:** [Run 48041021531](https://github.com/methaneex-oss/AURIONS/actions/runs/48041021531) — SUCCESS. The workflow first ran the focused corpus-builder regression suite (**5 passed**), downloaded the exact pinned staging artifacts, verified source and derived digests, composed the splits, built JSONL, plain-text and Parquet outputs, and asserted that no authorization, seal, admission, or training state was created.
+
+**Candidate artifact:** `aurions-foundation-corpus-candidate-v1`, artifact ID `16158408849`, 10,243,481 bytes, SHA-256 `bb6a3bd535cded210d56e75749f4682a8e6d6be0ba1b9d1a36af28972b98a35d`. Downloaded independently and verified every JSONL, text and Parquet file against the candidate manifest.
+
+| Split | Records | Word-like units | Training text bytes | Parquet |
+|---|---:|---:|---:|---|
+| Train | 16,463 | 1,062,075 | 5,977,425 | Built and digest-verified |
+| Validation | 1,968 | 114,075 | 638,238 | Built and digest-verified |
+| Held-out | 2,459 | 169,143 | 943,557 | Built and digest-verified |
+| **Total** | **20,890** | **1,345,293** | **7,559,220** | **All three splits built** |
+
+The training split contains GSM8K train records after a deterministic 90/10 train/validation partition, all admitted-candidate CommonsenseQA train records, and the LOC book as train-only prose. Validation contains the held-back GSM8K records plus CommonsenseQA validation. Held-out contains the official GSM8K test split plus the unlabeled CommonsenseQA test split. The CommonsenseQA test rows are checked to contain no answer label. Exact normalized question leakage across the composed train/validation/held-out sets is zero. The original held-out source files remain unchanged; only the composed training text and JSONL projections are created.
+
+**Integrity evidence**
+- Candidate manifest SHA-256: `44d834a5820eaef99732065c2c1e831f28e8e64568a45b16af0e05302732e7be`.
+- Train text SHA-256: `faa61c3513c98150bd3e461b0ad22049c9c4a5cb68ad01e37a952bdd50f37b12`.
+- Validation text SHA-256: `06f4854a6bbfff444d31e192f9513fe2d40bec714064ae1897fe989aa4dbef19`.
+- Held-out text SHA-256: `b6424064dc488bd4d5358553f2d0213429aa7f2430b4adb25f1e08ebe839fd3a`.
+- The artifact manifest and all three JSONL/text/Parquet payload digests matched after independent artifact download.
+
+### What this candidate does and does not establish
+
+This is a real, source-derived, split-isolated corpus candidate, not a synthetic CI fixture. It materially improves the foundation corpus from the earlier ~866k word-like units of narrow candidates to approximately 1.345M word-like units across arithmetic reasoning, commonsense multiple-choice QA, and one historical prose source. It is still too narrow and historically skewed to be called a general-purpose foundation corpus. Semantic answer verification, near-duplicate review, benchmark-contamination audit, and historical-bias review remain open.
+
+**No real training has started.** The artifact is not a sealed dataset manifest; no source authorization records were created; no training admission passed; no model weights were updated. The training worker must continue to reject this candidate until independent rights/quality review, source-specific Director authorization, a sealed manifest, and the canonical admission gate all pass. The candidate is an input to that process, not a bypass around it.
