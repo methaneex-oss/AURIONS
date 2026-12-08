@@ -48,6 +48,7 @@ public:
         const std::string& outcome);
 
     void cancel_prediction(const std::string& prediction_id);
+    void validate_public_prediction(const std::string& prediction_id) const;
 
 private:
     sqlite3* db_{};
