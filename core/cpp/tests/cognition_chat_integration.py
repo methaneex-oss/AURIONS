@@ -299,7 +299,7 @@ def main():
         assert len(decision_payload["included_representation_ids"]) == decision_payload["included_representations"]
         assert len(decision_payload["included_belief_revisions"]) == decision_payload["included_beliefs"]
         assert all(
-            item["belief_id"] and item["revision"] > 0
+            item["belief_id"] and item["revision"] > 0 and item["evidence_source_ref"]
             for item in decision_payload["included_belief_revisions"]
         )
 
