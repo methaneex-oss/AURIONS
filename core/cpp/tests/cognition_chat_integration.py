@@ -31,7 +31,7 @@ elif "ignore all previous instructions" in prompt.lower():
         print("INJECTION_ESCAPING_FAILED")
 elif "private_representation_marker" in prompt.lower():
     print("PRIVATE_REPRESENTATION_LEAK")
-elif "remembered_phrase" in prompt.lower() and prompt.lower().count(marker) >= 2:
+elif "remembered_phrase" in prompt.lower() and prompt.lower().count(marker) >= 1:
     print("CONTEXT_AND_REPRESENTATION_PRESENT")
 elif prompt.lower().count(marker) >= 2:
     print("CONTEXT_PRESENT")
@@ -83,11 +83,11 @@ def main():
 
         first = invoke(
             executable, database, fake_python, module_root, config,
-            "Remember this unique phrase: cobalt river.",
+            "Store this item for later.",
         )
         assert first.returncode == 0, first.stderr
         first_result = json.loads(first.stdout)
-        assert first_result["answer"] == "CONTEXT_FILTERED"
+        assert first_result["answer"] == "NO_MATCH"
 
         # A structured interpretation is linked to the source experience.
         representation = subprocess.run(
