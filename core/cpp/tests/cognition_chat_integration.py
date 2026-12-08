@@ -405,6 +405,10 @@ def main():
         assert trace_representation_id in prompt_representation_ids
         assert prompt_belief_revisions == trace_belief_revisions
         assert trace_belief_revisions
+        for field in ("omitted_sensitive", "omitted_unverified", "omitted_budget",
+                      "omitted_representation_budget"):
+            assert decision_payload[field] == first_cycle_result[field]
+            assert type(decision_payload[field]) is int and decision_payload[field] >= 0
         assert "violet harbor" not in captured_prompt
         assert decision_payload["prediction_id"] == first_cycle_result["prediction_id"]
         assert decision_payload["configured_model_ref"] == "fixture-fake-provider-v1"
