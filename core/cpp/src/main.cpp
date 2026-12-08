@@ -809,12 +809,22 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         throw std::invalid_argument("rights-policy snapshot digest must be 64 lowercase hexadecimal characters");
 
     aurions::TaskRunStore task_store(task_database);
+    if (linux_proc_available()) static_cast<void>(reconcile_abandoned_task_runs(task_store));
     const std::string budget_json = "{\"steps\":" + std::to_string(steps) +
         ",\"seed\":" + std::to_string(seed) +
         ",\"timeout_seconds\":" + std::to_string(timeout_seconds) + "}";
     auto queued = task_store.create(
         "training.foundation_pretraining", 0.5, budget_json,
         "manifest:" + manifest_id, owner_ref);
+    if (linux_proc_available()) {
+        const auto supervisor_start = linux_process_start_ticks(getpid());
+        if (!supervisor_start) {
+            static_cast<void>(task_store.transition(queued.id, queued.revision, "cancelled",
+                "supervisor_identity_unavailable", queued.id, owner_ref));
+            throw std::runtime_error("could not establish supervisor process identity");
+        }
+        task_store.register_supervisor(queued.id, queued.revision, getpid(), *supervisor_start);
+    }
     auto running = task_store.transition(
         queued.id, queued.revision, "running", "worker_dispatch",
         queued.id, owner_ref);
@@ -940,6 +950,31 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
             running.id, owner_ref, std::nullopt, "worker_executable_unavailable"));
         throw std::runtime_error("could not start the AURIONS training worker");
+    }
+    if (linux_proc_available()) {
+        const auto worker_start = linux_process_start_ticks(child);
+        if (!worker_start) {
+            kill(-child, SIGKILL);
+            int ignored_status{};
+            while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+            close(stdout_pipe[0]); close(stderr_pipe[0]);
+            static_cast<void>(task_store.transition(running.id, running.revision, "failed",
+                "worker_identity_unavailable", running.id, owner_ref, std::nullopt,
+                "worker_process_start_time_unavailable"));
+            throw std::runtime_error("could not establish training worker process identity");
+        }
+        try {
+            task_store.register_worker(running.id, running.revision, child, *worker_start, child);
+        } catch (...) {
+            kill(-child, SIGKILL);
+            int ignored_status{};
+            while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+            close(stdout_pipe[0]); close(stderr_pipe[0]);
+            static_cast<void>(task_store.transition(running.id, running.revision, "failed",
+                "worker_identity_persistence_failed", running.id, owner_ref, std::nullopt,
+                "worker_process_identity_persistence_failed"));
+            throw;
+        }
     }
 
     auto set_nonblocking = [](int fd) {
