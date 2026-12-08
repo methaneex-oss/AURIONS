@@ -1741,7 +1741,7 @@ int run_cognition_chat(int argc, char** argv) {
     decision << "{\"kind\":\"cognitive_decision_trace\","
              << "\"schema_version\":\"aurions.cognitive-decision.v1\","
              << "\"route\":\"" << json_escape(route) << "\","
-             << "\"model_ref\":\"" << json_escape(argv[9]) << "\","
+             << "\"model_ref\":\"unreported\",
              << "\"sensitivity\":" << sensitivity << ","
              << "\"prediction_id\":\"" << choice.prediction_id << "\","
              << "\"context_ref\":\"" << json_escape(choice.context_ref) << "\","
@@ -1781,7 +1781,7 @@ int run_cognition_chat(int argc, char** argv) {
         "strategy_store_ucb1_v1", uncertainty.str());
 
     std::cout << "{\"response_status\":\"display_only\",\"route\":\"" << route
-              << "\",\"model_ref\":\"" << json_escape(argv[9])
+              << "\",\"model_ref\":\"unreported\"
               << "\",\"answer\":\"" << json_escape(answer)
               << "\",\"user_experience_id\":\"" << turn.user.id
               << "\",\"assistant_experience_id\":\"" << turn.assistant.id

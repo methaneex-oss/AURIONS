@@ -56,7 +56,7 @@ def invoke(executable, database, fake_python, module_root, config, query,
            *, sensitivity=0, route="local", allow_cloud=False):
     command = [
         executable, "cognition", "chat", str(database), str(fake_python),
-        str(module_root), str(config), route, str(sensitivity), "fixture:fake-provider-v1", 
+        str(module_root), str(config), route, str(sensitivity), "-", 
     ]
     if allow_cloud:
         command.append("--allow-cloud")
@@ -297,7 +297,7 @@ def main():
         assert first_cycle.returncode == 0, first_cycle.stderr
         first_cycle_result = json.loads(first_cycle.stdout)
         assert first_cycle_result["prediction_id"]
-        assert first_cycle_result["model_ref"] == "fixture:fake-provider-v1"
+        assert first_cycle_result["model_ref"] == "unreported"
         assert first_cycle_result["answer"] == "STRATEGY_PROMPT:answer_with_evidence"
         assert first_cycle_result["decision_trace_id"]
         assert first_cycle_result["strategy_selection_basis"] == "untried"
