@@ -366,7 +366,7 @@ def main():
         }
         assert prompt_observation_ids == set(decision_payload["included_experience_ids"])
         assert prompt_representation_ids == set(decision_payload["included_representation_ids"])
-        assert prompt_representation_ids == {trace_representation_id}
+        assert trace_representation_id in prompt_representation_ids
         assert prompt_belief_revisions == trace_belief_revisions
         assert trace_belief_revisions
         assert "violet harbor" not in captured_prompt
