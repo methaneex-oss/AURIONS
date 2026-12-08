@@ -56,3 +56,12 @@ No source authorization records were created. No dataset manifest was sealed. No
 ## Required independent verification
 
 An Independent Reviewer and Blind Fresh Tester should use a clean checkout and verify the exact PR head, reproduce the workflow, inspect source license scope, independently check the split boundaries and output digests, attempt tampering with each source manifest/payload, and confirm that no code path can mark the candidate admitted or training-authorized. Return a verdict with commands and evidence; do not infer clearance from this Builder self-review.
+
+
+## Scope reconciliation — StrategyQA added after the recorded artifact
+
+A Builder review of the current PR head found that the source composition implementation now includes StrategyQA train/dev, but this was added after the successful composition artifact cited in the earlier PR description. That artifact was produced from workflow SHA `1af7f81139edf313625d2a30ed86710d40c404f6`, whose builder included only GSM8K, CommonsenseQA and LOC. The current PR head `4f4179acbd3b45bd5f87f7a72e7bad867fd312c2` includes StrategyQA in code, tests and workflow inputs. The earlier artifact counts and digests must not be attributed to this current four-source implementation.
+
+StrategyQA train/dev are retained from the pinned official repository tree with MIT license evidence co-located with the files. The strict field allowlist retains only qid, question, boolean answer and decomposition; facts, term, description and evidence are excluded. The official external test archive is not used. This rights evidence is not independent legal clearance or Director authorization.
+
+**Revised Builder self-review status:** PARTIALLY CLEAR for source validation and deterministic composition logic only. Current-head workflow execution, output artifact reproduction, independent source-rights review, semantic answer verification, near-duplicate/contamination review and Director authorization remain open. No dataset admission or real training is authorized.
