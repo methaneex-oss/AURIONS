@@ -103,10 +103,13 @@ def main():
         assert first_result["answer"] == "NO_MATCH"
         assert first_result["representation_status"] == "stored_unverified"
         assert first_result["representation_id"]
-        auto_representations = json.loads(run(
-            executable, "representation", "list", str(database),
-            first_result["user_experience_id"],
-        ))
+        auto_representation_list = subprocess.run(
+            [executable, "representation", "list", str(database),
+             first_result["user_experience_id"]],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert auto_representation_list.returncode == 0, auto_representation_list.stderr
+        auto_representations = json.loads(auto_representation_list.stdout)
         automatic = next(
             item for item in auto_representations
             if item["representation_id"] == first_result["representation_id"]
