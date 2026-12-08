@@ -360,7 +360,7 @@ def main():
         assert trace_belief_revisions
         assert "violet harbor" not in captured_prompt
         assert decision_payload["prediction_id"] == first_cycle_result["prediction_id"]
-        assert decision_payload["model_ref"] == "unreported"
+        assert decision_payload["model_ref"] == "fixture-fake-provider-v1"
         assert decision_payload["route"] == "local"
         assert decision_payload["sensitivity"] == 0
         assert decision_payload["strategy_ref"] == first_cycle_result["selected_strategy"]
