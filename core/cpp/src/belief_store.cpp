@@ -402,12 +402,16 @@ BeliefSnapshot BeliefStore::add_evidence(const std::string& belief_id_text,
     IdBytes previous_revision{};
     {
         Statement latest(db_, R"sql(
-            SELECT revision_id,revision_number,confidence FROM belief_revisions
-            WHERE belief_id=?1 ORDER BY revision_number DESC LIMIT 1
+            SELECT r.revision_id,r.revision_number,r.confidence
+            FROM belief_revisions r
+            JOIN beliefs b ON b.belief_id=r.belief_id
+            JOIN knowledge_items k ON k.knowledge_id=b.knowledge_id
+            WHERE r.belief_id=?1 AND k.status='active'
+            ORDER BY r.revision_number DESC LIMIT 1
         )sql");
         bind_id(db_, latest.get(), 1, belief_id);
         const int rc = sqlite3_step(latest.get());
-        if (rc == SQLITE_DONE) throw std::invalid_argument("belief not found");
+        if (rc == SQLITE_DONE) throw std::invalid_argument("active belief not found");
         check(rc, db_, "read latest belief revision");
         const auto* bytes = static_cast<const unsigned char*>(sqlite3_column_blob(latest.get(), 0));
         if (!bytes || sqlite3_column_bytes(latest.get(), 0) != 16)

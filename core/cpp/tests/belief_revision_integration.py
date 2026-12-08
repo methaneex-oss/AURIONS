@@ -3,7 +3,9 @@
 
 import json
 import pathlib
+import sqlite3
 import subprocess
+import uuid
 import sys
 import tempfile
 
@@ -100,6 +102,46 @@ def main() -> int:
         assert returned[unverified["belief_id"]]["evidence_sensitivity"] == -1
         assert returned[belief_id]["confidence"] == counter_revision["confidence"]
         assert returned[belief_id]["revision"] == 3
+
+        # A withdrawn belief must reject new evidence before any durable mutation.
+        withdrawn_source = json.loads(run(
+            executable, "experience", "record", db, "observation",
+            "test:withdrawn-evidence", "0",
+            "Evidence must not mutate a withdrawn belief.",
+        ))["experience_id"]
+        withdrawn = json.loads(run(
+            executable, "belief", "create", db, "lifecycle-test", "0.5",
+            "This hypothesis will be withdrawn.",
+        ))
+        withdrawn_id = withdrawn["belief_id"]
+        withdrawn_bytes = uuid.UUID(withdrawn_id).bytes
+        with sqlite3.connect(db) as connection:
+            connection.execute(
+                "UPDATE knowledge_items SET status='withdrawn' WHERE knowledge_id=("
+                "SELECT knowledge_id FROM beliefs WHERE belief_id=?)",
+                (withdrawn_bytes,),
+            )
+            before_revisions = connection.execute(
+                "SELECT count(*) FROM belief_revisions WHERE belief_id=?",
+                (withdrawn_bytes,),
+            ).fetchone()[0]
+            before_evidence = connection.execute(
+                "SELECT count(*) FROM evidence_items"
+            ).fetchone()[0]
+        reject(
+            executable, "belief", "evidence", db, withdrawn_id, withdrawn_source,
+            "supports", "0.8", "1.0", expected="active belief not found",
+        )
+        with sqlite3.connect(db) as connection:
+            after_revisions = connection.execute(
+                "SELECT count(*) FROM belief_revisions WHERE belief_id=?",
+                (withdrawn_bytes,),
+            ).fetchone()[0]
+            after_evidence = connection.execute(
+                "SELECT count(*) FROM evidence_items"
+            ).fetchone()[0]
+        assert after_revisions == before_revisions
+        assert after_evidence == before_evidence
 
         # A separate CLI process reads the complete revision history.
         reopened = json.loads(run(executable, "belief", "show", db, belief_id))
