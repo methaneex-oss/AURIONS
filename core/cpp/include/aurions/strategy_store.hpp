@@ -28,6 +28,7 @@ struct StrategyOutcome {
     std::string outcome;
     std::string evaluation_result;
     double predicted_success_probability{};
+    double brier_score{};
 };
 
 class StrategyStore final {
