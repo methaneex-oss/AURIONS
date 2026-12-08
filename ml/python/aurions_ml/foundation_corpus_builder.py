@@ -3,7 +3,7 @@
 This builder never creates source authorization, seals a dataset manifest, or
 starts training. It composes only sources with directly inspectable source-level
 rights evidence: GSM8K (MIT), CommonsenseQA (MIT dataset card/maintainer evidence),
-and one item-specific Library of Congress public-domain book.
+StrategyQA's pinned train/dev files under the repository MIT license, and one item-specific Library of Congress public-domain book. The external unlabeled StrategyQA test archive is deliberately excluded.
 """
 from __future__ import annotations
 
@@ -180,6 +180,70 @@ def _validate_commonsenseqa(source_dir: Path) -> tuple[dict[str, Any], dict[str,
             raise FoundationCorpusBuildError(f"CommonsenseQA {name} candidate digest mismatch")
         splits[name] = rows
     return manifest, splits
+
+
+def _validate_strategyqa(source_dir: Path) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
+    manifest = _read_json(source_dir / "staging-manifest.json")
+    if manifest.get("schema_version") != "aurions.strategyqa-field-allowlist-staging.v1":
+        raise FoundationCorpusBuildError("unsupported StrategyQA staging manifest")
+    source = manifest.get("source", {})
+    if (source.get("commit") != "1ba1e97452e189569357876f2854b01357ffbe37" or
+            source.get("license") != "MIT" or
+            source.get("repository") != "https://github.com/eladsegal/strategyqa"):
+        raise FoundationCorpusBuildError("StrategyQA source revision/license differs from reviewed repository")
+    license_bytes = (source_dir / "LICENSE").read_bytes()
+    readme_bytes = (source_dir / "README.md").read_bytes()
+    if _sha256(license_bytes) != source.get("license_sha256") or b"MIT License" not in license_bytes:
+        raise FoundationCorpusBuildError("StrategyQA pinned MIT license digest mismatch")
+    if _sha256(readme_bytes) != source.get("readme_sha256"):
+        raise FoundationCorpusBuildError("StrategyQA README digest mismatch")
+    if b"official StrategyQA dataset files" not in readme_bytes:
+        raise FoundationCorpusBuildError("StrategyQA README does not identify the official dataset files")
+    if source.get("license_url") != "https://github.com/eladsegal/strategyqa/blob/1ba1e97452e189569357876f2854b01357ffbe37/LICENSE":
+        raise FoundationCorpusBuildError("StrategyQA license evidence is not bound to the pinned repository commit")
+    if manifest.get("field_policy", {}).get("retained") != ["qid", "question", "answer", "decomposition"]:
+        raise FoundationCorpusBuildError("StrategyQA retained-field allowlist differs from the reviewed policy")
+    if manifest.get("field_policy", {}).get("excluded") != ["facts", "term", "description", "evidence"]:
+        raise FoundationCorpusBuildError("StrategyQA third-party/Wikipedia-derived field exclusions differ from policy")
+    leakage = manifest.get("leakage_checks", {})
+    if leakage.get("qid_overlap_train_dev") != 0 or leakage.get("normalized_question_overlap_between_all_staged_splits") != 0:
+        raise FoundationCorpusBuildError("StrategyQA source manifest reports cross-split leakage")
+    splits: dict[str, list[dict[str, Any]]] = {}
+    for name, filename in (("train", "train-allowed.jsonl"), ("dev", "dev-allowed.jsonl")):
+        path = source_dir / filename
+        rows = _read_jsonl(path)
+        if _sha256(path.read_bytes()) != manifest["splits"][name]["staged_jsonl_sha256"]:
+            raise FoundationCorpusBuildError(f"StrategyQA {name} staged digest mismatch")
+        seen_qids: set[str] = set()
+        for row in rows:
+            if set(row) != {"qid", "question", "answer", "decomposition"}:
+                raise FoundationCorpusBuildError("StrategyQA row violates the strict field allowlist")
+            if not isinstance(row["qid"], str) or not row["qid"] or row["qid"] in seen_qids:
+                raise FoundationCorpusBuildError(f"StrategyQA {name} contains a missing/duplicate qid")
+            if not isinstance(row["question"], str) or not row["question"].strip():
+                raise FoundationCorpusBuildError(f"StrategyQA {name} contains an empty question")
+            if not isinstance(row["answer"], bool):
+                raise FoundationCorpusBuildError(f"StrategyQA {name} answer must be boolean")
+            steps = row["decomposition"]
+            if not isinstance(steps, list) or len(steps) < 2 or not all(
+                isinstance(step, str) and step.strip() for step in steps
+            ):
+                raise FoundationCorpusBuildError(f"StrategyQA {name} requires at least two non-empty decomposition steps")
+            seen_qids.add(row["qid"])
+        splits[name] = rows
+    return manifest, splits
+
+
+def _render_strategyqa(row: dict[str, Any]) -> tuple[str, str]:
+    question = row["question"]
+    steps = row["decomposition"]
+    answer = "yes" if row["answer"] else "no"
+    rendered = (
+        f"Question: {question.strip()}\nReasoning decomposition:\n"
+        + "\n".join(f"Step {index}: {step.strip()}" for index, step in enumerate(steps, start=1))
+        + f"\nAnswer: {answer}"
+    )
+    return question, rendered
 
 
 def _validate_loc(source_dir: Path) -> tuple[dict[str, Any], str]:
