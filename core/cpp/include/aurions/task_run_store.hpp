@@ -20,8 +20,8 @@ public:
  [[nodiscard]] TaskRun transition(const std::string& task_run_id,std::int64_t expected_revision,const std::string& to_state,const std::string& cause_type,const std::string& cause_ref,const std::string& actor_ref,std::optional<std::string> checkpoint_ref=std::nullopt,std::optional<std::string> failure_ref=std::nullopt,std::optional<std::string> reconciliation_ref=std::nullopt);
  [[nodiscard]] std::optional<TaskRun> get(const std::string& task_run_id) const;
  [[nodiscard]] std::vector<TaskRun> list_nonterminal() const;
- [[nodiscard]] void register_supervisor(const std::string& task_run_id,std::int64_t expected_revision,std::int64_t supervisor_pid,std::int64_t supervisor_start_ticks);
- [[nodiscard]] void register_worker(const std::string& task_run_id,std::int64_t expected_revision,std::int64_t worker_pid,std::int64_t worker_start_ticks,std::int64_t worker_process_group);
+ void register_supervisor(const std::string& task_run_id,std::int64_t expected_revision,std::int64_t supervisor_pid,std::int64_t supervisor_start_ticks);
+ void register_worker(const std::string& task_run_id,std::int64_t expected_revision,std::int64_t worker_pid,std::int64_t worker_start_ticks,std::int64_t worker_process_group);
  [[nodiscard]] std::optional<TaskRunExecution> execution(const std::string& task_run_id) const;
  [[nodiscard]] std::vector<TaskRunTransition> transitions(const std::string& task_run_id) const;
 private: sqlite3* db_{};
