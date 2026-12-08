@@ -407,6 +407,65 @@ def main():
         assert rows(crash_paths[0])[0][0] == "lost"
 
 
+        # Missing worker identity is not proof of cleanup. Simulate the narrow
+        # spawn-to-registration crash window by removing the persisted identity,
+        # then ensure recovery reports the worker group as unverified rather than
+        # claiming it was terminated. Clean up the fixture explicitly afterward.
+        incomplete_paths = prepare(root / "incomplete-worker-identity", "crash_parent")
+        incomplete_process = subprocess.Popen(
+            command(binary, incomplete_paths, 30),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        incomplete_worker_file = incomplete_paths[4] / "aurions_ml" / "worker.pid"
+        incomplete_deadline = time.monotonic() + 5
+        while not incomplete_worker_file.exists() and time.monotonic() < incomplete_deadline:
+            time.sleep(0.02)
+        assert incomplete_worker_file.exists(), "incomplete-identity worker did not start"
+        incomplete_worker_pid = int(incomplete_worker_file.read_text(encoding="utf-8"))
+        incomplete_task_id = None
+        identity_deadline = time.monotonic() + 5
+        while time.monotonic() < identity_deadline:
+            with sqlite3.connect(incomplete_paths[0]) as connection:
+                task = connection.execute(
+                    "SELECT task_run_id,state FROM task_runs ORDER BY created_at_ms DESC LIMIT 1"
+                ).fetchone()
+                if task and task[1] == "running":
+                    identity = connection.execute(
+                        "SELECT worker_pid FROM task_run_execution WHERE task_run_id=?",
+                        (task[0],),
+                    ).fetchone()
+                    if identity and identity[0] == incomplete_worker_pid:
+                        incomplete_task_id = task[0]
+                        break
+            time.sleep(0.02)
+        assert incomplete_task_id is not None, "worker identity was not initially persisted"
+        with sqlite3.connect(incomplete_paths[0]) as connection:
+            connection.execute(
+                "UPDATE task_run_execution SET worker_pid=NULL,worker_start_ticks=NULL,"
+                "worker_process_group=NULL WHERE task_run_id=?",
+                (incomplete_task_id,),
+            )
+            connection.commit()
+        incomplete_process.kill()
+        incomplete_process.wait(timeout=5)
+        incomplete_recovery = subprocess.run(
+            [binary, "task", "recover", str(incomplete_paths[0])],
+            text=True, capture_output=True, timeout=10, check=False,
+        )
+        assert incomplete_recovery.returncode == 0, incomplete_recovery.stderr
+        incomplete_payload = json.loads(incomplete_recovery.stdout)
+        assert len(incomplete_payload["recovered"]) == 1, incomplete_payload
+        assert incomplete_payload["recovered"][0]["state"] == "lost"
+        assert incomplete_payload["recovered"][0]["worker_group_terminated"] is False, incomplete_payload
+        try:
+            worker_stat = Path(f"/proc/{incomplete_worker_pid}/stat").read_text(encoding="utf-8")
+            worker_state = worker_stat.rsplit(")", 1)[1].strip().split()[0]
+            assert worker_state not in ("Z", "X"), "fixture worker exited before the assertion"
+        except FileNotFoundError:
+            raise AssertionError("fixture worker disappeared before recovery could report uncertainty")
+        os.killpg(incomplete_worker_pid, signal.SIGKILL)
+        incomplete_process.communicate(timeout=5)
+
         # A live but stalled supervisor must lose its lease, be terminated using
         # the recorded PID/start-time identity, and have its worker group reaped.
         stalled_paths = prepare(root / "stalled-supervisor", "crash_parent")
