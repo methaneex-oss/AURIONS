@@ -424,7 +424,7 @@ def main():
         with sqlite3.connect(stalled_paths[0]) as connection:
             connection.execute(
                 "UPDATE task_run_execution SET updated_at_ms=? WHERE task_run_id=?",
-                (int(time.time() * 1000) - 30000, stalled_task_id),
+                (int(time.time() * 1000) - 60000, stalled_task_id),
             )
         # Freeze the still-identifiable supervisor so it cannot refresh its lease.
         os.kill(stalled_process.pid, signal.SIGSTOP)
