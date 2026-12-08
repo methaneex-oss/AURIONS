@@ -30,7 +30,9 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--worker-job-ref', required=True)
 args, _ = parser.parse_known_args()
 mode = Path(__file__).with_name('mode').read_text(encoding='utf-8')
-if mode == 'success':
+if mode in ('success', 'heartbeat'):
+    if mode == 'heartbeat':
+        time.sleep(3.5)
     if 'AURIONS_SUPERVISOR_TEST_SECRET' in os.environ:
         raise SystemExit('secret environment variable leaked into worker')
     print(json.dumps({
@@ -191,6 +193,20 @@ def main():
         assert result["worker_result"]["worker_job_ref"] == result["task_run_id"]
         assert rows(success_paths[0])[0][0] == "completed"
         assert "artifact://sha256/" + ("b" * 64) in rows(success_paths[0])[0][1]
+
+        heartbeat_paths = prepare(root / "heartbeat", "heartbeat")
+        heartbeat = subprocess.run(
+            command(binary, heartbeat_paths, 10),
+            text=True, capture_output=True, timeout=20, check=False,
+        )
+        assert heartbeat.returncode == 0, heartbeat.stderr
+        with sqlite3.connect(heartbeat_paths[0]) as connection:
+            registered, updated = connection.execute(
+                "SELECT registered_at_ms,updated_at_ms FROM task_run_execution"
+            ).fetchone()
+        assert updated - registered >= 1500, (
+            f"supervisor heartbeat did not advance during worker execution: {registered}, {updated}"
+        )
 
         invalid_paths = prepare(root / "invalid", "invalid")
         invalid = subprocess.run(
