@@ -52,6 +52,7 @@ def main() -> int:
         ))
         assert recorded["outcome"] == "success"
         assert recorded["evaluation_result"] == "correct"
+        assert abs(recorded["brier_score"] - 0.25) < 1e-12
 
         learned = json.loads(run(
             executable, "strategy", "choose", db, "context:test", "strategy:alpha",
@@ -74,6 +75,7 @@ def main() -> int:
         ))
         assert failure["outcome"] == "failure"
         assert failure["evaluation_result"] == "incorrect"
+        assert abs(failure["brier_score"] - 0.25) < 1e-12
 
         reject(
             executable, "strategy", "outcome", db, first["prediction_id"], exp1, "success",
