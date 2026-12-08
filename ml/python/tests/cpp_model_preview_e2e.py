@@ -86,7 +86,7 @@ def main():
             'B {"domain":"public-domain","confidence":0.8,"epistemic_status":"provisional",'
             '"evidence_stance":"supports","evidence_reliability":0.8,'
             '"proposition":"AURIONS public evidence supports the public hypothesis."}\n'
-            "\nEND_RETRIEVED_EVIDENCE\nUSER_QUERY \\"AURIONS evidence\\"\n"
+            'USER_QUERY "AURIONS evidence"\n'
         )
 
         # The complete prompt must fit the actual candidate's context, not merely
