@@ -15,6 +15,9 @@ from .artifact_store import ArtifactIntegrityError, ArtifactRef, ArtifactStore
 from .model import ByteBPETokenizer, DecoderConfig, DecoderOnlyTransformer
 
 
+EVALUATION_WINDOW_SAMPLE_COUNT = 32
+
+
 def _preserve_torch_runtime(function):
     """Keep training's deterministic CPU setup and RNG seed local to this call."""
     @wraps(function)
@@ -101,7 +104,7 @@ def _evaluate(
     # Evaluate a deterministic, evenly spaced sample across the split rather
     # than only its first window. Keep batch size one because long-context
     # attention makes larger evaluation batches disproportionately expensive.
-    sample_count = min(8, len(inputs))
+    sample_count = min(EVALUATION_WINDOW_SAMPLE_COUNT, len(inputs))
     if sample_count == 1:
         indices = [0]
     else:
@@ -281,6 +284,13 @@ def train_admitted_dataset(
             "final_validation_loss": final_validation_loss,
             "held_out_loss": held_out_loss,
             "held_out_evaluation": "single_final_evaluation_only",
+            "evaluation_protocol": {
+                "method": "deterministic_evenly_spaced_windows",
+                "maximum_windows_per_split": EVALUATION_WINDOW_SAMPLE_COUNT,
+                "actual_validation_windows": min(EVALUATION_WINDOW_SAMPLE_COUNT, len(validation_x)),
+                "actual_held_out_windows": min(EVALUATION_WINDOW_SAMPLE_COUNT, len(held_out_x)),
+                "held_out_access": "single_final_evaluation_only",
+            },
             "corpus_kind": "admitted-manifest-artifacts",
             "data_scope": "manifest-authorized-splits-only",
         },
