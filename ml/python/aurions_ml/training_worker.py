@@ -35,7 +35,7 @@ def _await_supervisor_start_gate() -> None:
         token = os.read(fd, 1)
     finally:
         os.close(fd)
-    if token != b"\\x01":
+    if token != b"\x01":
         raise SystemExit("training worker start gate closed before durable process registration")
 
 
