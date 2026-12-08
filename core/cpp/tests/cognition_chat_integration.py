@@ -126,6 +126,19 @@ def main():
         assert filtered_result["answer"] == "PRIVATE_CONTEXT_FILTERED"
         assert filtered_result["included_representations"] == 0
         assert filtered_result["omitted_sensitive"] >= 2
+        private_trace_rows = subprocess.run(
+            [executable, "representation", "list", str(database),
+             private_result["assistant_experience_id"]],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert private_trace_rows.returncode == 0, private_trace_rows.stderr
+        private_trace = next(
+            row for row in json.loads(private_trace_rows.stdout)
+            if row["representation_id"] == private_result["decision_trace_id"]
+        )
+        private_decision = json.loads(private_trace["content_json"])
+        assert private_decision["context_ref"] == "cognition-chat-v1:non-public:2"
+        assert "violet harbor" not in private_decision["context_ref"]
 
         # A failed provider call must not persist a partial conversation turn.
         failed = invoke(
