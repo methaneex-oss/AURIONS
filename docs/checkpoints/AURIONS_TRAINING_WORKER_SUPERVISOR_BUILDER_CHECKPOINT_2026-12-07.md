@@ -184,3 +184,21 @@ The four triggers are protection against ordinary SQL mutation, not cryptographi
 ### Remaining blockers / governance
 
 Supervisor parent-crash recovery and automatic stale-running reconciliation, retries, leases/heartbeat, OS resource quotas and non-POSIX supervision remain incomplete. Independent Reviewer and Blind Fresh Tester verdicts for this exact head remain outstanding. No real-source authorization, real-corpus admission/training, checkpoint activation, merge, rebase or deployment occurred. PR #52 remains draft/open/unmerged.
+
+## Nonterminal task-run inventory — 2026-12-08
+
+**Exact code/test SHA:** `f649a2d7884460801484dbb01b6c70dcc8b83faa`.
+
+Added `TaskRunStore::list_nonterminal()`, returning queued/running/paused/blocked/lost runs in deterministic creation order. Added `aurions task list <database>`, which emits one JSON object per line (NDJSON) for each unresolved task run. This gives the next recovery component an explicit, supported way to discover durable unresolved work without knowing task-run IDs or querying SQLite internals. The C++ store integration test verifies completed tasks are excluded and a reconciled running task is returned. The CLI integration test verifies the returned ID and state.
+
+### Exact-head verification — SHA f649a2d
+
+- C++ Core [48031118862](https://github.com/methaneex-oss/AURIONS/actions/runs/48031118862): **SUCCESS** across GCC 22.04, GCC 24.04, Clang 24.04 and GCC ASan+UBSan 24.04; 15/15 tests each, 60/60 total. Both `aurions.task_run.lifecycle` and `aurions.task_run.cli` passed in all four configurations.
+- Model/training [48031118654](https://github.com/methaneex-oss/AURIONS/actions/runs/48031118654): **SUCCESS**. Provider 19 + 18 subtests; Python 180 + 21 subtests; C++ 15/15; cognition preview; supervised synthetic training; checkpoint reload/inference; artifact upload all passed.
+- Supervised synthetic run: 30 steps; task `5de4f4e7-c8fb-4e2f-9feb-0385eb31dc65`; admission `1b7d9c72-3129-4e16-a39b-5ef351611c05`; checkpoint SHA-256 `7bdb8e504597cb7c52f3e549c8d6e7134348e87d8c4d583489ae0a2a4504eb97`; validation loss `31.6984806060791` → `12.743523359298706`; held-out loss `12.667510509490967`. Candidate remained quarantined and non-activatable.
+- Synthetic smoke: 60 steps; held-out loss `30.609450101852417` → `2.804369956254959`; reload logit delta `0.0`.
+- Artifact ID `16153383334`, size 2,463,356 bytes. Downloaded and independently hashed: `e1336172d5071bad36539803be08a04899845462df4dc4a84c1a58ffab90358d`, matching GitHub's artifact digest. Both checkpoints were loaded with `torch.load(weights_only=True)`; both remained quarantined/non-activatable. The admitted-candidate lineage identifies `synthetic_generation`, `test-fixture:source-one`, and `synthetic-test-terms`.
+
+### Remaining recovery gap
+
+The inventory primitive does not detect abandoned supervisors, identify/terminate orphan worker process groups, reconcile stale running tasks, or restart work. It must not be mistaken for crash recovery. Those remain the next execution-reliability target, alongside retry policy, leases/heartbeat, OS resource quotas and non-POSIX supervision. Independent Reviewer and Blind Fresh Tester verdicts remain outstanding. No real-corpus training, activation, merge or deployment occurred.
