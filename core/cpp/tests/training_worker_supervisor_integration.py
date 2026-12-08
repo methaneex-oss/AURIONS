@@ -391,6 +391,63 @@ def main():
         assert rows(crash_paths[0])[0][0] == "lost"
 
 
+        # A live but stalled supervisor must lose its lease, be terminated using
+        # the recorded PID/start-time identity, and have its worker group reaped.
+        stalled_paths = prepare(root / "stalled-supervisor", "crash_parent")
+        stalled_process = subprocess.Popen(
+            command(binary, stalled_paths, 30),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        stalled_worker_file = stalled_paths[4] / "aurions_ml" / "worker.pid"
+        stalled_deadline = time.monotonic() + 5
+        while not stalled_worker_file.exists() and time.monotonic() < stalled_deadline:
+            time.sleep(0.02)
+        assert stalled_worker_file.exists(), "stalled-supervisor worker did not start"
+        stalled_worker_pid = int(stalled_worker_file.read_text(encoding="utf-8"))
+        with sqlite3.connect(stalled_paths[0]) as connection:
+            stalled_task = connection.execute(
+                "SELECT task_run_id,state FROM task_runs ORDER BY created_at_ms DESC LIMIT 1"
+            ).fetchone()
+            assert stalled_task and stalled_task[1] == "running"
+            connection.execute(
+                "UPDATE task_run_execution SET updated_at_ms=? WHERE task_run_id=?",
+                (int(time.time() * 1000) - 30000, stalled_task[0]),
+            )
+        # Freeze the still-identifiable supervisor so it cannot refresh its lease.
+        os.kill(stalled_process.pid, signal.SIGSTOP)
+        try:
+            stalled_recovery = subprocess.run(
+                [binary, "task", "recover", str(stalled_paths[0])],
+                text=True, capture_output=True, timeout=15, check=False,
+            )
+            assert stalled_recovery.returncode == 0, stalled_recovery.stderr
+            stalled_payload = json.loads(stalled_recovery.stdout)
+            assert len(stalled_payload["recovered"]) == 1, stalled_payload
+            assert stalled_payload["recovered"][0]["worker_group_terminated"] is True
+            assert rows(stalled_paths[0])[0][0] == "lost"
+            stalled_process.wait(timeout=5)
+            assert stalled_process.returncode != 0
+            stalled_worker_terminated = False
+            for _ in range(100):
+                try:
+                    stat = Path(f"/proc/{stalled_worker_pid}/stat").read_text(encoding="utf-8")
+                    state = stat.rsplit(")", 1)[1].strip().split()[0]
+                    if state == "Z":
+                        stalled_worker_terminated = True
+                        break
+                except FileNotFoundError:
+                    stalled_worker_terminated = True
+                    break
+                time.sleep(0.05)
+            assert stalled_worker_terminated, (
+                f"worker {stalled_worker_pid} survived stale-supervisor lease recovery"
+            )
+        finally:
+            if stalled_process.poll() is None:
+                stalled_process.kill()
+                stalled_process.wait(timeout=5)
+
+
         # A task identity from a different boot must never signal a process
         # that happens to reuse its PID/process-group number on this boot.
         previous_boot_db = root / "previous-boot.sqlite"
