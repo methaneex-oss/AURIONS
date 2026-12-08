@@ -1922,6 +1922,10 @@ int run_cognition_chat(int argc, char** argv) {
              << "\"included_observations\":" << prompt.included_observations
              << ",\"included_representations\":" << prompt.included_representations
              << ",\"included_beliefs\":" << prompt.included_beliefs
+             << ",\"omitted_sensitive\":" << prompt.omitted_sensitive
+             << ",\"omitted_unverified\":" << prompt.omitted_unverified
+             << ",\"omitted_budget\":" << prompt.omitted_budget
+             << ",\"omitted_representation_budget\":" << prompt.omitted_representation_budget
              << ",\"included_experience_ids\":[";
     for (std::size_t i = 0; i < prompt.included_experience_ids.size(); ++i) {
         if (i != 0) decision << ",";
