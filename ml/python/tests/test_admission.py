@@ -400,6 +400,7 @@ def test_training_revalidates_rights_before_each_optimizer_step_and_aborts_on_re
 
 def test_training_stops_before_optimizer_update_when_admission_scope_changes(tmp_path: Path):
     from dataclasses import replace
+    import torch
 
     artifact_root = tmp_path / "artifacts"
     artifact_store = ArtifactStore(artifact_root)
