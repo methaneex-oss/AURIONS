@@ -1974,7 +1974,7 @@ int run_cognition_chat(int argc, char** argv) {
 
     std::ostringstream decision;
     decision << "{\"kind\":\"cognitive_decision_trace\","
-             << "\"schema_version\":\"aurions.cognitive-decision.v2\",
+             << "\"schema_version\":\"aurions.cognitive-decision.v2\","
              << "\"route\":\"" << json_escape(route) << "\","
              << "\"configured_model_ref\":\"" << json_escape(provider_result.configured_model_ref) << "\","
              << "\"sensitivity\":" << sensitivity << ","
