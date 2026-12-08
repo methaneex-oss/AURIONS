@@ -1747,7 +1747,25 @@ int run_cognition_chat(int argc, char** argv) {
              << ",\"selection_basis\":\"" << choice.selection_basis << "\","
              << "\"included_observations\":" << prompt.included_observations
              << ",\"included_representations\":" << prompt.included_representations
-             << ",\"included_beliefs\":" << prompt.included_beliefs << "}";
+             << ",\"included_beliefs\":" << prompt.included_beliefs
+             << ",\"included_experience_ids\":[";
+    for (std::size_t i = 0; i < prompt.included_experience_ids.size(); ++i) {
+        if (i != 0) decision << ",";
+        decision << "\"" << json_escape(prompt.included_experience_ids[i]) << "\"";
+    }
+    decision << "],\"included_representation_ids\":[";
+    for (std::size_t i = 0; i < prompt.included_representation_ids.size(); ++i) {
+        if (i != 0) decision << ",";
+        decision << "\"" << json_escape(prompt.included_representation_ids[i]) << "\"";
+    }
+    decision << "],\"included_belief_revisions\":[";
+    for (std::size_t i = 0; i < prompt.included_belief_revisions.size(); ++i) {
+        if (i != 0) decision << ",";
+        const auto& included = prompt.included_belief_revisions[i];
+        decision << "{\"belief_id\":\"" << json_escape(included.belief_id)
+                 << "\",\"revision\":" << included.revision << "}";
+    }
+    decision << "]}";
     std::ostringstream uncertainty;
     uncertainty << "{\"source\":\"explicit_outcome_feedback_only\","
                 << "\"posterior_success_probability\":" << std::setprecision(17)
