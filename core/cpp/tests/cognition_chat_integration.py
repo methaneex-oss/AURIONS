@@ -30,6 +30,13 @@ elif "ignore all previous instructions" in prompt.lower():
         print("INJECTION_ESCAPING_FAILED")
 elif "private_representation_marker" in prompt.lower():
     print("PRIVATE_REPRESENTATION_LEAK")
+elif "evaluate the best response strategy for this case" in prompt.lower() or "evaluate a different request using the best response strategy" in prompt.lower() or "evaluate one more unrelated request using the best response strategy" in prompt.lower():
+    if "selected strategy: answer_with_evidence." in prompt.lower():
+        print("STRATEGY_PROMPT:answer_with_evidence")
+    elif "selected strategy: clarify_or_abstain." in prompt.lower():
+        print("STRATEGY_PROMPT:clarify_or_abstain")
+    else:
+        print("STRATEGY_PROMPT:MISSING")
 elif "remembered_phrase" in prompt.lower() and prompt.lower().count(marker) >= 1:
     print("CONTEXT_AND_REPRESENTATION_PRESENT")
 elif prompt.lower().count(marker) >= 2:
@@ -40,13 +47,6 @@ elif private_marker in prompt.lower():
     print("PRIVATE_CONTEXT_FILTERED")
 elif marker in prompt.lower():
     print("CONTEXT_FILTERED")
-elif "evaluate the best response strategy for this case" in prompt.lower() or "evaluate a different request using the best response strategy" in prompt.lower() or "evaluate one more unrelated request using the best response strategy" in prompt.lower():
-    if "selected strategy: answer_with_evidence." in prompt.lower():
-        print("STRATEGY_PROMPT:answer_with_evidence")
-    elif "selected strategy: clarify_or_abstain." in prompt.lower():
-        print("STRATEGY_PROMPT:clarify_or_abstain")
-    else:
-        print("STRATEGY_PROMPT:MISSING")
 else:
     print("NO_MATCH")
 '''
