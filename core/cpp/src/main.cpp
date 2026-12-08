@@ -589,7 +589,7 @@ void training_signal_handler(int) {
 
 [[nodiscard]] bool terminate_recorded_worker_group(const aurions::TaskRunExecution& execution) {
     if (!execution.worker_pid || !execution.worker_start_ticks || !execution.worker_process_group)
-        return true;
+        return false; // Missing worker identity is not proof that an orphan was terminated.
     const auto worker = static_cast<pid_t>(*execution.worker_pid);
     const auto group = static_cast<pid_t>(*execution.worker_process_group);
     if (worker <= 0 || group <= 0 || group != worker) return false;
