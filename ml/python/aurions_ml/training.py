@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import math
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
+from typing import Callable
 from functools import wraps
 
 import torch
@@ -132,6 +134,7 @@ def train_admitted_dataset(
     admission_id: str,
     steps: int = 60,
     seed: int = 1729,
+    admission_revalidator: Callable[[], AdmissionResult] | None = None,
 ) -> TrainingResult:
     """Verify admitted artifact bytes, train next-token prediction, and store a candidate.
 
@@ -232,7 +235,23 @@ def train_admitted_dataset(
     model.train()
     sample_count = len(train_x)
     training_window_indices = _sample_training_window_indices(sample_count, steps, seed + 1)
+    # Revalidate the complete admission scope immediately before every optimizer
+    # update. This bounds authorization revocation exposure to at most one update.
+    def admission_snapshot(value: AdmissionResult) -> str:
+        payload = asdict(value)
+        payload["sources"] = sorted(payload["sources"], key=lambda item: item["source_ref"])
+        payload["splits"] = sorted(payload["splits"], key=lambda item: item["split_type"])
+        payload["derived_artifact_refs"] = sorted(payload["derived_artifact_refs"])
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+    expected_admission = admission_snapshot(admission)
     for index in training_window_indices:
+        if admission_revalidator is not None:
+            refreshed = admission_revalidator()
+            if not isinstance(refreshed, AdmissionResult):
+                raise TypeError("admission revalidator must return AdmissionResult")
+            if admission_snapshot(refreshed) != expected_admission:
+                raise RuntimeError("admission scope changed during training; refusing further optimizer updates")
         batch_x = train_x[index : index + 1]
         batch_y = train_y[index : index + 1]
         optimizer.zero_grad(set_to_none=True)
