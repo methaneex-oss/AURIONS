@@ -610,6 +610,7 @@ struct RecoveredTaskRun {
         const std::string cause =
             "supervisor_pid=" + std::to_string(execution->supervisor_pid) +
             ";supervisor_start_ticks=" + std::to_string(execution->supervisor_start_ticks) +
+            ";boot_id=" + execution->boot_id +
             ";worker_group_terminated=" + (worker_terminated ? "true" : "false");
         const auto latest = store.get(run.id);
         if (!latest || latest->revision != run.revision ||
