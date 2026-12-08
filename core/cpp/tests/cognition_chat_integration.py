@@ -295,6 +295,13 @@ def main():
         decision_payload = json.loads(decision_trace["content_json"])
         assert decision_payload["prediction_id"] == first_cycle_result["prediction_id"]
         assert decision_payload["strategy_ref"] == first_cycle_result["selected_strategy"]
+        assert len(decision_payload["included_experience_ids"]) == decision_payload["included_observations"]
+        assert len(decision_payload["included_representation_ids"]) == decision_payload["included_representations"]
+        assert len(decision_payload["included_belief_revisions"]) == decision_payload["included_beliefs"]
+        assert all(
+            item["belief_id"] and item["revision"] > 0
+            for item in decision_payload["included_belief_revisions"]
+        )
 
         first_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(database),
