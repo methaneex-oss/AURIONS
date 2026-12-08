@@ -169,3 +169,28 @@ This is a real, source-derived, split-isolated corpus candidate, not a synthetic
 The current builder composes four sources: GSM8K, CommonsenseQA, StrategyQA train/dev, and the item-specific LOC book. StrategyQA's external unlabeled test archive remains excluded; only qid, question, answer and decomposition fields are retained, while facts, term, description and evidence fields are excluded. The candidate manifest binds the StrategyQA staging-manifest digest, repository commit, MIT license digest and source record IDs. This is a Builder-verified rights-evidence path only; independent legal/quality review and Director authorization remain outstanding.
 
 **Current-head status:** a fresh composition workflow and artifact are required for `4f4179acbd3b45bd5f87f7a72e7bad867fd312c2`. Until that workflow succeeds and its output digests are independently checked, the current four-source candidate has no verified artifact-level counts or hashes. The earlier three-source artifact remains historical evidence only.
+
+
+## Current four-source artifact verification — 2026-12-08
+
+**Current PR #55 builder/test head:** `370453a1858e9dea547e3a600186415bccacf0aa`.
+
+**Current-head composition workflow:** [48055976444](https://github.com/methaneex-oss/AURIONS/actions/runs/48055976444) — SUCCESS. The workflow ran the focused corpus-builder tests, downloaded the exact pinned GSM8K, CommonsenseQA, StrategyQA train/dev and LOC source artifacts, composed all splits, reopened each Parquet file and compared the persisted rows with the source rows, asserted all governance flags remain false, and published the artifact.
+
+**Current four-source artifact:** `aurions-foundation-corpus-candidate-v1`, artifact ID `16165716089`, 10,981,735 bytes, SHA-256 `a8f5749f1b69c5333b2b6a4425a6d9b6280c8ad383bcf73e5a6c6bfb29ce9c69`. I downloaded the artifact independently and recomputed the ZIP SHA-256; it matched the Actions artifact digest. I independently checked the candidate manifest and all nine split payload digests (JSONL, text and Parquet); all matched. All three JSONL files parse using LF-delimited JSONL framing, and every record's `content_sha256` matches its normalized text.
+
+| Split | Records | Word-like units | Source composition |
+|---|---:|---:|---|
+| Train | 18,507 | 1,150,365 | GSM8K 6,726; CommonsenseQA 9,736; StrategyQA 2,044; LOC 1 |
+| Validation | 2,194 | 123,805 | GSM8K 747; CommonsenseQA 1,221; StrategyQA 226 |
+| Held-out | 2,459 | 169,143 | GSM8K 1,319; unlabeled CommonsenseQA 1,140 |
+| **Total** | **23,160** | **1,443,313** | **Four sources; StrategyQA has no held-out rows** |
+
+- Candidate manifest SHA-256: `722a7583aad48b5d5a68887f3a58ea0dfdc4f91cae0bb46f3d94bbb0c5336f5c`.
+- Train text SHA-256: `2c94d7ffd49a9101330eb360d315d08ef3e67c46452745d9a9c13752be8efa42`.
+- Validation text SHA-256: `7838dd7f8540a7b4c7950a42bda4f00acd517801110b8ba09854277440160f25`.
+- Held-out text SHA-256: `b6424064dc488bd4d5358553f2d0213429aa7f2430b4adb25f1e08ebe839fd3a`.
+
+Independent structural checks found 2,270 StrategyQA rows across train/dev only (2,044 train, 226 validation), zero StrategyQA held-out rows, and 1,140 held-out CommonsenseQA rows with zero answer labels. All 23,160 JSONL records parsed and all per-record content digests matched. The ZIP and all payload digests were verified locally; Parquet was also reopened and row-compared in the exact-head CI workflow. The artifact manifest still explicitly states: no source authorization, no sealed manifest, no dataset admission, no training authorization and no real training.
+
+**Quality remains a blocker:** near-duplicate review, semantic answer verification, benchmark-contamination audit, historical-bias review and independent source-rights review remain pending. The corpus is still a narrow pilot, not the general English corpus specified by the Director.

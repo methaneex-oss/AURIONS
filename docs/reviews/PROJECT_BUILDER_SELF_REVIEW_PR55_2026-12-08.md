@@ -65,3 +65,14 @@ A Builder review of the current PR head found that the source composition implem
 StrategyQA train/dev are retained from the pinned official repository tree with MIT license evidence co-located with the files. The strict field allowlist retains only qid, question, boolean answer and decomposition; facts, term, description and evidence are excluded. The official external test archive is not used. This rights evidence is not independent legal clearance or Director authorization.
 
 **Revised Builder self-review status:** PARTIALLY CLEAR for source validation and deterministic composition logic only. Current-head workflow execution, output artifact reproduction, independent source-rights review, semantic answer verification, near-duplicate/contamination review and Director authorization remain open. No dataset admission or real training is authorized.
+
+
+## Current-head verification update — 2026-12-08
+
+Current code/test head: `370453a1858e9dea547e3a600186415bccacf0aa`.
+
+The current builder includes four sources, not the three-source set used by the earlier artifact: GSM8K, CommonsenseQA, StrategyQA train/dev, and the item-specific LOC book. The current-head composition workflow [48055976444](https://github.com/methaneex-oss/AURIONS/actions/runs/48055976444) succeeded. The builder now reads each written Parquet split back and checks exact row equality before publishing.
+
+Current artifact: ID `16165716089`, 10,981,735 bytes, ZIP SHA-256 `a8f5749f1b69c5333b2b6a4425a6d9b6280c8ad383bcf73e5a6c6bfb29ce9c69`. The artifact was downloaded independently; ZIP digest, candidate manifest, all JSONL/text/Parquet payload hashes, JSONL parseability, record-level content digests and StrategyQA train/dev-only projection were verified. Counts: train 18,507 / 1,150,365 words; validation 2,194 / 123,805 words; held-out 2,459 / 169,143 words.
+
+**Revised Builder self-review verdict remains PARTIALLY CLEAR for deterministic composition and artifact integrity only.** This does not clear legal rights, semantic correctness, contamination, near-duplicate quality, historical bias or general-corpus sufficiency. No source authorization, sealed manifest, dataset admission, real-corpus training or checkpoint activation occurred. Independent Reviewer and Blind Fresh Tester verdicts remain absent.
