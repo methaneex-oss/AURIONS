@@ -327,6 +327,23 @@ StrategyChoice StrategyStore::choose(
     };
 }
 
+void StrategyStore::validate_public_prediction(const std::string& prediction_id) const {
+    const IdBytes prediction_bytes = parse_id(prediction_id, "prediction ID");
+    Statement query(db_, R"sql(
+        SELECT json_extract(expected_outcome_json,'$.context_ref'),status
+        FROM predictions WHERE prediction_id=?1
+    )sql");
+    bind_id(db_, query.get(), 1, prediction_bytes);
+    const int rc = sqlite3_step(query.get());
+    if (rc == SQLITE_DONE) throw std::runtime_error("prediction not found");
+    check(rc, db_, "validate public strategy prediction");
+    if (column_text(query.get(), 1) != "open")
+        throw std::runtime_error("prediction is not open for outcome evaluation");
+    const auto context = column_text(query.get(), 0);
+    if (context.rfind("cognition-chat-v1:non-public:", 0) == 0)
+        throw std::runtime_error("non-public cognition predictions cannot update shared strategy learning");
+}
+
 void StrategyStore::cancel_prediction(const std::string& prediction_id) {
     const IdBytes prediction_bytes = parse_id(prediction_id, "prediction ID");
     Transaction transaction(db_);
@@ -382,6 +399,8 @@ StrategyOutcome StrategyStore::record_outcome(
         if (rc == SQLITE_DONE) throw std::runtime_error("prediction not found");
         check(rc, db_, "read strategy prediction");
         context_ref = column_text(prediction.get(), 0);
+        if (context_ref.rfind("cognition-chat-v1:non-public:", 0) == 0)
+            throw std::runtime_error("non-public cognition predictions cannot update shared strategy learning");
         strategy_ref = column_text(prediction.get(), 1);
         probability = sqlite3_column_double(prediction.get(), 2);
         if (column_text(prediction.get(), 3) != "open")
