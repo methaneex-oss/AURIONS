@@ -398,6 +398,36 @@ def test_training_revalidates_rights_before_each_optimizer_step_and_aborts_on_re
     assert len(stored_files) == 4
 
 
+def test_training_stops_before_optimizer_update_when_admission_scope_changes(tmp_path: Path):
+    from dataclasses import replace
+
+    artifact_root = tmp_path / "artifacts"
+    artifact_store = ArtifactStore(artifact_root)
+    admission = admit(build_databases(tmp_path, artifact_store=artifact_store))
+    optimizer_steps = 0
+    original_step = torch.optim.AdamW.step
+
+    def counted_step(optimizer, *args, **kwargs):
+        nonlocal optimizer_steps
+        optimizer_steps += 1
+        return original_step(optimizer, *args, **kwargs)
+
+    def changed_scope():
+        return replace(admission, policy_version_ref="policy:unexpected-revision")
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(torch.optim.AdamW, "step", counted_step)
+        with pytest.raises(RuntimeError, match="admission scope changed during training"):
+            train_admitted_dataset(
+                admission, artifact_store, admission_id="admission:scope-change",
+                steps=30, seed=31, admission_revalidator=changed_scope,
+            )
+
+    assert optimizer_steps == 0
+    stored_files = [item for item in (artifact_root / "sha256").rglob("*") if item.is_file()]
+    assert len(stored_files) == 4
+
+
 def test_training_rejects_non_integer_controls(tmp_path: Path):
     artifact_store = ArtifactStore(tmp_path / "artifacts")
     admission = admit(build_databases(tmp_path, artifact_store=artifact_store))
