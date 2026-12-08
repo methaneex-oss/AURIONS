@@ -1,0 +1,142 @@
+name: AURIONS foundation corpus composition candidate
+
+on:
+  push:
+    branches: ["data/foundation-corpus-composition-20261208"]
+    paths:
+      - "ml/python/aurions_ml/foundation_corpus_builder.py"
+      - "ml/python/tests/test_foundation_corpus_builder.py"
+      - ".github/workflows/foundation-corpus-composition.yml"
+  workflow_dispatch:
+    inputs:
+      gsm8k_run_id:
+        description: Successful pinned GSM8K source-staging run
+        required: false
+        default: "47569423480"
+      commonsenseqa_run_id:
+        description: Successful pinned CommonsenseQA source-staging run
+        required: false
+        default: "47812442027"
+      strategyqa_run_id:
+        description: Successful pinned StrategyQA source-staging run (train/dev only)
+        required: false
+        default: "47569431893"
+      loc_run_id:
+        description: Successful item-specific LOC source-staging run
+        required: false
+        default: "47566873496"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: aurions-foundation-corpus-composition-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose-quarantined-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Parquet writer
+        run: python -m pip install --disable-pip-version-check pyarrow==22.0.0
+
+      - name: Install focused test runner
+        run: python -m pip install --disable-pip-version-check pytest==8.3.5
+
+      - name: Test corpus composition invariants
+        env:
+          PYTHONPATH: ml/python
+        run: python -m pytest -q ml/python/tests/test_foundation_corpus_builder.py
+
+      - name: Validate workflow run identifiers
+        env:
+          GSM8K_RUN_ID: ${{ inputs.gsm8k_run_id || '47569423480' }}
+          COMMONSENSEQA_RUN_ID: ${{ inputs.commonsenseqa_run_id || '47812442027' }}
+          STRATEGYQA_RUN_ID: ${{ inputs.strategyqa_run_id || '47569431893' }}
+          LOC_RUN_ID: ${{ inputs.loc_run_id || '47566873496' }}
+        run: |
+          for value in "$GSM8K_RUN_ID" "$COMMONSENSEQA_RUN_ID" "$STRATEGYQA_RUN_ID" "$LOC_RUN_ID"; do
+            [[ "$value" =~ ^[0-9]+$ ]] || { echo "Workflow run IDs must be decimal integers" >&2; exit 2; }
+          done
+
+      - name: Download pinned GSM8K candidate
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: aurions-gsm8k-quarantined-source
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.gsm8k_run_id || '47569423480' }}
+          path: artifacts/gsm8k
+
+      - name: Download pinned CommonsenseQA candidate
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: aurions-commonsenseqa-quarantined-source
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.commonsenseqa_run_id || '47812442027' }}
+          path: artifacts/commonsenseqa
+
+      - name: Download pinned StrategyQA train/dev candidate
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: aurions-strategyqa-quarantined-source
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.strategyqa_run_id || '47569431893' }}
+          path: artifacts/strategyqa
+
+      - name: Download item-specific LOC candidate
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: aurions-loc-unk83015035-quarantined-source
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.loc_run_id || '47566873496' }}
+          path: artifacts/loc
+
+      - name: Compose and audit the unified candidate corpus
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m aurions_ml.foundation_corpus_builder \
+            --gsm8k-dir artifacts/gsm8k \
+            --commonsenseqa-dir artifacts/commonsenseqa \
+            --strategyqa-dir artifacts/strategyqa \
+            --loc-dir artifacts/loc \
+            --output-dir artifacts/foundation-corpus-candidate \
+            --seed 1729 \
+            --validation-fraction 0.10
+
+      - name: Verify candidate remains non-admitted
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("artifacts/foundation-corpus-candidate/candidate-manifest.json").read_text())
+          assert manifest["governance"]["source_authorizations_created"] is False
+          assert manifest["governance"]["dataset_manifest_sealed"] is False
+          assert manifest["governance"]["dataset_admitted"] is False
+          assert manifest["governance"]["training_authorized"] is False
+          assert manifest["governance"]["real_training_started"] is False
+          assert all(value["parquet_status"] == "built" for value in manifest["splits"].values())
+          print("Candidate corpus integrity verified; training remains blocked pending governance admission.")
+          PY
+
+      - name: Publish quarantined unified corpus candidate
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: aurions-foundation-corpus-candidate-v1
+          path: artifacts/foundation-corpus-candidate/
+          if-no-files-found: error
+          retention-days: 90

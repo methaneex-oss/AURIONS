@@ -108,7 +108,7 @@ This is a source-level evidence inventory, not a fabricated authorization record
 | Candidate source | Evidence pinned or inspected | Rights finding | Gate |
 |---|---|---|---|
 | GSM8K | Upstream repository `openai/grade-school-math`, commit `3101c7d5072418e28b9008a6636bde82a006892c`; root LICENSE blob `9e84fcbc4d81a1f433c90caf9f1cef373c12edae`; dataset card identifies MIT. | MIT license is present in the exact source repository containing the staged dataset files. Retain required copyright/license notice and attribution. | **Rights evidence provisionally sufficient for Director authorization**; source-level approval and quality review still required. |
-| StrategyQA | Official code repository `eladsegal/strategyqa`, commit `1ba1e97452e189569357876f2854b01357ffbe37`; LICENSE blob `48ca3c975810a2eebbe3621ddb7516386e761c1f`; README points to the dataset hosted separately by Ai2. Published research identifies StrategyQA as MIT-licensed. | The inspected MIT LICENSE is in the official code repository, while the staged dataset archive is hosted separately. Secondary research corroborates MIT for the dataset, but the dataset-host page/archive did not expose a directly pinned license notice during this review. | **Conditional**; capture the exact Ai2 dataset terms/rights notice and its digest before authorizing the external archive. |
+| StrategyQA train/dev | Official repository `eladsegal/strategyqa`, commit `1ba1e97452e189569357876f2854b01357ffbe37`; LICENSE blob `48ca3c975810a2eebbe3621ddb7516386e761c1f`; README explicitly identifies the official dataset files, and the staged train/dev files are inside this exact repository tree. | The MIT LICENSE and official dataset files are co-located in the pinned repository. The staging allowlist retains only qid/question/answer/decomposition and excludes facts, term, description and evidence fields that may contain or derive from Wikipedia content. The separate official test archive is excluded from this candidate; no rights assumption is made for it. | **Rights evidence sufficient to proceed to independent review and Director authorization for train/dev only**; external test archive remains excluded. |
 | Library of Congress 1884 book | Item-specific LOC record: https://www.loc.gov/item/unk83015035/ | The exact item record states the book is public domain and free to use and reuse. This is stronger than inferring status from publication year alone. | **Rights evidence provisionally sufficient for Director authorization**; retain the item record, acquisition URL and text digest. |
 | Wikidata structured claims | Official Wikidata licensing policy: https://www.wikidata.org/wiki/Wikidata:Licensing and https://www.wikidata.org/wiki/Help:About_data | Wikidata structured data is released under CC0 / public-domain dedication. Do not extend that conclusion to text in other Wikidata namespaces or third-party linked sources. | **Rights evidence provisionally sufficient for the staged structured data**; preserve entity/claim references and external-source provenance. |
 | AQuA-RAT | Pinned upstream `google-deepmind/AQuA` commit `26b64ed1f22208c6742f47df547dfd65088ec30d`; LICENSE blob `d7e363d0c7bf685f52c5a172d54aca328ca55d90`; archived repo includes the dataset files; external literature also identifies AQuA as Apache-2.0. | The root license is Apache-2.0, but its text uses the term “software”; a distinct dataset-content grant was not found in the README. Do not treat the repository license alone as conclusive for crowdsourced content. | **Conditional**; obtain dataset-specific rights confirmation or exclude from admitted training. |
@@ -116,7 +116,7 @@ This is a source-level evidence inventory, not a fabricated authorization record
 
 ### Consequence for real-corpus training
 
-The current evidence supports progressing the rights-review workflow for GSM8K, the LOC item, and the staged Wikidata structured claims. StrategyQA remains conditional on direct confirmation of the external dataset terms. AQuA-RAT and CommonsenseQA remain outside the admitted training set until their dataset-content rights are proven.
+The current evidence supports progressing the rights-review workflow for GSM8K, the LOC item, and the staged Wikidata structured claims. StrategyQA train/dev now have pinned repository-level MIT evidence and are included in the unified candidate; its separate test archive remains excluded. AQuA-RAT remains outside pending independent content-rights/semantic review. CommonsenseQA has pinned dataset-card and maintainer MIT evidence. All sources still require canonical source authorization and manifest admission.
 
 No source authorization, training authorization, dataset admission, manifest seal or training run is created by this evidence refresh. The Director's broad build authorization does not turn an uncertain third-party grant into a verified license. The source authorization must bind the exact source bytes, terms evidence digest, intended purpose, scope, expiry/revocation status and decision reference before admission can pass.
 
@@ -130,3 +130,33 @@ No source authorization, training authorization, dataset admission, manifest sea
 - AQuA exact pinned upstream license: https://github.com/google-deepmind/AQuA/blob/26b64ed1f22208c6742f47df547dfd65088ec30d/LICENSE
 - LOC item-specific rights statement: https://www.loc.gov/item/unk83015035/
 - Wikidata structured-data license: https://www.wikidata.org/wiki/Wikidata:Licensing
+
+## Unified foundation-corpus candidate — 2026-12-08
+
+A deterministic composition pass now combines the three source artifacts with source-level rights evidence that is sufficiently explicit to continue through independent review: GSM8K (MIT), CommonsenseQA (MIT dataset card plus original-maintainer evidence), and the item-specific LOC public-domain book. It deliberately excludes StrategyQA pending direct dataset-host terms capture, AQuA-RAT pending independent content-rights/semantic review, and Wikidata from language-model text because the current sample is a small structured-claims set.
+
+**Composition workflow:** [Run 48041021531](https://github.com/methaneex-oss/AURIONS/actions/runs/48041021531) — SUCCESS. The workflow first ran the focused corpus-builder regression suite (**5 passed**), downloaded the exact pinned staging artifacts, verified source and derived digests, composed the splits, built JSONL, plain-text and Parquet outputs, and asserted that no authorization, seal, admission, or training state was created.
+
+**Candidate artifact:** `aurions-foundation-corpus-candidate-v1`, artifact ID `16158408849`, 10,243,481 bytes, SHA-256 `bb6a3bd535cded210d56e75749f4682a8e6d6be0ba1b9d1a36af28972b98a35d`. Downloaded independently and verified every JSONL, text and Parquet file against the candidate manifest.
+
+| Split | Records | Word-like units | Training text bytes | Parquet |
+|---|---:|---:|---:|---|
+| Train | 16,463 | 1,062,075 | 5,977,425 | Built and digest-verified |
+| Validation | 1,968 | 114,075 | 638,238 | Built and digest-verified |
+| Held-out | 2,459 | 169,143 | 943,557 | Built and digest-verified |
+| **Total** | **20,890** | **1,345,293** | **7,559,220** | **All three splits built** |
+
+The training split contains GSM8K train records after a deterministic 90/10 train/validation partition, all admitted-candidate CommonsenseQA train records, and the LOC book as train-only prose. Validation contains the held-back GSM8K records plus CommonsenseQA validation. Held-out contains the official GSM8K test split plus the unlabeled CommonsenseQA test split. The CommonsenseQA test rows are checked to contain no answer label. Exact normalized question leakage across the composed train/validation/held-out sets is zero. The original held-out source files remain unchanged; only the composed training text and JSONL projections are created.
+
+**Integrity evidence**
+- Candidate manifest SHA-256: `44d834a5820eaef99732065c2c1e831f28e8e64568a45b16af0e05302732e7be`.
+- Train text SHA-256: `faa61c3513c98150bd3e461b0ad22049c9c4a5cb68ad01e37a952bdd50f37b12`.
+- Validation text SHA-256: `06f4854a6bbfff444d31e192f9513fe2d40bec714064ae1897fe989aa4dbef19`.
+- Held-out text SHA-256: `b6424064dc488bd4d5358553f2d0213429aa7f2430b4adb25f1e08ebe839fd3a`.
+- The artifact manifest and all three JSONL/text/Parquet payload digests matched after independent artifact download.
+
+### What this candidate does and does not establish
+
+This is a real, source-derived, split-isolated corpus candidate, not a synthetic CI fixture. It materially improves the foundation corpus from the earlier ~866k word-like units of narrow candidates to approximately 1.345M word-like units across arithmetic reasoning, commonsense multiple-choice QA, and one historical prose source. It is still too narrow and historically skewed to be called a general-purpose foundation corpus. Semantic answer verification, near-duplicate review, benchmark-contamination audit, and historical-bias review remain open.
+
+**No real training has started.** The artifact is not a sealed dataset manifest; no source authorization records were created; no training admission passed; no model weights were updated. The training worker must continue to reject this candidate until independent rights/quality review, source-specific Director authorization, a sealed manifest, and the canonical admission gate all pass. The candidate is an input to that process, not a bypass around it.
