@@ -404,14 +404,27 @@ def main():
             time.sleep(0.02)
         assert stalled_worker_file.exists(), "stalled-supervisor worker did not start"
         stalled_worker_pid = int(stalled_worker_file.read_text(encoding="utf-8"))
+        stalled_task_id = None
+        identity_deadline = time.monotonic() + 5
+        while time.monotonic() < identity_deadline:
+            with sqlite3.connect(stalled_paths[0]) as connection:
+                stalled_task = connection.execute(
+                    "SELECT task_run_id,state FROM task_runs ORDER BY created_at_ms DESC LIMIT 1"
+                ).fetchone()
+                if stalled_task and stalled_task[1] == "running":
+                    identity = connection.execute(
+                        "SELECT worker_pid FROM task_run_execution WHERE task_run_id=?",
+                        (stalled_task[0],),
+                    ).fetchone()
+                    if identity and identity[0] == stalled_worker_pid:
+                        stalled_task_id = stalled_task[0]
+                        break
+            time.sleep(0.02)
+        assert stalled_task_id is not None, "stalled worker identity was not persisted"
         with sqlite3.connect(stalled_paths[0]) as connection:
-            stalled_task = connection.execute(
-                "SELECT task_run_id,state FROM task_runs ORDER BY created_at_ms DESC LIMIT 1"
-            ).fetchone()
-            assert stalled_task and stalled_task[1] == "running"
             connection.execute(
                 "UPDATE task_run_execution SET updated_at_ms=? WHERE task_run_id=?",
-                (int(time.time() * 1000) - 30000, stalled_task[0]),
+                (int(time.time() * 1000) - 30000, stalled_task_id),
             )
         # Freeze the still-identifiable supervisor so it cannot refresh its lease.
         os.kill(stalled_process.pid, signal.SIGSTOP)
