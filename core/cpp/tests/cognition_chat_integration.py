@@ -56,7 +56,7 @@ def invoke(executable, database, fake_python, module_root, config, query,
            *, sensitivity=0, route="local", allow_cloud=False):
     command = [
         executable, "cognition", "chat", str(database), str(fake_python),
-        str(module_root), str(config), route, str(sensitivity), "-", 
+        str(module_root), str(config), route, str(sensitivity), "fixture:fake-provider-v1", 
     ]
     if allow_cloud:
         command.append("--allow-cloud")
@@ -297,6 +297,7 @@ def main():
         assert first_cycle.returncode == 0, first_cycle.stderr
         first_cycle_result = json.loads(first_cycle.stdout)
         assert first_cycle_result["prediction_id"]
+        assert first_cycle_result["model_ref"] == "fixture:fake-provider-v1"
         assert first_cycle_result["answer"] == "STRATEGY_PROMPT:answer_with_evidence"
         assert first_cycle_result["decision_trace_id"]
         assert first_cycle_result["strategy_selection_basis"] == "untried"
@@ -316,6 +317,9 @@ def main():
         )
         decision_payload = json.loads(decision_trace["content_json"])
         assert decision_payload["prediction_id"] == first_cycle_result["prediction_id"]
+        assert decision_payload["model_ref"] == "fixture:fake-provider-v1"
+        assert decision_payload["route"] == "local"
+        assert decision_payload["sensitivity"] == 0
         assert decision_payload["strategy_ref"] == first_cycle_result["selected_strategy"]
         assert len(decision_payload["included_experience_ids"]) == decision_payload["included_observations"]
         assert len(decision_payload["included_representation_ids"]) == decision_payload["included_representations"]
