@@ -1635,7 +1635,13 @@ int run_cognition_preview(int argc, char** argv) {
 
 [[nodiscard]] std::string cognition_strategy_context_ref(
     const std::string& query, const std::string& route, int sensitivity) {
-    // Stable, privacy-preserving bucket; this hash is not an authentication primitive.
+    // Non-public queries never enter a reusable context key. Feedback is
+    // intentionally restricted to public sensitivity 0, so these buckets
+    // remain untrained and cannot leak a private query through a dictionary attack.
+    if (sensitivity != 0)
+        return "cognition-chat-v1:non-public:" + std::to_string(sensitivity);
+    // Stable non-cryptographic bucket for public query classes; not an
+    // authentication primitive and not a substitute for privacy controls.
     std::uint64_t hash = 14695981039346656037ULL;
     const std::string material = "cognition-chat-v1|" + route + "|" +
         std::to_string(sensitivity) + "|" + query;
