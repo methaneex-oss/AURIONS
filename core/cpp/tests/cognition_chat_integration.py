@@ -221,6 +221,78 @@ def main():
         assert allowed_cloud.returncode == 0, allowed_cloud.stderr
         assert json.loads(allowed_cloud.stdout)["route"] == "cloud"
 
+        # Integrated cognitive cycle: retrieval + belief context + adaptive
+        # strategy prediction + provider action + durable decision trace +
+        # explicit outcome feedback + changed future strategy selection.
+        cycle_query = "Evaluate the best response strategy for this case."
+        first_cycle = invoke(
+            executable, database, fake_python, module_root, config, cycle_query,
+        )
+        assert first_cycle.returncode == 0, first_cycle.stderr
+        first_cycle_result = json.loads(first_cycle.stdout)
+        assert first_cycle_result["prediction_id"]
+        assert first_cycle_result["decision_trace_id"]
+        assert first_cycle_result["strategy_selection_basis"] == "untried"
+        assert first_cycle_result["selected_strategy"] in {
+            "strategy:answer_with_evidence", "strategy:clarify_or_abstain"
+        }
+        first_trace = subprocess.run(
+            [executable, "representation", "list", str(database),
+             first_cycle_result["assistant_experience_id"]],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert first_trace.returncode == 0, first_trace.stderr
+        trace_rows = json.loads(first_trace.stdout)
+        decision_trace = next(
+            row for row in trace_rows
+            if row["representation_id"] == first_cycle_result["decision_trace_id"]
+        )
+        decision_payload = json.loads(decision_trace["content_json"])
+        assert decision_payload["prediction_id"] == first_cycle_result["prediction_id"]
+        assert decision_payload["strategy_ref"] == first_cycle_result["selected_strategy"]
+
+        first_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(database),
+             first_cycle_result["prediction_id"], "success", "0",
+             "The selected strategy produced a useful response."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert first_feedback.returncode == 0, first_feedback.stderr
+        assert json.loads(first_feedback.stdout)["outcome"] == "success"
+
+        second_cycle = invoke(
+            executable, database, fake_python, module_root, config, cycle_query,
+        )
+        assert second_cycle.returncode == 0, second_cycle.stderr
+        second_cycle_result = json.loads(second_cycle.stdout)
+        assert second_cycle_result["selected_strategy"] != first_cycle_result["selected_strategy"]
+        second_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(database),
+             second_cycle_result["prediction_id"], "failure", "0",
+             "The selected strategy did not resolve the request."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert second_feedback.returncode == 0, second_feedback.stderr
+        assert json.loads(second_feedback.stdout)["outcome"] == "failure"
+
+        third_cycle = invoke(
+            executable, database, fake_python, module_root, config, cycle_query,
+        )
+        assert third_cycle.returncode == 0, third_cycle.stderr
+        third_cycle_result = json.loads(third_cycle.stdout)
+        assert third_cycle_result["selected_strategy"] == first_cycle_result["selected_strategy"]
+        assert third_cycle_result["strategy_selection_basis"] == "ucb1"
+        assert third_cycle_result["strategy_posterior"] > 0.5
+
+        private_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(database),
+             third_cycle_result["prediction_id"], "success", "2",
+             "Private feedback must not update shared strategy policy."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert private_feedback.returncode != 0
+        assert "explicitly public sensitivity 0" in private_feedback.stderr
+
 
 if __name__ == "__main__":
     main()
