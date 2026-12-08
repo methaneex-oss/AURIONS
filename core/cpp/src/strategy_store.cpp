@@ -424,11 +424,14 @@ StrategyOutcome StrategyStore::record_outcome(
     }
 
     const IdBytes evaluation_bytes = make_id();
+    const double observed_success = outcome == "success" ? 1.0 : 0.0;
+    const double brier_score = (probability - observed_success) * (probability - observed_success);
     const std::string details =
         "{\"outcome\":\"" + outcome + "\",\"experience_id\":\"" +
         format_id(experience_bytes) + "\",\"source_type\":\"" +
         json_escape(source_type) + "\",\"provenance_ref\":\"" +
-        json_escape(provenance_ref) + "\",\"classification\":\"caller_supplied\"}";
+        json_escape(provenance_ref) + "\",\"classification\":\"caller_supplied\","
+        "\"brier_score\":" + std::to_string(brier_score) + "}";
     const std::string result = outcome == "success" ? "correct" : "incorrect";
     {
         Statement insert(db_, R"sql(
@@ -456,7 +459,7 @@ StrategyOutcome StrategyStore::record_outcome(
 
     return StrategyOutcome{
         format_id(prediction_bytes), format_id(experience_bytes), context_ref,
-        strategy_ref, outcome, result, probability
+        strategy_ref, outcome, result, probability, brier_score
     };
 }
 
