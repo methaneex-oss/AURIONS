@@ -327,6 +327,17 @@ StrategyChoice StrategyStore::choose(
     };
 }
 
+void StrategyStore::cancel_prediction(const std::string& prediction_id) {
+    const IdBytes prediction_bytes = parse_id(prediction_id, "prediction ID");
+    Transaction transaction(db_);
+    Statement update(db_, "UPDATE predictions SET status='cancelled' WHERE prediction_id=?1 AND status='open'");
+    bind_id(db_, update.get(), 1, prediction_bytes);
+    check(sqlite3_step(update.get()), db_, "cancel unexecuted strategy prediction");
+    if (sqlite3_changes(db_) != 1)
+        throw std::runtime_error("prediction is not open for cancellation");
+    transaction.commit();
+}
+
 StrategyOutcome StrategyStore::record_outcome(
     const std::string& prediction_id,
     const std::string& experience_id,
