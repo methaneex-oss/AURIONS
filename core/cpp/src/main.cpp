@@ -1070,11 +1070,14 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
 
     int stdout_pipe[2]{-1, -1};
     int stderr_pipe[2]{-1, -1};
-    if (pipe(stdout_pipe) != 0 || pipe(stderr_pipe) != 0) {
+    int start_gate_pipe[2]{-1, -1};
+    if (pipe(stdout_pipe) != 0 || pipe(stderr_pipe) != 0 || pipe(start_gate_pipe) != 0) {
         if (stdout_pipe[0] >= 0) close(stdout_pipe[0]);
         if (stdout_pipe[1] >= 0) close(stdout_pipe[1]);
         if (stderr_pipe[0] >= 0) close(stderr_pipe[0]);
         if (stderr_pipe[1] >= 0) close(stderr_pipe[1]);
+        if (start_gate_pipe[0] >= 0) close(start_gate_pipe[0]);
+        if (start_gate_pipe[1] >= 0) close(start_gate_pipe[1]);
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
             running.id, owner_ref, std::nullopt, "pipe_creation_failed"));
         throw std::runtime_error("could not create training worker pipes");
@@ -1124,7 +1127,8 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         "OMP_NUM_THREADS=1",
         "OPENBLAS_NUM_THREADS=1",
         "MKL_NUM_THREADS=1",
-        "NUMEXPR_NUM_THREADS=1"
+        "NUMEXPR_NUM_THREADS=1",
+        "AURIONS_WORKER_START_GATE_FD=3"
     };
     if (!home.empty()) environment.push_back("HOME=" + home);
     std::vector<char*> envp;
@@ -1138,6 +1142,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     if (actions_init_rc != 0) {
         close(stdout_pipe[0]); close(stdout_pipe[1]);
         close(stderr_pipe[0]); close(stderr_pipe[1]);
+        close(start_gate_pipe[0]); close(start_gate_pipe[1]);
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
             running.id, owner_ref, std::nullopt, "spawn_actions_init_failed"));
         throw std::runtime_error("could not initialize training worker file actions");
@@ -1147,6 +1152,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         posix_spawn_file_actions_destroy(&actions);
         close(stdout_pipe[0]); close(stdout_pipe[1]);
         close(stderr_pipe[0]); close(stderr_pipe[1]);
+        close(start_gate_pipe[0]); close(start_gate_pipe[1]);
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
             running.id, owner_ref, std::nullopt, "spawn_attributes_init_failed"));
         throw std::runtime_error("could not initialize training worker spawn attributes");
@@ -1164,6 +1170,13 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, stderr_pipe[0]));
     record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, stdout_pipe[1]));
     record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, stderr_pipe[1]));
+    // The worker is held before executing admission/training until its PID,
+    // start ticks and process group are durable in TaskRunStore. If this
+    // supervisor crashes before release, pipe EOF makes the child exit.
+    record_spawn_configuration_error(posix_spawn_file_actions_adddup2(
+        &actions, start_gate_pipe[0], 3));
+    record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, start_gate_pipe[0]));
+    record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, start_gate_pipe[1]));
     record_spawn_configuration_error(posix_spawnattr_setpgroup(&attributes, 0));
     record_spawn_configuration_error(posix_spawnattr_setflags(
         &attributes, POSIX_SPAWN_SETPGROUP));
@@ -1172,6 +1185,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         posix_spawnattr_destroy(&attributes);
         close(stdout_pipe[0]); close(stdout_pipe[1]);
         close(stderr_pipe[0]); close(stderr_pipe[1]);
+        close(start_gate_pipe[0]); close(start_gate_pipe[1]);
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
             running.id, owner_ref, std::nullopt, "spawn_configuration_failed"));
         throw std::runtime_error("could not configure training worker process launch");
@@ -1184,7 +1198,9 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     posix_spawnattr_destroy(&attributes);
     close(stdout_pipe[1]);
     close(stderr_pipe[1]);
+    close(start_gate_pipe[0]);
     if (spawn_rc != 0) {
+        close(start_gate_pipe[1]);
         close(stdout_pipe[0]); close(stderr_pipe[0]);
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_spawn_failed",
             running.id, owner_ref, std::nullopt, "worker_executable_unavailable"));
@@ -1196,6 +1212,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
             kill(-child, SIGKILL);
             int ignored_status{};
             while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+            close(start_gate_pipe[1]);
             close(stdout_pipe[0]); close(stderr_pipe[0]);
             static_cast<void>(task_store.transition(running.id, running.revision, "failed",
                 "worker_identity_unavailable", running.id, owner_ref, std::nullopt,
@@ -1208,12 +1225,31 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
             kill(-child, SIGKILL);
             int ignored_status{};
             while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+            close(start_gate_pipe[1]);
             close(stdout_pipe[0]); close(stderr_pipe[0]);
             static_cast<void>(task_store.transition(running.id, running.revision, "failed",
                 "worker_identity_persistence_failed", running.id, owner_ref, std::nullopt,
                 "worker_process_identity_persistence_failed"));
             throw;
         }
+    }
+
+    // Only now may Python execute the worker. A supervisor crash before this
+    // write closes the pipe and the gated worker exits without side effects.
+    const char start_token = '\\x01';
+    ssize_t gate_write = -1;
+    do { gate_write = write(start_gate_pipe[1], &start_token, 1); }
+    while (gate_write < 0 && errno == EINTR);
+    close(start_gate_pipe[1]);
+    if (gate_write != 1) {
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed",
+            "worker_start_gate_failed", running.id, owner_ref, std::nullopt,
+            "worker_start_gate_release_failed"));
+        throw std::runtime_error("could not release the registered AURIONS training worker");
     }
 
     auto set_nonblocking = [](int fd) {
