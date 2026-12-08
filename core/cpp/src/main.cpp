@@ -912,6 +912,14 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     return found == value.object_value.end() ? nullptr : &found->second;
 }
 
+[[nodiscard]] std::string ascii_lower(std::string_view input) {
+    std::string result(input);
+    for (char& ch : result) {
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    return result;
+}
+
 [[nodiscard]] std::string build_representation_extraction_prompt(
     const std::string& query, const std::string& answer) {
     return
@@ -1521,7 +1529,8 @@ void usage() {
         << "  aurions belief show <database> <belief-uuid>\n"
         << "  aurions cognition context <database> <query> [max-items 1-50]\n"
         << "  aurions cognition preview <database> <python-executable> <artifact-store> <artifact-uri> <query|--stdin> [max-items] [max-new-tokens]\n"
-        << "  aurions cognition chat <database> <python-executable> <module-root> <provider-config> <local|cloud> <sensitivity 0-4> <credential-env-name|-> [--allow-cloud] --stdin\n  aurions cognition feedback <database> <prediction-uuid> <success|failure> <sensitivity 0-4> <feedback-text>\n  aurions cognition provider-check <python-executable> <module-root> <provider-config> <local|cloud> <credential-env-name|-> [--allow-cloud]\n"
+        << "  aurions cognition chat <database> <python-executable> <module-root> <provider-config> <local|cloud> <sensitivity 0-4> <credential-env-name|-> [--allow-cloud] [--auto-represent] --stdin\n"
+        << "  aurions cognition feedback <database> <prediction-uuid> <success|failure> <sensitivity 0-4> <feedback-text>\n  aurions cognition provider-check <python-executable> <module-root> <provider-config> <local|cloud> <credential-env-name|-> [--allow-cloud]\n"
         << "  aurions strategy choose <database> <context-ref> <strategy-ref> [strategy-ref ...]\n"
         << "  aurions strategy outcome <database> <prediction-uuid> <experience-uuid> <success|failure>\n"
         << "  aurions model preview <python-executable> <artifact-store> <artifact-uri> <prompt|--stdin> [max-new-tokens 1-128]\n"
