@@ -437,13 +437,14 @@ def main():
                         break
             time.sleep(0.02)
         assert stalled_task_id is not None, "stalled worker identity was not persisted"
+        # Freeze first; otherwise a heartbeat can race between writing the
+        # stale lease and SIGSTOP, making the intended stale-lease fixture flaky.
+        os.kill(stalled_process.pid, signal.SIGSTOP)
         with sqlite3.connect(stalled_paths[0]) as connection:
             connection.execute(
                 "UPDATE task_run_execution SET updated_at_ms=? WHERE task_run_id=?",
                 (int(time.time() * 1000) - 60000, stalled_task_id),
             )
-        # Freeze the still-identifiable supervisor so it cannot refresh its lease.
-        os.kill(stalled_process.pid, signal.SIGSTOP)
         try:
             stalled_recovery = subprocess.run(
                 [binary, "task", "recover", str(stalled_paths[0])],
