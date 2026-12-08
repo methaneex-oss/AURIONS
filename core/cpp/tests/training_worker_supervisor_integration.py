@@ -176,6 +176,7 @@ def build_gate_write_interposer(root: Path) -> Path:
         r"""
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -190,21 +191,30 @@ ssize_t write(int fd, const void *buffer, size_t count) {
         real_write = (write_function)dlsym(RTLD_NEXT, "write");
         if (real_write == NULL) _exit(119);
     }
-    const char *enabled = getenv("AURIONS_TEST_HOLD_WORKER_GATE");
+    const char *mode = getenv("AURIONS_TEST_GATE_MODE");
     struct stat status;
-    if (enabled != NULL && strcmp(enabled, "1") == 0 &&
-        buffer != NULL && count == 1 &&
+    if (mode != NULL && buffer != NULL && count == 1 &&
         *(const unsigned char *)buffer == 1 &&
         fstat(fd, &status) == 0 && S_ISFIFO(status.st_mode)) {
-        const char *marker = getenv("AURIONS_TEST_GATE_MARKER");
-        if (marker != NULL) {
-            int marker_fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-            if (marker_fd >= 0) {
-                (void)real_write(marker_fd, "blocked", 7);
-                close(marker_fd);
-            }
+        if (strcmp(mode, "invalid") == 0) {
+            const unsigned char invalid_token = 2;
+            return real_write(fd, &invalid_token, 1);
         }
-        for (;;) pause();
+        if (strcmp(mode, "fail") == 0) {
+            errno = EIO;
+            return -1;
+        }
+        if (strcmp(mode, "hold") == 0) {
+            const char *marker = getenv("AURIONS_TEST_GATE_MARKER");
+            if (marker != NULL) {
+                int marker_fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+                if (marker_fd >= 0) {
+                    (void)real_write(marker_fd, "blocked", 7);
+                    close(marker_fd);
+                }
+            }
+            for (;;) pause();
+        }
     }
     return real_write(fd, buffer, count);
 }
@@ -217,6 +227,18 @@ ssize_t write(int fd, const void *buffer, size_t count) {
     )
     assert built.returncode == 0, built.stderr
     return library
+
+
+def gate_environment(interposer: Path, mode: str):
+    env = dict(os.environ)
+    env["LD_PRELOAD"] = str(interposer)
+    # GCC's ASan runtime is linked into the supervisor binary. Permit the
+    # test-only interposer to precede that runtime so it can observe the
+    # gate write; dlsym(RTLD_NEXT) then delegates to ASan's write interceptor.
+    if "ASAN_OPTIONS" in env:
+        env["ASAN_OPTIONS"] += ":verify_asan_link_order=0"
+    env["AURIONS_TEST_GATE_MODE"] = mode
+    return env
 
 
 def main():
@@ -274,14 +296,7 @@ def main():
         pre_release_paths = prepare(root / "pre-release-gate", "crash_parent")
         gate_marker = root / "gate-release-blocked"
         gate_interposer = build_gate_write_interposer(root)
-        gate_env = dict(os.environ)
-        gate_env["LD_PRELOAD"] = str(gate_interposer)
-        # GCC's ASan runtime is linked into the supervisor binary. Permit the
-        # test-only interposer to precede that runtime so it can observe the
-        # gate write; dlsym(RTLD_NEXT) then delegates to ASan's write interceptor.
-        if "ASAN_OPTIONS" in gate_env:
-            gate_env["ASAN_OPTIONS"] += ":verify_asan_link_order=0"
-        gate_env["AURIONS_TEST_HOLD_WORKER_GATE"] = "1"
+        gate_env = gate_environment(gate_interposer, "hold")
         gate_env["AURIONS_TEST_GATE_MARKER"] = str(gate_marker)
         pre_release = subprocess.Popen(
             command(binary, pre_release_paths, 30),
@@ -342,6 +357,67 @@ def main():
         assert len(pre_release_payload["recovered"]) == 1, pre_release_payload
         assert pre_release_payload["recovered"][0]["state"] == "lost", pre_release_payload
         assert rows(pre_release_paths[0])[0][0] == "lost"
+
+        # Invalid token: the supervisor's write succeeds, but the worker must
+        # reject any byte other than 0x01 before its first post-gate side effect.
+        invalid_gate_paths = prepare(root / "invalid-gate-token", "crash_parent")
+        invalid_gate = subprocess.run(
+            command(binary, invalid_gate_paths, 10),
+            text=True, capture_output=True, timeout=20,
+            env=gate_environment(gate_interposer, "invalid"), check=False,
+        )
+        assert invalid_gate.returncode != 0, invalid_gate.stdout
+        assert rows(invalid_gate_paths[0])[0][0] == "failed"
+        invalid_worker_pid_file = invalid_gate_paths[4] / "aurions_ml" / "worker.pid"
+        assert not invalid_worker_pid_file.exists(), "worker accepted an invalid start-gate token"
+        with sqlite3.connect(invalid_gate_paths[0]) as connection:
+            invalid_worker_pid = connection.execute(
+                "SELECT worker_pid FROM task_run_execution"
+            ).fetchone()[0]
+        invalid_worker_terminated = False
+        for _ in range(100):
+            try:
+                worker_stat = Path(f"/proc/{invalid_worker_pid}/stat").read_text(encoding="utf-8")
+                worker_state = worker_stat.rsplit(")", 1)[1].strip().split()[0]
+                if worker_state == "Z":
+                    invalid_worker_terminated = True
+                    break
+            except FileNotFoundError:
+                invalid_worker_terminated = True
+                break
+            time.sleep(0.05)
+        assert invalid_worker_terminated, "worker remained alive after rejecting an invalid gate token"
+
+        # Failed write: force EIO on the real gate pipe. The supervisor must
+        # kill/reap the still-blocked worker and persist a failed task run.
+        failed_gate_paths = prepare(root / "failed-gate-write", "crash_parent")
+        failed_gate = subprocess.run(
+            command(binary, failed_gate_paths, 10),
+            text=True, capture_output=True, timeout=20,
+            env=gate_environment(gate_interposer, "fail"), check=False,
+        )
+        assert failed_gate.returncode != 0, failed_gate.stdout
+        assert "could not release the registered AURIONS training worker" in failed_gate.stderr
+        assert rows(failed_gate_paths[0])[0][0] == "failed"
+        failed_worker_pid_file = failed_gate_paths[4] / "aurions_ml" / "worker.pid"
+        assert not failed_worker_pid_file.exists(), "worker ran despite failed gate release"
+        with sqlite3.connect(failed_gate_paths[0]) as connection:
+            failed_worker_pid = connection.execute(
+                "SELECT worker_pid FROM task_run_execution"
+            ).fetchone()[0]
+        failed_worker_terminated = False
+        for _ in range(100):
+            try:
+                worker_stat = Path(f"/proc/{failed_worker_pid}/stat").read_text(encoding="utf-8")
+                worker_state = worker_stat.rsplit(")", 1)[1].strip().split()[0]
+                if worker_state == "Z":
+                    failed_worker_terminated = True
+                    break
+            except FileNotFoundError:
+                failed_worker_terminated = True
+                break
+            time.sleep(0.05)
+        assert failed_worker_terminated, "worker process survived a failed start-gate write"
 
         invalid_paths = prepare(root / "invalid", "invalid")
         invalid = subprocess.run(
