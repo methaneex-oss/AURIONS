@@ -26,6 +26,13 @@ import sys
 import time
 from pathlib import Path
 
+gate_fd = os.environ.get('AURIONS_WORKER_START_GATE_FD')
+if gate_fd is not None:
+    gate_token = os.read(int(gate_fd), 1)
+    os.close(int(gate_fd))
+    if gate_token != b'\\x01':
+        raise SystemExit('start gate closed before process identity registration')
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--worker-job-ref', required=True)
 args, _ = parser.parse_known_args()
