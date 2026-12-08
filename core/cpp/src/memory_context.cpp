@@ -1,5 +1,6 @@
 #include "aurions/memory_context.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <utility>
@@ -57,7 +58,33 @@ MemoryContext MemoryContextBuilder::build(
         throw std::invalid_argument("memory context max_bytes must be between 256 and 65536");
     }
 
-    const auto candidates = store_.search(query, 100);
+    auto candidates = store_.search(query, 100);
+    if (representations_ != nullptr) {
+        // A query may match a structured interpretation even when the original
+        // experience's prose contains none of the query terms. Retrieve the
+        // source experience, preserve its provenance, and rank the match below
+        // an equally strong direct experience-text match.
+        for (const auto& match : representations_->search(query, 100)) {
+            const auto existing = std::find_if(
+                candidates.begin(), candidates.end(), [&](const auto& candidate) {
+                    return candidate.experience.id == match.representation.experience_id;
+                });
+            const double representation_relevance = match.relevance * 0.85;
+            if (existing != candidates.end()) {
+                existing->relevance = std::max(existing->relevance, representation_relevance);
+                continue;
+            }
+            const auto source = store_.get(match.representation.experience_id);
+            if (source) candidates.push_back(ExperienceMatch{*source, representation_relevance});
+        }
+        std::sort(candidates.begin(), candidates.end(), [](const auto& left, const auto& right) {
+            if (left.relevance != right.relevance) return left.relevance > right.relevance;
+            if (left.experience.recorded_at_ms != right.experience.recorded_at_ms)
+                return left.experience.recorded_at_ms > right.experience.recorded_at_ms;
+            return left.experience.id < right.experience.id;
+        });
+        if (candidates.size() > 100) candidates.resize(100);
+    }
     MemoryContext context;
     context.query = query;
     context.assembled_at_ms = current_time_ms();
