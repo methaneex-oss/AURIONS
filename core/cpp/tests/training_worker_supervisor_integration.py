@@ -276,6 +276,11 @@ def main():
         gate_interposer = build_gate_write_interposer(root)
         gate_env = dict(os.environ)
         gate_env["LD_PRELOAD"] = str(gate_interposer)
+        # GCC's ASan runtime is linked into the supervisor binary. Permit the
+        # test-only interposer to precede that runtime so it can observe the
+        # gate write; dlsym(RTLD_NEXT) then delegates to ASan's write interceptor.
+        if "ASAN_OPTIONS" in gate_env:
+            gate_env["ASAN_OPTIONS"] += ":verify_asan_link_order=0"
         gate_env["AURIONS_TEST_HOLD_WORKER_GATE"] = "1"
         gate_env["AURIONS_TEST_GATE_MARKER"] = str(gate_marker)
         pre_release = subprocess.Popen(
