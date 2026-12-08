@@ -1028,6 +1028,11 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         !std::filesystem::is_regular_file(governance_db) ||
         !std::filesystem::is_regular_file(memory_db))
         throw std::invalid_argument("training worker requires an absolute executable Python path, module root and existing source databases");
+    // Process identity is part of the worker start-gate contract, not an
+    // optional recovery enhancement. Fail closed before creating artifacts or
+    // task records when Linux /proc and the boot identity are unavailable.
+    if (!linux_proc_available())
+        throw std::runtime_error("training worker supervision requires Linux /proc process and boot identity; no worker was started");
     std::filesystem::create_directories(artifact_store);
     if (!std::filesystem::is_directory(artifact_store))
         throw std::invalid_argument("training artifact store path must be a directory");
@@ -1040,13 +1045,14 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         throw std::invalid_argument("rights-policy snapshot digest must be 64 lowercase hexadecimal characters");
 
     aurions::TaskRunStore task_store(task_database);
-    if (linux_proc_available()) static_cast<void>(reconcile_abandoned_task_runs(task_store));
+    static_cast<void>(reconcile_abandoned_task_runs(task_store));
     const std::string budget_json = "{\"steps\":" + std::to_string(steps) +
         ",\"seed\":" + std::to_string(seed) +
         ",\"timeout_seconds\":" + std::to_string(timeout_seconds) + "}";
     auto queued = task_store.create(
         "training.foundation_pretraining", 0.5, budget_json,
         "manifest:" + manifest_id, owner_ref);
+    bool supervisor_identity_registered = false;
     if (linux_proc_available()) {
         const auto boot_id = linux_boot_id();
         const auto supervisor_start = linux_process_start_ticks(getpid());
@@ -1058,11 +1064,17 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         try {
             if (!boot_id) throw std::runtime_error("could not establish Linux boot identity");
             task_store.register_supervisor(queued.id, queued.revision, getpid(), *supervisor_start, *boot_id);
+            supervisor_identity_registered = true;
         } catch (...) {
             try { static_cast<void>(task_store.transition(queued.id, queued.revision, "cancelled",
                 "supervisor_identity_persistence_failed", queued.id, owner_ref)); } catch (...) {}
             throw;
         }
+    }
+    if (!supervisor_identity_registered) {
+        static_cast<void>(task_store.transition(queued.id, queued.revision, "cancelled",
+            "supervisor_identity_unavailable", queued.id, owner_ref));
+        throw std::runtime_error("cannot launch a worker without durable supervisor process identity");
     }
     auto running = task_store.transition(
         queued.id, queued.revision, "running", "worker_dispatch",
@@ -1206,6 +1218,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
             running.id, owner_ref, std::nullopt, "worker_executable_unavailable"));
         throw std::runtime_error("could not start the AURIONS training worker");
     }
+    bool worker_identity_registered = false;
     if (linux_proc_available()) {
         const auto worker_start = linux_process_start_ticks(child);
         if (!worker_start) {
@@ -1221,6 +1234,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         }
         try {
             task_store.register_worker(running.id, running.revision, child, *worker_start, child);
+            worker_identity_registered = true;
         } catch (...) {
             kill(-child, SIGKILL);
             int ignored_status{};
@@ -1232,6 +1246,21 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
                 "worker_process_identity_persistence_failed"));
             throw;
         }
+    }
+
+    // Do not release the worker unless both process identities were durably
+    // registered. This also fails closed if /proc disappears between spawn
+    // and registration, rather than silently bypassing the gate contract.
+    if (!supervisor_identity_registered || !worker_identity_registered) {
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(start_gate_pipe[1]);
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed",
+            "worker_identity_unavailable", running.id, owner_ref, std::nullopt,
+            "durable_supervisor_and_worker_identity_required_before_start"));
+        throw std::runtime_error("cannot release a worker without durable supervisor and worker identity");
     }
 
     // Only now may Python execute the worker. A supervisor crash before this
@@ -1304,7 +1333,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     bool timed_out = false;
     bool cancelled = false;
     bool heartbeat_failed = false;
-    const bool heartbeat_enabled = linux_proc_available();
+    const bool heartbeat_enabled = supervisor_identity_registered && worker_identity_registered;
     auto next_heartbeat = std::chrono::steady_clock::now() + kSupervisorHeartbeatInterval;
     const auto deadline = std::chrono::steady_clock::now() +
         std::chrono::seconds(timeout_seconds);
