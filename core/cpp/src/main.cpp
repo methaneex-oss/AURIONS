@@ -605,7 +605,7 @@ void training_signal_handler(int) {
     return !process_group_has_live_members(group);
 }
 
-constexpr std::int64_t kSupervisorLeaseMilliseconds = 10000;
+constexpr std::int64_t kSupervisorLeaseMilliseconds = 30000;
 constexpr std::chrono::seconds kSupervisorHeartbeatInterval{2};
 
 struct RecoveredTaskRun {
