@@ -41,6 +41,13 @@ elif private_marker in prompt.lower():
     print("PRIVATE_CONTEXT_FILTERED")
 elif marker in prompt.lower():
     print("CONTEXT_FILTERED")
+elif "evaluate the best response strategy for this case" in prompt.lower() or "evaluate a different request using the best response strategy" in prompt.lower() or "evaluate one more unrelated request using the best response strategy" in prompt.lower():
+    if "selected strategy: answer_with_evidence." in prompt.lower():
+        print("STRATEGY_PROMPT:answer_with_evidence")
+    elif "selected strategy: clarify_or_abstain." in prompt.lower():
+        print("STRATEGY_PROMPT:clarify_or_abstain")
+    else:
+        print("STRATEGY_PROMPT:MISSING")
 else:
     print("NO_MATCH")
 '''
@@ -269,6 +276,7 @@ def main():
         assert first_cycle.returncode == 0, first_cycle.stderr
         first_cycle_result = json.loads(first_cycle.stdout)
         assert first_cycle_result["prediction_id"]
+        assert first_cycle_result["answer"] == "STRATEGY_PROMPT:answer_with_evidence"
         assert first_cycle_result["decision_trace_id"]
         assert first_cycle_result["strategy_selection_basis"] == "untried"
         assert first_cycle_result["selected_strategy"] in {
@@ -305,6 +313,7 @@ def main():
         assert second_cycle.returncode == 0, second_cycle.stderr
         second_cycle_result = json.loads(second_cycle.stdout)
         assert second_cycle_result["selected_strategy"] != first_cycle_result["selected_strategy"]
+        assert second_cycle_result["answer"] == "STRATEGY_PROMPT:clarify_or_abstain"
         second_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(database),
              second_cycle_result["prediction_id"], "failure", "0",
@@ -322,6 +331,7 @@ def main():
         third_cycle_result = json.loads(third_cycle.stdout)
         assert third_cycle_result["selected_strategy"] == first_cycle_result["selected_strategy"]
         assert third_cycle_result["strategy_selection_basis"] == "ucb1"
+        assert third_cycle_result["answer"] == "STRATEGY_PROMPT:answer_with_evidence"
         assert third_cycle_result["strategy_posterior"] > 0.5
 
         private_feedback = subprocess.run(
