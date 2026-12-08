@@ -291,6 +291,16 @@ def main():
         )
         assert trace_evidence.returncode == 0, trace_evidence.stderr
         trace_evidence_id = json.loads(trace_evidence.stdout)["experience_id"]
+        trace_representation = subprocess.run(
+            [executable, "representation", "record", str(database),
+             trace_evidence_id, "semantic_tag",
+             '{"kind":"strategy_evidence","summary":"response strategy evidence-backed answers"}',
+             "fixture_semantic_parser",
+             '{"confidence":0.9,"uncertainty":"controlled_fixture"}'],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert trace_representation.returncode == 0, trace_representation.stderr
+        trace_representation_id = json.loads(trace_representation.stdout)["representation_id"]
         trace_belief = subprocess.run(
             [executable, "belief", "create", str(database), "response-strategy", "0.5",
              "AURIONS should prefer evidence-backed answers when evidence is sufficient."],
@@ -356,6 +366,7 @@ def main():
         }
         assert prompt_observation_ids == set(decision_payload["included_experience_ids"])
         assert prompt_representation_ids == set(decision_payload["included_representation_ids"])
+        assert prompt_representation_ids == {trace_representation_id}
         assert prompt_belief_revisions == trace_belief_revisions
         assert trace_belief_revisions
         assert "violet harbor" not in captured_prompt
