@@ -1663,7 +1663,7 @@ int run_task(int argc, char** argv) {
                 << "\",\"state\":\"lost\",\"worker_group_terminated\":"
                 << (item.worker_group_terminated ? "true" : "false") << "}";
         }
-        std::cout << "]}\\n";
+        std::cout << "]}\n";
         return EXIT_SUCCESS;
     }
     if (operation == "create" && argc == 9) {
