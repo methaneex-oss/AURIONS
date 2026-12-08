@@ -1703,8 +1703,16 @@ int run_cognition_chat(int argc, char** argv) {
         query, memory, relevant_beliefs, instruction.size());
     prompt.text += instruction;
 
-    const std::string answer = run_provider_process(
-        argv[4], argv[5], argv[6], route, argv[9], prompt.text);
+    std::string answer;
+    try {
+        answer = run_provider_process(
+            argv[4], argv[5], argv[6], route, argv[9], prompt.text);
+    } catch (...) {
+        // Failed provider calls are not completed decisions and must not remain
+        // open for later, unrelated feedback.
+        try { strategies.cancel_prediction(choice.prediction_id); } catch (...) {}
+        throw;
+    }
     const auto turn = experiences.record_conversation_turn(query, answer, sensitivity);
 
     std::ostringstream decision;
