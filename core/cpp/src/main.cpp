@@ -13,6 +13,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <sstream>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -475,6 +476,102 @@ void training_signal_handler(int) {
     return std::all_of(value.begin(), value.end(), [](unsigned char ch) {
         return ch >= 0x20 && ch != 0x7f;
     });
+}
+
+[[nodiscard]] std::optional<std::int64_t> linux_process_start_ticks(pid_t pid) {
+    if (pid <= 0) return std::nullopt;
+    std::ifstream input("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    if (!input || !std::getline(input, line)) return std::nullopt;
+    const auto close = line.rfind(')');
+    if (close == std::string::npos || close + 2 >= line.size()) return std::nullopt;
+    std::istringstream fields(line.substr(close + 2));
+    std::string token;
+    for (int field = 3; field <= 22; ++field) {
+        if (!(fields >> token)) return std::nullopt;
+        if (field == 22) {
+            std::int64_t ticks{};
+            const auto parsed = std::from_chars(token.data(), token.data() + token.size(), ticks);
+            if (parsed.ec != std::errc{} || parsed.ptr != token.data() + token.size() || ticks <= 0)
+                return std::nullopt;
+            return ticks;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] bool linux_proc_available() {
+    return std::filesystem::is_regular_file("/proc/self/stat");
+}
+
+[[nodiscard]] bool process_group_exists(pid_t process_group) {
+    if (process_group <= 0) return false;
+    if (kill(-process_group, 0) == 0) return true;
+    return errno == EPERM;
+}
+
+[[nodiscard]] bool terminate_recorded_worker_group(const aurions::TaskRunExecution& execution) {
+    if (!execution.worker_pid || !execution.worker_start_ticks || !execution.worker_process_group)
+        return true;
+    const auto worker = static_cast<pid_t>(*execution.worker_pid);
+    const auto group = static_cast<pid_t>(*execution.worker_process_group);
+    if (worker <= 0 || group <= 0 || group != worker) return false;
+    const auto current_start = linux_process_start_ticks(worker);
+    if (current_start) {
+        if (*current_start != *execution.worker_start_ticks || getpgid(worker) != group)
+            return false; // PID was reused or process-group identity no longer matches.
+    } else if (!process_group_exists(group)) {
+        return true;
+    }
+    if (kill(-group, SIGTERM) != 0 && errno != ESRCH) return false;
+    const auto grace = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < grace) {
+        if (!process_group_exists(group)) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    if (process_group_exists(group) && kill(-group, SIGKILL) != 0 && errno != ESRCH)
+        return false;
+    const auto kill_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (std::chrono::steady_clock::now() < kill_deadline) {
+        if (!process_group_exists(group)) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return !process_group_exists(group);
+}
+
+struct RecoveredTaskRun {
+    std::string task_run_id;
+    std::string previous_state;
+    bool worker_group_terminated{};
+};
+
+[[nodiscard]] std::vector<RecoveredTaskRun> reconcile_abandoned_task_runs(
+    aurions::TaskRunStore& store) {
+    if (!linux_proc_available())
+        throw std::runtime_error("automatic task recovery requires Linux /proc process identity; no runs were modified");
+    std::vector<RecoveredTaskRun> recovered;
+    for (const auto& run : store.list_nonterminal()) {
+        if (run.state != "queued" && run.state != "running") continue;
+        const auto execution = store.execution(run.id);
+        if (!execution) continue; // Legacy/unregistered runs require explicit operator reconciliation.
+        const auto supervisor_start = linux_process_start_ticks(static_cast<pid_t>(execution->supervisor_pid));
+        if (supervisor_start && *supervisor_start == execution->supervisor_start_ticks)
+            continue; // The recorded supervisor process is still the same live process.
+        const bool worker_terminated = terminate_recorded_worker_group(*execution);
+        const std::string cause =
+            "supervisor_pid=" + std::to_string(execution->supervisor_pid) +
+            ";supervisor_start_ticks=" + std::to_string(execution->supervisor_start_ticks) +
+            ";worker_group_terminated=" + (worker_terminated ? "true" : "false");
+        const auto latest = store.get(run.id);
+        if (!latest || latest->revision != run.revision ||
+            (latest->state != "queued" && latest->state != "running"))
+            continue;
+        static_cast<void>(store.transition(
+            run.id, latest->revision, "lost", "supervisor_crash_recovery",
+            cause, "runtime:task-recovery"));
+        recovered.push_back(RecoveredTaskRun{run.id, run.state, worker_terminated});
+    }
+    return recovered;
 }
 
 [[nodiscard]] bool valid_sha256(std::string_view value) {
