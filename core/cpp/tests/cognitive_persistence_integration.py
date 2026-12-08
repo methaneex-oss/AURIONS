@@ -124,6 +124,20 @@ def main() -> int:
         ))
         assert first_choice["strategy_ref"] == "strategy:inspect"
         assert first_choice["selection_basis"] == "untried"
+        private_outcome = json.loads(run(
+            executable, "experience", "record", db, "private_strategy_evaluation",
+            "evaluation:private-outcome", "2",
+            "Private observation must not influence shared strategy selection.",
+        ))["experience_id"]
+        private_feedback = subprocess.run(
+            [executable, "strategy", "outcome", db, first_choice["prediction_id"],
+             private_outcome, "success"],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        assert private_feedback.returncode != 0
+        assert "non-public outcome experience" in private_feedback.stderr
+        # Rejected private feedback must leave the prediction open for valid,
+        # explicitly public evidence and must not create an evaluation.
         json.loads(run(
             executable, "strategy", "outcome", db, first_choice["prediction_id"],
             strategy_success_experience, "success",
