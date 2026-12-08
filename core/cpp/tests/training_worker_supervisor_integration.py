@@ -282,29 +282,33 @@ def main():
             command(binary, pre_release_paths, 30),
             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=gate_env,
         )
-        gate_deadline = time.monotonic() + 10
-        while not gate_marker.exists() and pre_release.poll() is None and time.monotonic() < gate_deadline:
-            time.sleep(0.01)
-        assert gate_marker.exists(), "supervisor never reached the start-gate release write"
-        with sqlite3.connect(pre_release_paths[0]) as connection:
-            registered_task = connection.execute(
-                "SELECT task_run_id,state FROM task_runs ORDER BY created_at_ms DESC LIMIT 1"
-            ).fetchone()
-            assert registered_task and registered_task[1] == "running", registered_task
-            registered_worker = connection.execute(
-                "SELECT worker_pid,worker_start_ticks,worker_process_group "
-                "FROM task_run_execution WHERE task_run_id=?",
-                (registered_task[0],),
-            ).fetchone()
-        assert registered_worker and all(value is not None for value in registered_worker), (
-            f"worker identity was not durable before gate release: {registered_worker}"
-        )
-        gated_worker_pid = registered_worker[0]
-        gated_worker_pid_file = pre_release_paths[4] / "aurions_ml" / "worker.pid"
-        assert not gated_worker_pid_file.exists(), "worker performed a post-gate side effect before release"
-        pre_release.kill()
-        pre_release.wait(timeout=5)
-        pre_release.communicate(timeout=5)
+        try:
+            gate_deadline = time.monotonic() + 10
+            while not gate_marker.exists() and pre_release.poll() is None and time.monotonic() < gate_deadline:
+                time.sleep(0.01)
+            assert gate_marker.exists(), "supervisor never reached the start-gate release write"
+            with sqlite3.connect(pre_release_paths[0]) as connection:
+                registered_task = connection.execute(
+                    "SELECT task_run_id,state FROM task_runs ORDER BY created_at_ms DESC LIMIT 1"
+                ).fetchone()
+                assert registered_task and registered_task[1] == "running", registered_task
+                registered_worker = connection.execute(
+                    "SELECT worker_pid,worker_start_ticks,worker_process_group "
+                    "FROM task_run_execution WHERE task_run_id=?",
+                    (registered_task[0],),
+                ).fetchone()
+            assert registered_worker and all(value is not None for value in registered_worker), (
+                f"worker identity was not durable before gate release: {registered_worker}"
+            )
+            gated_worker_pid = registered_worker[0]
+            gated_worker_pid_file = pre_release_paths[4] / "aurions_ml" / "worker.pid"
+            assert not gated_worker_pid_file.exists(), "worker performed a post-gate side effect before release"
+        finally:
+            # Even a failed assertion must not strand the supervisor or its gated child.
+            if pre_release.poll() is None:
+                pre_release.kill()
+                pre_release.wait(timeout=5)
+            pre_release.communicate(timeout=5)
 
         gated_worker_terminated = False
         for _ in range(100):
