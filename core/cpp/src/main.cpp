@@ -1523,6 +1523,11 @@ int run_belief(int argc, char** argv) {
 
 [[nodiscard]] std::string json_quote(std::string_view value) { return "\"" + json_escape(value) + "\""; }
 
+struct IncludedBeliefRevision {
+    std::string belief_id;
+    int revision{};
+};
+
 struct CognitionPreviewPrompt {
     std::string text;
     std::size_t included_observations{};
@@ -1532,6 +1537,9 @@ struct CognitionPreviewPrompt {
     std::size_t omitted_unverified{};
     std::size_t omitted_budget{};
     std::size_t omitted_representation_budget{};
+    std::vector<std::string> included_experience_ids;
+    std::vector<std::string> included_representation_ids;
+    std::vector<IncludedBeliefRevision> included_belief_revisions;
 };
 
 CognitionPreviewPrompt build_cognition_preview_prompt(
@@ -1568,13 +1576,17 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
             continue;
         }
         ++result.included_observations;
+        result.included_experience_ids.push_back(experience.id);
         for (const auto& representation : item.representations) {
             std::ostringstream represented;
             represented << "R {\"type\":" << json_quote(representation.representation_type)
                         << ",\"method\":" << json_quote(representation.method)
                         << ",\"uncertainty_json\":" << json_quote(representation.uncertainty_json)
                         << ",\"content_json\":" << json_quote(representation.content_json) << "}\n";
-            if (append(represented.str())) ++result.included_representations;
+            if (append(represented.str())) {
+                ++result.included_representations;
+                result.included_representation_ids.push_back(representation.id);
+            }
             else ++result.omitted_representation_budget;
         }
     }
@@ -1607,7 +1619,10 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
                 << ",\"evidence_stance\":" << json_quote(current.evidence_stance)
                 << ",\"evidence_reliability\":" << current.evidence_reliability
                 << ",\"proposition\":" << json_quote(belief.proposition) << "}\n";
-        if (append(section.str())) ++result.included_beliefs;
+        if (append(section.str())) {
+            ++result.included_beliefs;
+            result.included_belief_revisions.push_back(IncludedBeliefRevision{belief.id, current.number});
+        }
         else ++result.omitted_budget;
     }
     if (result.text.size() + question_footer.size() + reserved_suffix_bytes > 8192)
