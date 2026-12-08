@@ -866,6 +866,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         "training.foundation_pretraining", 0.5, budget_json,
         "manifest:" + manifest_id, owner_ref);
     if (linux_proc_available()) {
+        const auto boot_id = linux_boot_id();
         const auto supervisor_start = linux_process_start_ticks(getpid());
         if (!supervisor_start) {
             static_cast<void>(task_store.transition(queued.id, queued.revision, "cancelled",
@@ -873,7 +874,8 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
             throw std::runtime_error("could not establish supervisor process identity");
         }
         try {
-            task_store.register_supervisor(queued.id, queued.revision, getpid(), *supervisor_start, *linux_boot_id());
+            if (!boot_id) throw std::runtime_error("could not establish Linux boot identity");
+            task_store.register_supervisor(queued.id, queued.revision, getpid(), *supervisor_start, *boot_id);
         } catch (...) {
             try { static_cast<void>(task_store.transition(queued.id, queued.revision, "cancelled",
                 "supervisor_identity_persistence_failed", queued.id, owner_ref)); } catch (...) {}
