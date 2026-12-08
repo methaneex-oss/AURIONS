@@ -181,7 +181,7 @@ def test_builds_one_reproducible_candidate_with_real_source_boundaries(tmp_path:
     gsm, csqa, strategy, loc = _fixtures(tmp_path)
     first_dir, second_dir = tmp_path / "first", tmp_path / "second"
     first = build_foundation_corpus(gsm, csqa, strategy, loc, first_dir, seed=17)
-    second = build_foundation_corpus(gsm, csqa, loc, second_dir, seed=17)
+    second = build_foundation_corpus(gsm, csqa, strategy, loc, second_dir, seed=17)
 
     assert first["governance"]["dataset_admitted"] is False
     assert first["governance"]["training_authorized"] is False
@@ -206,32 +206,32 @@ def test_rejects_cross_split_question_leakage(tmp_path: Path):
     duplicate = "GSM training question 0?"
     gsm, csqa, loc = _fixtures(tmp_path, csqa_validation_question=duplicate)
     with pytest.raises(FoundationCorpusBuildError, match="duplicate normalized question|leakage"):
-        build_foundation_corpus(gsm, csqa, loc, tmp_path / "out", seed=17)
+        build_foundation_corpus(gsm, csqa, strategy, loc, tmp_path / "out", seed=17)
 
 
 def test_rejects_tampered_staged_bytes(tmp_path: Path):
-    gsm, csqa, loc = _fixtures(tmp_path)
+    gsm, csqa, strategy, loc = _fixtures(tmp_path)
     with (gsm / "train.jsonl").open("ab") as stream:
         stream.write(b'{"question":"tampered","answer":"tampered"}\n')
     with pytest.raises(FoundationCorpusBuildError, match="GSM8K train source digest mismatch"):
-        build_foundation_corpus(gsm, csqa, loc, tmp_path / "out")
+        build_foundation_corpus(gsm, csqa, strategy, loc, tmp_path / "out")
 
 
 def test_rejects_loc_rights_or_cleaned_text_digest_mismatch(tmp_path: Path):
-    gsm, csqa, loc = _fixtures(tmp_path)
+    gsm, csqa, strategy, loc = _fixtures(tmp_path)
     manifest_path = loc / "loc-unk83015035-staging-manifest.json"
     manifest = json.loads(manifest_path.read_text())
     manifest["source"]["rights_statement_text"] = "All rights reserved."
     _json(manifest_path, manifest)
     with pytest.raises(FoundationCorpusBuildError, match="public-domain rights"):
-        build_foundation_corpus(gsm, csqa, loc, tmp_path / "out")
+        build_foundation_corpus(gsm, csqa, strategy, loc, tmp_path / "out")
 
 
 def test_rejects_unpinned_commonsenseqa_revision(tmp_path: Path):
-    gsm, csqa, loc = _fixtures(tmp_path)
+    gsm, csqa, strategy, loc = _fixtures(tmp_path)
     manifest_path = csqa / "staging-manifest.json"
     manifest = json.loads(manifest_path.read_text())
     manifest["source"]["revision"] = "unreviewed"
     _json(manifest_path, manifest)
     with pytest.raises(FoundationCorpusBuildError, match="revision or MIT evidence"):
-        build_foundation_corpus(gsm, csqa, loc, tmp_path / "out")
+        build_foundation_corpus(gsm, csqa, strategy, loc, tmp_path / "out")
