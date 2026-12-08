@@ -268,7 +268,7 @@ def _validate_loc(source_dir: Path) -> tuple[dict[str, Any], str]:
 
 
 def build_foundation_corpus(
-    gsm8k_dir: Path, commonsenseqa_dir: Path, loc_dir: Path, output_dir: Path,
+    gsm8k_dir: Path, commonsenseqa_dir: Path, strategyqa_dir: Path, loc_dir: Path, output_dir: Path,
     *, seed: int = 1729, validation_fraction: float = 0.10,
 ) -> dict[str, Any]:
     if type(seed) is not int:
@@ -278,6 +278,7 @@ def build_foundation_corpus(
 
     gsm_manifest, gsm_train, gsm_test = _validate_gsm8k(gsm8k_dir)
     csqa_manifest, csqa_splits = _validate_commonsenseqa(commonsenseqa_dir)
+    strategyqa_manifest, strategyqa_splits = _validate_strategyqa(strategyqa_dir)
     loc_manifest, loc_text = _validate_loc(loc_dir)
 
     indices = list(range(len(gsm_train)))
@@ -318,6 +319,22 @@ def build_foundation_corpus(
                 source_ref="https://huggingface.co/datasets/tau/commonsense_qa",
                 source_split=source_name, record_id=str(row["id"]),
                 rights_evidence_ref="https://huggingface.co/datasets/tau/commonsense_qa",
+                text=rendered, split=target_name,
+            ))
+
+    for source_name, target_name in (("train", "train"), ("dev", "validation")):
+        for row in strategyqa_splits[source_name]:
+            question, rendered = _render_strategyqa(row)
+            normalized = _normalized_question(question)
+            if normalized in questions_by_split[target_name]:
+                raise FoundationCorpusBuildError(
+                    f"duplicate normalized question in composed {target_name} split"
+                )
+            questions_by_split[target_name].add(normalized)
+            records[target_name].append(_record(
+                source_ref="https://github.com/eladsegal/strategyqa",
+                source_split=source_name, record_id=row["qid"],
+                rights_evidence_ref=strategyqa_manifest["source"]["license_url"],
                 text=rendered, split=target_name,
             ))
 
@@ -401,6 +418,7 @@ def build_foundation_corpus(
         "built_from": {
             "gsm8k_staging_manifest_sha256": _sha256((gsm8k_dir / "staging-manifest.json").read_bytes()),
             "commonsenseqa_staging_manifest_sha256": _sha256((commonsenseqa_dir / "staging-manifest.json").read_bytes()),
+            "strategyqa_staging_manifest_sha256": _sha256((strategyqa_dir / "staging-manifest.json").read_bytes()),
             "loc_staging_manifest_sha256": _sha256((loc_dir / "loc-unk83015035-staging-manifest.json").read_bytes()),
         },
         "sources": [
@@ -419,6 +437,14 @@ def build_foundation_corpus(
                 "license_evidence_ref": "https://huggingface.co/datasets/tau/commonsense_qa",
                 "license_digest": csqa_manifest["source"]["dataset_card_sha256"],
                 "rights_state": "dataset_card_and_maintainer_evidence_present_authorization_not_created",
+            },
+            {
+                "source_ref": "https://github.com/eladsegal/strategyqa",
+                "source_revision": strategyqa_manifest["source"]["commit"],
+                "license": "MIT",
+                "license_evidence_ref": strategyqa_manifest["source"]["license_url"],
+                "license_digest": strategyqa_manifest["source"]["license_sha256"],
+                "rights_state": "pinned_repository_contains_official_train_dev_files_authorization_not_created",
             },
             {
                 "source_ref": "https://www.loc.gov/item/unk83015035/",
@@ -466,6 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gsm8k-dir", type=Path, required=True)
     parser.add_argument("--commonsenseqa-dir", type=Path, required=True)
+    parser.add_argument("--strategyqa-dir", type=Path, required=True)
     parser.add_argument("--loc-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=1729)
@@ -473,7 +500,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         manifest = build_foundation_corpus(
-            args.gsm8k_dir, args.commonsenseqa_dir, args.loc_dir, args.output_dir,
+            args.gsm8k_dir, args.commonsenseqa_dir, args.strategyqa_dir, args.loc_dir, args.output_dir,
             seed=args.seed, validation_fraction=args.validation_fraction,
         )
     except (FoundationCorpusBuildError, OSError, UnicodeDecodeError) as error:
