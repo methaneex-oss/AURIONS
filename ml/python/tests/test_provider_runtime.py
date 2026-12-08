@@ -204,7 +204,7 @@ class ProviderRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(
                 rendered,
-                "AURIONS_PROVIDER_MODEL_HEX:746573742d6d6f64656c\nmodel response\n",
+                "AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:746573742d6d6f64656c\nmodel response\n",
             )
 
     def test_cli_rejects_oversized_stdin_before_network(self):

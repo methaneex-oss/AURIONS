@@ -173,7 +173,7 @@ def main():
         print("aurions-provider: " + str(e), file=sys.stderr)
         return 1
     if a.report_model:
-        print("AURIONS_PROVIDER_MODEL_HEX:" + config["model"].encode("utf-8").hex())
+        print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:" + config["model"].encode("utf-8").hex())
     print(output)
     return 0
 if __name__=="__main__": raise SystemExit(main())

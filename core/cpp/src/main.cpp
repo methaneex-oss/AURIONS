@@ -159,7 +159,7 @@ void usage();
 
 struct ProviderInferenceResult {
     std::string answer;
-    std::string model_ref;
+    std::string configured_model_ref;
 };
 
 [[nodiscard]] ProviderInferenceResult run_provider_process(
@@ -314,7 +314,7 @@ struct ProviderInferenceResult {
         }
         throw std::runtime_error("provider inference process failed");
     }
-    constexpr std::string_view model_prefix = "AURIONS_PROVIDER_MODEL_HEX:";
+    constexpr std::string_view model_prefix = "AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:";
     if (output.rfind(model_prefix, 0) != 0)
         throw std::runtime_error("provider response omitted its configured model identity");
     const auto separator = output.find('\n');
@@ -330,20 +330,20 @@ struct ProviderInferenceResult {
         if (value >= 'A' && value <= 'F') return static_cast<unsigned char>(value - 'A' + 10);
         throw std::runtime_error("provider model identity header is not hexadecimal");
     };
-    std::string model_ref;
-    model_ref.reserve(encoded_model.size() / 2);
+    std::string configured_model_ref;
+    configured_model_ref.reserve(encoded_model.size() / 2);
     for (std::size_t index = 0; index < encoded_model.size(); index += 2) {
-        model_ref.push_back(static_cast<char>(
+        configured_model_ref.push_back(static_cast<char>(
             (hex_value(encoded_model[index]) << 4U) | hex_value(encoded_model[index + 1])));
     }
-    if (model_ref.empty() || model_ref.size() > 1024 ||
-        std::any_of(model_ref.begin(), model_ref.end(), [](unsigned char ch) { return ch < 0x20; }))
+    if (configured_model_ref.empty() || configured_model_ref.size() > 1024 ||
+        std::any_of(configured_model_ref.begin(), configured_model_ref.end(), [](unsigned char ch) { return ch < 0x20; }))
         throw std::runtime_error("provider model identity is invalid");
     std::string answer = output.substr(separator + 1);
     while (!answer.empty() && (answer.back() == '\n' || answer.back() == '\r'))
         answer.pop_back();
     if (answer.empty()) throw std::runtime_error("provider returned an empty response");
-    return ProviderInferenceResult{std::move(answer), std::move(model_ref)};
+    return ProviderInferenceResult{std::move(answer), std::move(configured_model_ref)};
 }
 
 
@@ -1777,7 +1777,7 @@ int run_cognition_chat(int argc, char** argv) {
     decision << "{\"kind\":\"cognitive_decision_trace\","
              << "\"schema_version\":\"aurions.cognitive-decision.v1\","
              << "\"route\":\"" << json_escape(route) << "\","
-             << "\"model_ref\":\"" << json_escape(provider_result.model_ref) << "\","
+             << "\"configured_model_ref\":\"" << json_escape(provider_result.configured_model_ref) << "\","
              << "\"sensitivity\":" << sensitivity << ","
              << "\"prediction_id\":\"" << choice.prediction_id << "\","
              << "\"context_ref\":\"" << json_escape(choice.context_ref) << "\","
@@ -1817,7 +1817,7 @@ int run_cognition_chat(int argc, char** argv) {
         "strategy_store_ucb1_v1", uncertainty.str());
 
     std::cout << "{\"response_status\":\"display_only\",\"route\":\"" << route
-              << "\",\"model_ref\":\"" << json_escape(provider_result.model_ref) << "\""
+              << "\",\"configured_model_ref\":\"" << json_escape(provider_result.configured_model_ref) << "\""
               << ",\"answer\":\"" << json_escape(answer)
               << "\",\"user_experience_id\":\"" << turn.user.id
               << "\",\"assistant_experience_id\":\"" << turn.assistant.id
