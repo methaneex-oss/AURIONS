@@ -235,3 +235,54 @@ def test_rejects_unpinned_commonsenseqa_revision(tmp_path: Path):
     _json(manifest_path, manifest)
     with pytest.raises(FoundationCorpusBuildError, match="revision or MIT evidence"):
         build_foundation_corpus(gsm, csqa, strategy, loc, tmp_path / "out")
+
+
+
+def test_strategyqa_is_manifested_as_train_dev_only_with_strict_field_projection(tmp_path: Path):
+    gsm, csqa, strategy, loc = _fixtures(tmp_path)
+    output = tmp_path / "out"
+    manifest = build_foundation_corpus(gsm, csqa, strategy, loc, output, seed=17)
+
+    source = next(
+        item for item in manifest["sources"]
+        if item["source_ref"] == "https://github.com/eladsegal/strategyqa"
+    )
+    assert source["source_revision"] == "1ba1e97452e189569357876f2854b01357ffbe37"
+    assert source["license"] == "MIT"
+    assert "authorization_not_created" in source["rights_state"]
+
+    rows = [
+        json.loads(line)
+        for split in ("train", "validation", "held_out")
+        for line in (output / f"{split}.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    strategy_rows = [row for row in rows if row["source_ref"].endswith("/strategyqa")]
+    assert len(strategy_rows) == 6
+    assert {row["source_split"] for row in strategy_rows} == {"train", "dev"}
+    assert all(row["split"] in {"train", "validation"} for row in strategy_rows)
+    assert all("Answer:" in row["text"] and "Reasoning decomposition:" in row["text"]
+               for row in strategy_rows)
+    assert all("facts" not in row["text"].lower() for row in strategy_rows)
+
+
+def test_rejects_strategyqa_rows_outside_the_reviewed_field_allowlist(tmp_path: Path):
+    gsm, csqa, strategy, loc = _fixtures(tmp_path)
+    train_path = strategy / "train-allowed.jsonl"
+    rows = [json.loads(line) for line in train_path.read_text(encoding="utf-8").splitlines()]
+    rows[0]["facts"] = ["unreviewed third-party evidence"]
+    raw = _jsonl(train_path, rows)
+    manifest_path = strategy / "staging-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["splits"]["train"]["staged_jsonl_sha256"] = _sha(raw)
+    _json(manifest_path, manifest)
+
+    with pytest.raises(FoundationCorpusBuildError, match="strict field allowlist"):
+        build_foundation_corpus(gsm, csqa, strategy, loc, tmp_path / "out")
+
+
+def test_rejects_strategyqa_license_or_source_manifest_tampering(tmp_path: Path):
+    gsm, csqa, strategy, loc = _fixtures(tmp_path)
+    with (strategy / "LICENSE").open("ab") as stream:
+        stream.write(b"altered license text")
+    with pytest.raises(FoundationCorpusBuildError, match="StrategyQA pinned MIT license digest mismatch"):
+        build_foundation_corpus(gsm, csqa, strategy, loc, tmp_path / "out")
