@@ -242,7 +242,7 @@ def test_worker_start_gate_accepts_only_the_valid_release_byte():
 
     read_fd, write_fd = os.pipe()
     try:
-        assert os.write(write_fd, b"\\x01") == 1
+        assert os.write(write_fd, b"\x01") == 1
     finally:
         os.close(write_fd)
     with patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}):
@@ -254,7 +254,7 @@ def test_worker_start_gate_rejects_an_invalid_release_byte():
 
     read_fd, write_fd = os.pipe()
     try:
-        assert os.write(write_fd, b"\\x02") == 1
+        assert os.write(write_fd, b"\x02") == 1
     finally:
         os.close(write_fd)
     with patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}):
