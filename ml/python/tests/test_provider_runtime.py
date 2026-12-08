@@ -189,6 +189,24 @@ class ProviderRuntimeTests(unittest.TestCase):
             self.assertEqual(mocked_chat.call_args.args[1], "private prompt from pipe")
             stdout.write.assert_called()
 
+    def test_cli_reports_configured_model_identity_only_when_requested(self):
+        with patch("sys.argv", [
+            "aurions-provider", "--config", str(self.path), "--route", "cloud",
+            "--report-model", "--stdin",
+        ]), patch("sys.stdin") as stdin, \
+             patch("aurions_ml.provider_runtime.chat", return_value="model response"), \
+             patch("sys.stdout") as stdout:
+            stdin.isatty.return_value = False
+            stdin.read.return_value = "safe test prompt"
+            self.assertEqual(main(), 0)
+            rendered = "".join(
+                call.args[0] for call in stdout.write.call_args_list if call.args
+            )
+            self.assertEqual(
+                rendered,
+                "AURIONS_PROVIDER_MODEL_HEX:746573742d6d6f64656c\\nmodel response\\n",
+            )
+
     def test_cli_rejects_oversized_stdin_before_network(self):
         with patch("sys.argv", ["aurions-provider", "--config", str(self.path), "--route", "cloud", "--stdin"]), \
              patch("sys.stdin") as stdin, patch("aurions_ml.provider_runtime.chat") as mocked_chat, \

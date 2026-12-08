@@ -133,8 +133,8 @@ def main():
     p.add_argument("--report-model", action="store_true",
                    help="prefix successful output with the configured model identity for the parent process")
     a=p.parse_args()
-    if a.check and (a.stdin or a.prompt is not None):
-        p.error("--check cannot be combined with --prompt or --stdin")
+    if a.check and (a.stdin or a.prompt is not None or a.report_model):
+        p.error("--check cannot be combined with --prompt, --stdin or --report-model")
     if a.check:
         try:
             config = load_config(a.config, route=a.route)
