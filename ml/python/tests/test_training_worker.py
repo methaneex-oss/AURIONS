@@ -235,3 +235,46 @@ def test_training_worker_stops_before_recording_or_training_when_admission_fails
 
     record.assert_not_called()
     train.assert_not_called()
+
+    
+def test_worker_start_gate_accepts_only_the_valid_release_byte():
+    import os
+
+    read_fd, write_fd = os.pipe()
+    try:
+        assert os.write(write_fd, b"\\x01") == 1
+    finally:
+        os.close(write_fd)
+    with patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}):
+        training_worker._await_supervisor_start_gate()
+
+
+def test_worker_start_gate_rejects_an_invalid_release_byte():
+    import os
+
+    read_fd, write_fd = os.pipe()
+    try:
+        assert os.write(write_fd, b"\\x02") == 1
+    finally:
+        os.close(write_fd)
+    with patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}):
+        try:
+            training_worker._await_supervisor_start_gate()
+        except SystemExit as error:
+            assert str(error) == "training worker start gate closed before durable process registration"
+        else:
+            raise AssertionError("training worker accepted an invalid start-gate token")
+
+
+def test_worker_start_gate_treats_pipe_eof_as_closed():
+    import os
+
+    read_fd, write_fd = os.pipe()
+    os.close(write_fd)
+    with patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}):
+        try:
+            training_worker._await_supervisor_start_gate()
+        except SystemExit as error:
+            assert str(error) == "training worker start gate closed before durable process registration"
+        else:
+            raise AssertionError("training worker continued after start-gate EOF")
