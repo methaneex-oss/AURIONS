@@ -158,8 +158,10 @@ def _validate_commonsenseqa(source_dir: Path) -> tuple[dict[str, Any], dict[str,
             source.get("metadata_revision") != "d90214517943631510b39b7d2503b7ea93ec09c2"):
         raise FoundationCorpusBuildError("CommonsenseQA dataset revision or MIT evidence differs from the pinned source")
     evidence = source.get("license_evidence")
-    if not isinstance(evidence, list) or not any("huggingface.co/datasets/tau/commonsense_qa" in str(item) for item in evidence):
-        raise FoundationCorpusBuildError("CommonsenseQA dataset-level license evidence reference is missing")
+    if (not isinstance(evidence, list) or
+            not any("huggingface.co/datasets/tau/commonsense_qa" in str(item) for item in evidence) or
+            not any("issuecomment-694699706" in str(item) for item in evidence)):
+        raise FoundationCorpusBuildError("CommonsenseQA dataset card and original-maintainer license evidence are both required")
     readme_bytes = (source_dir / "README.md").read_bytes()
     metadata_bytes = (source_dir / "dataset_infos.json").read_bytes()
     if _sha256(readme_bytes) != source.get("dataset_card_sha256"):
