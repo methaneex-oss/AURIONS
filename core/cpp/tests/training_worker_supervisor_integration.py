@@ -391,5 +391,74 @@ def main():
         assert rows(crash_paths[0])[0][0] == "lost"
 
 
+        # A task identity from a different boot must never signal a process
+        # that happens to reuse its PID/process-group number on this boot.
+        previous_boot_db = root / "previous-boot.sqlite"
+        created = subprocess.run(
+            [binary, "task", "create", str(previous_boot_db), "task:previous-boot",
+             "0.5", "{}", "cause:fixture", "actor:fixture"],
+            text=True, capture_output=True, timeout=10, check=False,
+        )
+        assert created.returncode == 0, created.stderr
+        previous_boot_run = json.loads(created.stdout)
+        started = subprocess.run(
+            [binary, "task", "transition", str(previous_boot_db), previous_boot_run["task_run_id"],
+             "1", "running", "test", "cause:start", "actor:test", "-", "-", "-"],
+            text=True, capture_output=True, timeout=10, check=False,
+        )
+        assert started.returncode == 0, started.stderr
+
+        unrelated_worker = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            start_new_session=True,
+        )
+        try:
+            def process_start_ticks(pid: int) -> int:
+                stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+                fields = stat.rsplit(")", 1)[1].strip().split()
+                return int(fields[19])  # Linux /proc stat field 22 (starttime).
+
+            current_boot = Path("/proc/sys/kernel/random/boot_id").read_text(
+                encoding="utf-8"
+            ).strip()
+            other_boot = (
+                "ffffffff-ffff-ffff-ffff-ffffffffffff"
+                if current_boot != "ffffffff-ffff-ffff-ffff-ffffffffffff"
+                else "00000000-0000-0000-0000-000000000001"
+            )
+            with sqlite3.connect(previous_boot_db) as connection:
+                task_id_blob = connection.execute(
+                    "SELECT task_run_id FROM task_runs WHERE task_definition_ref='task:previous-boot'"
+                ).fetchone()[0]
+                connection.execute(
+                    "INSERT INTO task_run_execution("
+                    "task_run_id,supervisor_pid,supervisor_start_ticks,boot_id,"
+                    "worker_pid,worker_start_ticks,worker_process_group,registered_at_ms,updated_at_ms"
+                    ") VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        task_id_blob, os.getpid(), process_start_ticks(os.getpid()),
+                        other_boot, unrelated_worker.pid, process_start_ticks(unrelated_worker.pid),
+                        unrelated_worker.pid, int(time.time() * 1000), int(time.time() * 1000),
+                    ),
+                )
+            reboot_recovery = subprocess.run(
+                [binary, "task", "recover", str(previous_boot_db)],
+                text=True, capture_output=True, timeout=10, check=False,
+            )
+            assert reboot_recovery.returncode == 0, reboot_recovery.stderr
+            reboot_payload = json.loads(reboot_recovery.stdout)
+            assert len(reboot_payload["recovered"]) == 1, reboot_payload
+            assert reboot_payload["recovered"][0]["task_run_id"] == previous_boot_run["task_run_id"]
+            assert reboot_payload["recovered"][0]["worker_group_terminated"] is True
+            assert rows(previous_boot_db)[0][0] == "lost"
+            assert unrelated_worker.poll() is None, (
+                "recovery signalled a process whose PID was reused on a different boot"
+            )
+        finally:
+            if unrelated_worker.poll() is None:
+                unrelated_worker.terminate()
+                unrelated_worker.wait(timeout=5)
+
+
 if __name__ == "__main__":
     main()
