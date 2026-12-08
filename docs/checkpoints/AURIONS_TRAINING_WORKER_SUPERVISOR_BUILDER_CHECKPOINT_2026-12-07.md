@@ -135,3 +135,21 @@ A further self-review identified that `posix_spawnp` resolved the caller-supplie
   - Candidate: `quarantined`; `activation_eligible=false`.
 
 This remains a synthetic fixture run only. No real-source admission, real-corpus training, checkpoint activation, merge or rebase occurred. Supervisor crash recovery, retry, heartbeat/lease, OS resource quotas and non-POSIX support remain explicit limitations.
+
+## Append-only task-run transition integrity — 2026-12-08
+
+**Implementation/test target:** `6f957a7de38c044b28ef77a102673a7243aa951c`.
+
+The durable task-run transition ledger now has SQLite `BEFORE UPDATE` and `BEFORE DELETE` triggers that abort with an explicit immutable-history error. Store initialization installs the triggers with `IF NOT EXISTS`, including when opening an existing schema-v1 database. The C++ lifecycle integration test now simulates an existing schema-v1 database by dropping the triggers, reopens it through `TaskRunStore`, and verifies that initialization reinstalls the triggers. It then attempts direct SQL UPDATE and DELETE operations and requires both to fail specifically with the immutable-history error. The subsequent store-reopen assertions confirm the original transition count remains intact.
+
+This is append-only protection against ordinary SQL row mutation. It is not cryptographic tamper evidence and does not protect against an actor able to alter the SQLite schema or replace the database file.
+
+### Verification status
+
+- The C++ and model workflows triggered for the immediately preceding implementation commit were cancelled when overlapping workflow attempts superseded them.
+- Reruns of those earlier workflows are in progress, but their checkout SHA predates the schema-v1 migration regression test.
+- The exact final implementation/test SHA above has not yet received a completed CI result. Do not treat this change as tested until a fresh exact-head run completes.
+
+### Remaining blockers
+
+Supervisor crash recovery and stale-running-run reconciliation are still not implemented. The transition ledger can represent a run as `lost` and require an explicit reconciliation reference before resuming it, but the supervisor does not yet automatically detect and reconcile abandoned running tasks. Retry policy, leases/heartbeat, OS resource quotas and non-POSIX supervision also remain open. No merge, activation, deployment or real-corpus training occurred.
