@@ -304,6 +304,7 @@ def main():
         )
         assert first_feedback.returncode == 0, first_feedback.stderr
         assert json.loads(first_feedback.stdout)["outcome"] == "success"
+        assert abs(json.loads(first_feedback.stdout)["brier_score"] - 0.25) < 1e-12
 
         second_cycle = invoke(
             executable, database, fake_python, module_root, config,
@@ -321,6 +322,7 @@ def main():
         )
         assert second_feedback.returncode == 0, second_feedback.stderr
         assert json.loads(second_feedback.stdout)["outcome"] == "failure"
+        assert abs(json.loads(second_feedback.stdout)["brier_score"] - 0.25) < 1e-12
 
         third_cycle = invoke(
             executable, database, fake_python, module_root, config,
