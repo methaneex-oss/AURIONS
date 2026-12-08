@@ -281,7 +281,8 @@ def main():
         assert json.loads(first_feedback.stdout)["outcome"] == "success"
 
         second_cycle = invoke(
-            executable, database, fake_python, module_root, config, cycle_query,
+            executable, database, fake_python, module_root, config,
+            "Evaluate a different request using the best response strategy.",
         )
         assert second_cycle.returncode == 0, second_cycle.stderr
         second_cycle_result = json.loads(second_cycle.stdout)
@@ -296,7 +297,8 @@ def main():
         assert json.loads(second_feedback.stdout)["outcome"] == "failure"
 
         third_cycle = invoke(
-            executable, database, fake_python, module_root, config, cycle_query,
+            executable, database, fake_python, module_root, config,
+            "Evaluate one more unrelated request using the best response strategy.",
         )
         assert third_cycle.returncode == 0, third_cycle.stderr
         third_cycle_result = json.loads(third_cycle.stdout)
