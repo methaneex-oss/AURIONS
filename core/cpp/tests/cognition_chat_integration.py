@@ -352,6 +352,24 @@ def main():
         assert trace_support.returncode == 0, trace_support.stderr
 
         cycle_query = "Evaluate the best response strategy for this case."
+
+        # Negative control: the same orchestration/provider path with a clean
+        # memory database must not retrieve the seeded experience, representation,
+        # or belief. This distinguishes evidence-conditioned behaviour from a
+        # prompt fixture that merely returns the expected strategy label.
+        control_database = root / "brain-no-prior-experience.sqlite3"
+        control_cycle = invoke(
+            executable, control_database, fake_python, module_root, config, cycle_query,
+        )
+        assert control_cycle.returncode == 0, control_cycle.stderr
+        control_result = json.loads(control_cycle.stdout)
+        assert control_result["included_observations"] == 0
+        assert control_result["included_representations"] == 0
+        assert control_result["included_beliefs"] == 0
+        control_prompt = (root / "provider-prompt.txt").read_text(encoding="utf-8")
+        assert "evaluation:strategy-loop" not in control_prompt
+        assert "response-strategy" not in control_prompt
+
         first_cycle = invoke(
             executable, database, fake_python, module_root, config, cycle_query,
         )
@@ -466,6 +484,56 @@ def main():
         assert third_cycle_result["strategy_selection_basis"] == "ucb1"
         assert third_cycle_result["answer"] == "STRATEGY_PROMPT:answer_with_evidence"
         assert third_cycle_result["strategy_posterior"] > 0.5
+
+        # Changed-environment control: strategy evidence learned on the local
+        # route must not silently contaminate the separately keyed cloud context.
+        # This is context isolation, not a claim of cross-route transfer.
+        cloud_context_cycle = invoke(
+            executable, database, fake_python, module_root, config,
+            "Evaluate a changed-environment request using the best response strategy.",
+            route="cloud", allow_cloud=True,
+        )
+        assert cloud_context_cycle.returncode == 0, cloud_context_cycle.stderr
+        cloud_context_result = json.loads(cloud_context_cycle.stdout)
+        assert cloud_context_result["context_ref"] == "cognition-chat-v1:public:cloud"
+        assert cloud_context_result["context_ref"] != third_cycle_result["context_ref"]
+        assert cloud_context_result["strategy_selection_basis"] == "untried"
+
+        # Machine-readable evidence summary is emitted into the CTest log.
+        print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps({
+            "scenario": "integrated_cognition_chat_feedback_restart_v1",
+            "clean_control": {
+                "included_observations": control_result["included_observations"],
+                "included_representations": control_result["included_representations"],
+                "included_beliefs": control_result["included_beliefs"],
+            },
+            "seeded_decision": {
+                "included_observations": first_cycle_result["included_observations"],
+                "included_representations": first_cycle_result["included_representations"],
+                "included_beliefs": first_cycle_result["included_beliefs"],
+                "decision_trace_id": first_cycle_result["decision_trace_id"],
+                "prediction_id": first_cycle_result["prediction_id"],
+            },
+            "feedback_sequence": [
+                {"outcome": "success", "strategy": first_cycle_result["selected_strategy"]},
+                {"outcome": "failure", "strategy": second_cycle_result["selected_strategy"]},
+            ],
+            "subsequent_strategy": {
+                "strategy": third_cycle_result["selected_strategy"],
+                "selection_basis": third_cycle_result["strategy_selection_basis"],
+                "posterior": third_cycle_result["strategy_posterior"],
+            },
+            "changed_context": {
+                "context_ref": cloud_context_result["context_ref"],
+                "selection_basis": cloud_context_result["strategy_selection_basis"],
+            },
+            "provider_model": first_cycle_result["configured_model_ref"],
+            "limitations": [
+                "deterministic fake provider; validates orchestration, not model quality",
+                "caller-supplied outcome labels; evaluator calibration is not established",
+                "cloud context is isolated; cross-route transfer is not claimed",
+            ],
+        }, sort_keys=True))
 
         private_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(database),
