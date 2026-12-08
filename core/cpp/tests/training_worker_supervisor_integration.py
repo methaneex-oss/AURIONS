@@ -168,6 +168,57 @@ def rows(task_db: Path):
         ))
 
 
+def build_gate_write_interposer(root: Path) -> Path:
+    """Build a supervisor-only hook that pauses the one-byte gate release."""
+    source = root / "hold_worker_gate.c"
+    library = root / "hold_worker_gate.so"
+    source.write_text(
+        r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+typedef ssize_t (*write_function)(int, const void *, size_t);
+
+ssize_t write(int fd, const void *buffer, size_t count) {
+    static write_function real_write = NULL;
+    if (real_write == NULL) {
+        real_write = (write_function)dlsym(RTLD_NEXT, "write");
+        if (real_write == NULL) _exit(119);
+    }
+    const char *enabled = getenv("AURIONS_TEST_HOLD_WORKER_GATE");
+    struct stat status;
+    if (enabled != NULL && strcmp(enabled, "1") == 0 &&
+        buffer != NULL && count == 1 &&
+        *(const unsigned char *)buffer == 1 &&
+        fstat(fd, &status) == 0 && S_ISFIFO(status.st_mode)) {
+        const char *marker = getenv("AURIONS_TEST_GATE_MARKER");
+        if (marker != NULL) {
+            int marker_fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            if (marker_fd >= 0) {
+                (void)real_write(marker_fd, "blocked", 7);
+                close(marker_fd);
+            }
+        }
+        for (;;) pause();
+    }
+    return real_write(fd, buffer, count);
+}
+""",
+        encoding="utf-8",
+    )
+    built = subprocess.run(
+        ["cc", "-shared", "-fPIC", "-o", str(library), str(source), "-ldl"],
+        text=True, capture_output=True, check=False, timeout=20,
+    )
+    assert built.returncode == 0, built.stderr
+    return library
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: training_worker_supervisor_integration.py <aurions-binary>")
@@ -214,6 +265,74 @@ def main():
         assert updated - registered >= 1500, (
             f"supervisor heartbeat did not advance during worker execution: {registered}, {updated}"
         )
+
+        # Deterministically kill the supervisor after the worker is spawned and
+        # its process identity is durable, but before the start-gate token is
+        # written. The worker must observe EOF and exit without entering its
+        # argument/admission/training path (the fixture's worker.pid is written
+        # only after the gate opens).
+        pre_release_paths = prepare(root / "pre-release-gate", "crash_parent")
+        gate_marker = root / "gate-release-blocked"
+        gate_interposer = build_gate_write_interposer(root)
+        gate_env = dict(os.environ)
+        gate_env["LD_PRELOAD"] = str(gate_interposer)
+        gate_env["AURIONS_TEST_HOLD_WORKER_GATE"] = "1"
+        gate_env["AURIONS_TEST_GATE_MARKER"] = str(gate_marker)
+        pre_release = subprocess.Popen(
+            command(binary, pre_release_paths, 30),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=gate_env,
+        )
+        gate_deadline = time.monotonic() + 10
+        while not gate_marker.exists() and pre_release.poll() is None and time.monotonic() < gate_deadline:
+            time.sleep(0.01)
+        assert gate_marker.exists(), "supervisor never reached the start-gate release write"
+        with sqlite3.connect(pre_release_paths[0]) as connection:
+            registered_task = connection.execute(
+                "SELECT task_run_id,state FROM task_runs ORDER BY created_at_ms DESC LIMIT 1"
+            ).fetchone()
+            assert registered_task and registered_task[1] == "running", registered_task
+            registered_worker = connection.execute(
+                "SELECT worker_pid,worker_start_ticks,worker_process_group "
+                "FROM task_run_execution WHERE task_run_id=?",
+                (registered_task[0],),
+            ).fetchone()
+        assert registered_worker and all(value is not None for value in registered_worker), (
+            f"worker identity was not durable before gate release: {registered_worker}"
+        )
+        gated_worker_pid = registered_worker[0]
+        gated_worker_pid_file = pre_release_paths[4] / "aurions_ml" / "worker.pid"
+        assert not gated_worker_pid_file.exists(), "worker performed a post-gate side effect before release"
+        pre_release.kill()
+        pre_release.wait(timeout=5)
+        pre_release.communicate(timeout=5)
+
+        gated_worker_terminated = False
+        for _ in range(100):
+            try:
+                worker_stat = Path(f"/proc/{gated_worker_pid}/stat").read_text(encoding="utf-8")
+                worker_state = worker_stat.rsplit(")", 1)[1].strip().split()[0]
+                if worker_state == "Z":
+                    gated_worker_terminated = True
+                    break
+            except FileNotFoundError:
+                gated_worker_terminated = True
+                break
+            time.sleep(0.05)
+        assert gated_worker_terminated, (
+            f"worker {gated_worker_pid} did not exit after supervisor death closed the start gate"
+        )
+        assert not gated_worker_pid_file.exists(), (
+            "worker crossed the start gate and performed a side effect after supervisor death"
+        )
+        pre_release_recovery = subprocess.run(
+            [binary, "task", "recover", str(pre_release_paths[0])],
+            text=True, capture_output=True, timeout=10, check=False,
+        )
+        assert pre_release_recovery.returncode == 0, pre_release_recovery.stderr
+        pre_release_payload = json.loads(pre_release_recovery.stdout)
+        assert len(pre_release_payload["recovered"]) == 1, pre_release_payload
+        assert pre_release_payload["recovered"][0]["state"] == "lost", pre_release_payload
+        assert rows(pre_release_paths[0])[0][0] == "lost"
 
         invalid_paths = prepare(root / "invalid", "invalid")
         invalid = subprocess.run(
