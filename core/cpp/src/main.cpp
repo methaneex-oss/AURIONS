@@ -1262,6 +1262,7 @@ void usage() {
         << "  aurions task transition <database> <task-run-uuid> <expected-revision> <target-state> <cause-type> <cause-ref> <actor-ref> <checkpoint-ref|-> <failure-ref|-> <reconciliation-ref|->\n"
         << "  aurions task events <database> <task-run-uuid>\n"
         << "  aurions task list <database> (NDJSON nonterminal runs)\n"
+        << "  aurions task recover <database> (reconcile abandoned supervisors)\n"
         << "  aurions representation record <database> <experience-uuid> <type> <content-json> <method> <uncertainty-json>\n"
         << "  aurions representation show <database> <representation-uuid>\n"
         << "  aurions representation list <database> <experience-uuid> [limit 1-100]\n"
@@ -1649,6 +1650,20 @@ int run_task(int argc, char** argv) {
     };
     if (operation == "list" && argc == 4) {
         for (const auto& run : store.list_nonterminal()) print_run(run);
+        return EXIT_SUCCESS;
+    }
+    if (operation == "recover" && argc == 4) {
+        const auto recovered = reconcile_abandoned_task_runs(store);
+        std::cout << "{\"recovered\":[";
+        for (std::size_t i = 0; i < recovered.size(); ++i) {
+            if (i != 0) std::cout << ",";
+            const auto& item = recovered[i];
+            std::cout << "{\"task_run_id\":\"" << item.task_run_id
+                << "\",\"previous_state\":\"" << item.previous_state
+                << "\",\"state\":\"lost\",\"worker_group_terminated\":"
+                << (item.worker_group_terminated ? "true" : "false") << "}";
+        }
+        std::cout << "]}\\n";
         return EXIT_SUCCESS;
     }
     if (operation == "create" && argc == 9) {
