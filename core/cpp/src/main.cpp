@@ -1597,12 +1597,16 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
         if (belief.revisions.empty()) continue;
         const auto& current = belief.revisions.back();
         std::ostringstream section;
-        section << "B {\"domain\":" << json_quote(belief.domain)
-                << ",\"confidence\":" << std::setprecision(4) << current.confidence
-                << ",\"epistemic_status\":" << json_quote(current.epistemic_status)
-                << ",\"evidence_stance\":" << json_quote(current.evidence_stance)
-                << ",\"evidence_reliability\":" << current.evidence_reliability
-                << ",\"proposition\":" << json_quote(belief.proposition) << "}\n";
+        section << "B {\\"belief_id\\":" << json_quote(belief.id)
+                << ",\\"domain\\":" << json_quote(belief.domain)
+                << ",\\"revision\\":" << current.number
+                << ",\\"confidence\\":" << std::setprecision(4) << current.confidence
+                << ",\\"epistemic_status\\":" << json_quote(current.epistemic_status)
+                << ",\\"evidence_count\\":" << current.evidence_count
+                << ",\\"evidence_source_ref\\":" << json_quote(current.evidence_source_ref)
+                << ",\\"evidence_stance\\":" << json_quote(current.evidence_stance)
+                << ",\\"evidence_reliability\\":" << current.evidence_reliability
+                << ",\\"proposition\\":" << json_quote(belief.proposition) << "}\\n";
         if (append(section.str())) ++result.included_beliefs;
         else ++result.omitted_budget;
     }
