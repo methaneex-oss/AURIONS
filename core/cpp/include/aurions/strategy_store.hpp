@@ -15,8 +15,14 @@ struct StrategyChoice {
     std::string strategy_ref;
     double posterior_success_probability{};
     double selection_score{};
+    // Combined evidence drives the posterior and UCB score. Local and
+    // transferred counts remain separate so decision traces expose provenance.
     std::int64_t successes{};
     std::int64_t trials{};
+    std::int64_t local_successes{};
+    std::int64_t local_trials{};
+    std::int64_t transferred_successes{};
+    std::int64_t transferred_trials{};
     std::string selection_basis;
 };
 
