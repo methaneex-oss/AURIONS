@@ -40,31 +40,24 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1729)
     args = parser.parse_args()
 
-    admission = admit_dataset(
-        args.governance_db, args.memory_db, args.manifest_id,
-        owner_ref=args.owner_ref,
-        model_family_ref=args.model_family_ref,
-        training_purpose=args.training_purpose,
-        project_ref=args.project_ref,
-        dataset_scope_ref=args.dataset_scope_ref,
-        policy_version_ref=args.policy_version_ref,
-        rights_policy_snapshot_ref=args.rights_policy_snapshot_ref,
-        rights_policy_snapshot_digest=args.rights_policy_snapshot_digest,
-    )
+    def current_admission() -> AdmissionResult:
+        return admit_dataset(
+            args.governance_db, args.memory_db, args.manifest_id,
+            owner_ref=args.owner_ref,
+            model_family_ref=args.model_family_ref,
+            training_purpose=args.training_purpose,
+            project_ref=args.project_ref,
+            dataset_scope_ref=args.dataset_scope_ref,
+            policy_version_ref=args.policy_version_ref,
+            rights_policy_snapshot_ref=args.rights_policy_snapshot_ref,
+            rights_policy_snapshot_digest=args.rights_policy_snapshot_digest,
+        )
+
+    admission = current_admission()
     # Re-read governance and manifest state immediately before recording
     # acceptance or invoking the trainer. A revocation, expiry or scope change
     # after the first check must not proceed on stale admission state.
-    revalidated_admission = admit_dataset(
-        args.governance_db, args.memory_db, args.manifest_id,
-        owner_ref=args.owner_ref,
-        model_family_ref=args.model_family_ref,
-        training_purpose=args.training_purpose,
-        project_ref=args.project_ref,
-        dataset_scope_ref=args.dataset_scope_ref,
-        policy_version_ref=args.policy_version_ref,
-        rights_policy_snapshot_ref=args.rights_policy_snapshot_ref,
-        rights_policy_snapshot_digest=args.rights_policy_snapshot_digest,
-    )
+    revalidated_admission = current_admission()
     if _admission_snapshot(revalidated_admission) != _admission_snapshot(admission):
         raise AdmissionDenied("admission scope changed before training; refusing stale admission")
     admission = revalidated_admission
@@ -76,6 +69,7 @@ def main() -> None:
     result = train_admitted_dataset(
         admission, ArtifactStore(args.artifact_store),
         admission_id=admission_id, steps=args.steps, seed=args.seed,
+        admission_revalidator=current_admission,
     )
     print(json.dumps({
         "admission_id": admission_id,
