@@ -105,6 +105,31 @@ def main() -> int:
         assert context_belief["revision"] == 3
         assert context_belief["epistemic_status"] == "provisional"
 
+        # Representation-first retrieval: the query terms exist only in the
+        # structured interpretation, not in the source experience's prose.
+        represented_source = json.loads(run(
+            executable, "experience", "record", db, "sensor_snapshot",
+            "sensor:unit-2", "0", "A sensor snapshot was stored for unit two.",
+        ))
+        represented_source_id = represented_source["experience_id"]
+        spatial_representation = json.loads(run(
+            executable, "representation", "record", db, represented_source_id,
+            "spatial_state", '{"location":"north gate","door_state":"ajar"}',
+            "fixture_spatial_parser", '{"confidence":0.91,"uncertainty":"single_sensor"}',
+        ))
+        representation_context = json.loads(run(
+            executable, "cognition", "context", db, "ajar north gate", "10",
+        ))
+        represented_match = next(
+            item for item in representation_context["memory_evidence"]
+            if item["experience_id"] == represented_source_id
+        )
+        assert represented_match["content"] == "A sensor snapshot was stored for unit two."
+        assert any(
+            item["representation_id"] == spatial_representation["representation_id"]
+            for item in represented_match["representations"]
+        )
+
         # The same durable cognitive store must also learn which strategy works
         # for this context from attributable outcome experiences across processes.
         strategy_success_experience = json.loads(run(
