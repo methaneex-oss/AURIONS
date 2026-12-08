@@ -18,6 +18,7 @@ public:
  [[nodiscard]] TaskRun create(const std::string& task_definition_ref,double priority,const std::string& budget_json,const std::string& cause_ref,const std::string& actor_ref);
  [[nodiscard]] TaskRun transition(const std::string& task_run_id,std::int64_t expected_revision,const std::string& to_state,const std::string& cause_type,const std::string& cause_ref,const std::string& actor_ref,std::optional<std::string> checkpoint_ref=std::nullopt,std::optional<std::string> failure_ref=std::nullopt,std::optional<std::string> reconciliation_ref=std::nullopt);
  [[nodiscard]] std::optional<TaskRun> get(const std::string& task_run_id) const;
+ [[nodiscard]] std::vector<TaskRun> list_nonterminal() const;
  [[nodiscard]] std::vector<TaskRunTransition> transitions(const std::string& task_run_id) const;
 private: sqlite3* db_{};
 };
