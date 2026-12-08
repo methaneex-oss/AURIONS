@@ -235,3 +235,26 @@ The integration test starts a fake worker that records its PID and sleeps, waits
 ### Remaining limitations
 
 No lease/heartbeat or recovery of a live-but-hung supervisor; no automatic retry or restart; no OS CPU/memory quota; no non-Linux recovery. A task with no persisted process identity (legacy or crash before identity registration) is not guessed at or modified. Independent Reviewer and Blind Fresh Tester verdicts remain outstanding. No real-corpus admission/training, checkpoint activation, merge or deployment occurred.
+
+## Boot-scoped process identity and cross-reboot safety — 2026-12-08
+
+**Exact code/test SHA:** `7f51871e1688bd489c01d9d54be561372f9ffe8f`.
+
+The task-run schema is now **v3**. Every supervisor execution record stores the Linux boot UUID from `/proc/sys/kernel/random/boot_id` alongside PID and process start ticks. Recovery compares the recorded boot UUID before inspecting or signalling any PID:
+- Same boot: require matching PID start ticks and worker process-group identity before termination.
+- Different boot: treat the old processes as gone because a reboot ended them; mark the task `lost` without signalling any current process that may have reused the same PID/PGID.
+- Legacy v2 records receive an explicit all-zero boot-ID sentinel during migration and are left untouched for operator reconciliation because their original boot cannot be established.
+- Existing v1 databases create the new execution table directly with boot identity; v2 databases add the column transactionally. Versions newer than v3 are rejected.
+
+Added a regression that creates an unrelated live worker process in its own process group, records a different boot UUID against that PID/PGID, runs recovery, and verifies the task is marked lost while the unrelated process remains alive. This specifically guards against cross-reboot PID/PGID reuse signalling.
+
+### Exact-head verification — SHA 7f51871
+
+- C++ Core [48034558332](https://github.com/methaneex-oss/AURIONS/actions/runs/48034558332): **SUCCESS** across GCC 22.04, GCC 24.04, Clang 24.04 and GCC ASan+UBSan 24.04. All four passed 15/15 CTest (60/60 total), including schema-v1/v2 migration, execution identity persistence, supervisor SIGKILL recovery, worker-group cleanup, boot-ID mismatch safety and idempotent recovery.
+- Model/training [48034558139](https://github.com/methaneex-oss/AURIONS/actions/runs/48034558139): **SUCCESS**. Provider 19 + 18 subtests; Python 180 + 21 subtests; C++ 15/15; cognition preview; supervised synthetic admission/training; checkpoint reload/inference; artifact upload.
+- Supervised synthetic training: 30 steps; task `6a26e23b-5776-452b-aa60-52e2b373a991`; admission `b85e8822-fc09-4b6a-bca3-cad956a6a51e`; checkpoint SHA-256 `6276862a420ab2a7675dcaa2854318bf109a0abb3670a53b4997330de568941b`; validation loss `31.69848084449768` → `12.743523478507996`; held-out loss `12.667510509490967`. Candidate remained quarantined/non-activatable.
+- Artifact ID `16156425814`, size 2,463,302 bytes. Downloaded and independently hashed: `1691c64aa6c738ad9e3ecf079ba64f09690a9b2d5beee64e70a6c54f51e73fda`, matching GitHub metadata. Both checkpoint payloads loaded with `torch.load(weights_only=True)`; both remain quarantined/non-activatable. Candidate lineage explicitly records synthetic generation, `test-fixture:source-one`, and `synthetic-test-terms`.
+
+### Remaining limitations
+
+Recovery still does not detect a live-but-hung supervisor (no heartbeat/lease), does not automatically retry/restart a lost task, and has no OS resource quotas or non-Linux implementation. Legacy v2 records without boot identity are deliberately not guessed at. Independent Reviewer and Blind Fresh Tester verdicts remain outstanding. No real-corpus admission/training, checkpoint activation, merge or deployment occurred.
