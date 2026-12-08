@@ -153,3 +153,34 @@ This is append-only protection against ordinary SQL row mutation. It is not cryp
 ### Remaining blockers
 
 Supervisor crash recovery and stale-running-run reconciliation are still not implemented. The transition ledger can represent a run as `lost` and require an explicit reconciliation reference before resuming it, but the supervisor does not yet automatically detect and reconcile abandoned running tasks. Retry policy, leases/heartbeat, OS resource quotas and non-POSIX supervision also remain open. No merge, activation, deployment or real-corpus training occurred.
+
+## Transition-ledger and task-record integrity hardening — 2026-12-08
+
+**Exact code/test SHA:** `5264b0b2bac985e0e6585e8d40eff976f8ba3f1d`.
+
+The task-run store now installs four SQLite integrity triggers:
+1. Transition rows cannot be updated.
+2. Transition rows cannot be deleted.
+3. A task-run state/revision update requires a previously appended transition row matching the exact prior state/revision and new state/revision.
+4. Task-run records cannot be deleted.
+
+The C++ lifecycle integration test simulates a legacy schema-v1 database by dropping all four triggers, reopens it through `TaskRunStore`, verifies all triggers are reinstalled, then attempts direct SQL transition-row UPDATE/DELETE, task-run state/revision mutation without a matching event, and task-run deletion. All four operations must fail with their specific integrity error. Normal C++ lifecycle operations, revision checks, lost-run reconciliation, persistence/restart and cancellation/failure-reference behavior remain tested.
+
+### Exact-head verification — SHA 5264b0b
+
+- C++ Core workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/48030219155 — **SUCCESS** across GCC Ubuntu 22.04, GCC Ubuntu 24.04, Clang Ubuntu 24.04, and GCC ASan+UBSan Ubuntu 24.04. Each passed **15/15 CTest tests** (60/60 total). The task-run lifecycle integrity/migration test passed in all four configurations. No ASan/UBSan finding was reported.
+- Model/training workflow: https://github.com/methaneex-oss/AURIONS/actions/runs/48030219135 — **SUCCESS**.
+  - Provider tests: **19 passed + 18 subtests**.
+  - Full Python suite: **180 passed + 21 subtests**.
+  - C++ build/CTest: **15/15 passed**, including the task-run integrity test.
+  - C++ cognition preview: PASS; one public observation and one belief included, two sensitive items and one unverified belief omitted; candidate remains quarantined.
+  - C++ supervisor → synthetic admission → 30-step training → checkpoint → C++ preview: PASS. Task run `f862bb95-c341-4a67-8892-6df494bf22c2`; admission `5bc6aee3-a0d7-45c1-bb9c-408c2db838b3`; checkpoint SHA-256 `1fa6b726e3a844ae9881cbef9dbe22c8e01002de87f786f9544b1fb0677d5331`; validation loss `31.69848084449768` → `12.743523478507996`; held-out loss `12.667510509490967`. Candidate remained quarantined and non-activatable.
+  - Separate 60-step synthetic smoke training and local checkpoint inference: PASS. Held-out loss `30.609450101852417` → `2.804369956254959`; max reload logit delta `0.0`. Artifact kind explicitly `synthetic-training-smoke-only`.
+- Published artifact ID `16153718264`, size 2,463,303 bytes. Downloaded and independently recomputed ZIP SHA-256 `a031c7090565d455ed31c0fd9fae5372f9dd2e3b5d19557e2604b09c977c216e`, matching GitHub's artifact digest exactly.
+- Both checkpoint payloads loaded with `torch.load(weights_only=True)`. The admitted-candidate lineage explicitly records `acquisition_method=synthetic_generation`, `origin_ref=test-fixture:source-one`, and `license_or_terms_ref=synthetic-test-terms`; both checkpoints state `candidate_status=quarantined` and `activation_eligible=false`.
+
+The four triggers are protection against ordinary SQL mutation, not cryptographic tamper evidence against an actor able to alter the schema or replace the database. They do not implement supervisor crash recovery.
+
+### Remaining blockers / governance
+
+Supervisor parent-crash recovery and automatic stale-running reconciliation, retries, leases/heartbeat, OS resource quotas and non-POSIX supervision remain incomplete. Independent Reviewer and Blind Fresh Tester verdicts for this exact head remain outstanding. No real-source authorization, real-corpus admission/training, checkpoint activation, merge, rebase or deployment occurred. PR #52 remains draft/open/unmerged.
