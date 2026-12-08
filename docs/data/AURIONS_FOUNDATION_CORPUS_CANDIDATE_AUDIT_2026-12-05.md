@@ -130,3 +130,16 @@ No source authorization, training authorization, dataset admission, manifest sea
 - AQuA exact pinned upstream license: https://github.com/google-deepmind/AQuA/blob/26b64ed1f22208c6742f47df547dfd65088ec30d/LICENSE
 - LOC item-specific rights statement: https://www.loc.gov/item/unk83015035/
 - Wikidata structured-data license: https://www.wikidata.org/wiki/Wikidata:Licensing
+
+
+### Additional rights boundary: OpenAlex and Library of Congress — 2026-12-08
+
+**OpenAlex:** OpenAlex states that its own catalog data is released under CC0, including its API/bulk data. This supports reuse of OpenAlex-authored metadata as metadata; it does not grant rights to the underlying article text, abstracts, publisher-hosted copies, figures, or datasets merely indexed by OpenAlex. OpenAlex's `locations` license vocabulary describes the license attached to a particular open-access copy, and values such as `other-oa` or `publisher-specific-oa` are not blanket permission for training. Therefore, a safe first staging scope is CC0 OpenAlex metadata only (identifiers, bibliographic metadata, citation graph and OpenAlex-authored classifications), with abstract/full-text fields excluded unless separately authorized at the work/copy level. Preserve the OpenAlex work ID, snapshot/API revision, source response digest and CC0 notice.
+
+Primary evidence: [OpenAlex transparency and CC0 statement](https://openalex.org/transparency), [OpenAlex license vocabulary](https://help.openalex.org/data/licenses/), and [OpenAlex bulk snapshot registry entry](https://registry.opendata.aws/openalex/).
+
+**Library of Congress:** Public API access and digital availability are not blanket reuse grants. LOC states that rights must be evaluated using each item's Rights Advisory/Rights and Access statement, and that item records may be incomplete or inaccurate. Its Selected Datasets collection also includes material provided under limited permissions or fair-use access, with reuse responsibility on the user. Consequently, the existing item-specific public-domain evidence for the 1884 book must not be generalized to all LOC records or other LOC datasets. Continue requiring a captured item-level rights statement and source provenance for every staged record; reject records with ambiguous or restricted rights.
+
+Primary evidence: [LOC copyright guidance](https://www.loc.gov/legal/security-copyright-and-privacy/understanding-copyright/), [LOC Selected Datasets rights statement](https://www.loc.gov/collections/selected-datasets/about-this-collection/rights-and-access/), and [LOC API documentation](https://www.loc.gov/apis/json-and-yaml/).
+
+**Admission effect:** This research does not authorize OpenAlex metadata or any LOC material. It narrows the proposed OpenAlex staging boundary to CC0 catalog metadata and reaffirms item-level LOC review. The Director's source authorization, exact digest binding, quality screening, manifest seal and training admission gates remain mandatory.
