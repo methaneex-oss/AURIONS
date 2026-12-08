@@ -268,6 +268,28 @@ def main():
         # Integrated cognitive cycle: retrieval + belief context + adaptive
         # strategy prediction + provider action + durable decision trace +
         # explicit outcome feedback + changed future strategy selection.
+        trace_evidence = subprocess.run(
+            [executable, "experience", "record", str(database), "public_evaluator_observation",
+             "evaluation:strategy-loop", "0",
+             "The controlled strategy-loop fixture supports evidence-backed answers."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert trace_evidence.returncode == 0, trace_evidence.stderr
+        trace_evidence_id = json.loads(trace_evidence.stdout)["experience_id"]
+        trace_belief = subprocess.run(
+            [executable, "belief", "create", str(database), "response-strategy", "0.5",
+             "AURIONS should prefer evidence-backed answers when evidence is sufficient."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert trace_belief.returncode == 0, trace_belief.stderr
+        trace_belief_id = json.loads(trace_belief.stdout)["belief_id"]
+        trace_support = subprocess.run(
+            [executable, "belief", "evidence", str(database), trace_belief_id,
+             trace_evidence_id, "supports", "0.8"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert trace_support.returncode == 0, trace_support.stderr
+
         cycle_query = "Evaluate the best response strategy for this case."
         first_cycle = invoke(
             executable, database, fake_python, module_root, config, cycle_query,
