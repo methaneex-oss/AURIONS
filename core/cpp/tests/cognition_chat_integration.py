@@ -14,6 +14,7 @@ if "--config" in sys.argv:
     config_path = Path(sys.argv[sys.argv.index("--config") + 1])
     config_path.with_name("provider-prompt.txt").write_text(prompt, encoding="utf-8")
 if prompt.startswith("AURIONS_REPRESENTATION_EXTRACT_V1"):
+    print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:666978747572652d66616b652d70726f76696465722d7631")
     if "force malformed representation extraction" in prompt.lower():
         print("{malformed")
     else:
