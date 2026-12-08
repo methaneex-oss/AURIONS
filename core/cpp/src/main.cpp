@@ -1526,6 +1526,7 @@ int run_belief(int argc, char** argv) {
 struct IncludedBeliefRevision {
     std::string belief_id;
     int revision{};
+    std::string evidence_source_ref;
 };
 
 struct CognitionPreviewPrompt {
@@ -1621,7 +1622,7 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
                 << ",\"proposition\":" << json_quote(belief.proposition) << "}\n";
         if (append(section.str())) {
             ++result.included_beliefs;
-            result.included_belief_revisions.push_back(IncludedBeliefRevision{belief.id, current.number});
+            result.included_belief_revisions.push_back(IncludedBeliefRevision{belief.id, current.number, current.evidence_source_ref});
         }
         else ++result.omitted_budget;
     }
@@ -1763,7 +1764,8 @@ int run_cognition_chat(int argc, char** argv) {
         if (i != 0) decision << ",";
         const auto& included = prompt.included_belief_revisions[i];
         decision << "{\"belief_id\":\"" << json_escape(included.belief_id)
-                 << "\",\"revision\":" << included.revision << "}";
+                 << "\",\"revision\":" << included.revision
+                 << ",\"evidence_source_ref\":\"" << json_escape(included.evidence_source_ref) << "\"}";
     }
     decision << "]}";
     std::ostringstream uncertainty;
