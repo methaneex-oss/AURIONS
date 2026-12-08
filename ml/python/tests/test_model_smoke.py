@@ -27,7 +27,7 @@ def test_split_evaluation_samples_across_full_range_deterministically():
     targets = torch.zeros_like(inputs)
     loss = _evaluate(model, inputs, targets)
     assert math.isfinite(loss)
-    assert model.visited == [0, 1, 2, 3, 5, 6, 7, 9]
+    assert model.visited == list(range(10))
 
 
 def test_byte_tokenizer_round_trips_multilingual_utf8():

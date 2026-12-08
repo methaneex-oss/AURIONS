@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
@@ -24,6 +26,12 @@ def _row(qid: str, question: str):
         "decomposition": ["What is the first intermediate fact?", "Does it imply the answer?"],
         "evidence": [["Wikipedia paragraph id"]],
     }
+
+
+def _stage_with_test_archive(source: Path, output: Path, archive_path: Path):
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    with patch("aurions_ml.strategyqa_source_staging.EXPECTED_TEST_ARCHIVE_SHA256", digest):
+        return stage_strategyqa(source, output, test_archive=archive_path)
 
 
 def _fixture(root: Path, train_qid: str = "train-1", dev_qid: str = "dev-1"):
@@ -72,7 +80,7 @@ class StrategyQASourceStagingTests(unittest.TestCase):
                 }]))
                 archive.writestr("strategyqa_train_paragraphs.json", "Wikipedia paragraph text must not be staged")
             output = Path(directory) / "output"
-            manifest = stage_strategyqa(source, output, test_archive=archive_path)
+            manifest = _stage_with_test_archive(source, output, archive_path)
             test_row = json.loads((output / "test-allowed.jsonl").read_text().splitlines()[0])
             self.assertEqual(set(test_row), {"qid", "question", "answer", "decomposition"})
             self.assertEqual(manifest["splits"]["test"]["record_count"], 1)
@@ -82,6 +90,78 @@ class StrategyQASourceStagingTests(unittest.TestCase):
             self.assertEqual(manifest["source"]["official_test_member"], "strategyqa_test.json")
             self.assertTrue(manifest["source"]["official_test_archive_sha256"])
             self.assertNotIn("Wikipedia paragraph text", (output / "test-allowed.jsonl").read_text())
+
+    def test_rejects_labeled_answers_in_blind_test_archive(self):
+        for answer in (True, "yes", "no"):
+            with self.subTest(answer=answer), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / "source"
+                source.mkdir()
+                _fixture(source)
+                archive_path = Path(directory) / "official.zip"
+                with zipfile.ZipFile(archive_path, "w") as archive:
+                    archive.writestr("strategyqa_test.json", json.dumps([{
+                        "qid": "test-1",
+                        "question": "Does G imply H?",
+                        "answer": answer,
+                    }]))
+                with self.assertRaisesRegex(StrategyQAStagingError, "must remain unlabeled"):
+                    _stage_with_test_archive(source, Path(directory) / "output", archive_path)
+
+    def test_rejects_unreviewed_source_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            train_path = source / "data" / "strategyqa" / "train.json"
+            row = _row("train-1", "Does A imply B?")
+            row["contact_email"] = "person@example.com"
+            train_path.write_text(json.dumps([row]), encoding="utf-8")
+            with self.assertRaisesRegex(StrategyQAStagingError, "unreviewed source fields"):
+                stage_strategyqa(source, Path(directory) / "output")
+
+    def test_rejects_duplicate_json_object_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            train_path = source / "data" / "strategyqa" / "train.json"
+            train_path.write_text(
+                '[{"qid":"first","qid":"second","question":"Does A imply B?",'
+                '"answer":true,"decomposition":["Step one","Step two"]}]',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(StrategyQAStagingError, "duplicate JSON key"):
+                stage_strategyqa(source, Path(directory) / "output")
+
+    def test_rejects_decomposition_in_blind_test_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            archive_path = Path(directory) / "official.zip"
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("strategyqa_test.json", json.dumps([{
+                    "qid": "test-1",
+                    "question": "Does G imply H?",
+                    "answer": None,
+                    "decomposition": ["Leaked rationale step one", "Leaked rationale step two"],
+                }]))
+            with self.assertRaisesRegex(StrategyQAStagingError, "must not contain a decomposition"):
+                _stage_with_test_archive(source, Path(directory) / "output", archive_path)
+
+    def test_rejects_unpinned_official_test_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            _fixture(source)
+            archive_path = Path(directory) / "official.zip"
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("strategyqa_test.json", json.dumps([{
+                    "qid": "test-1", "question": "Does G imply H?", "answer": None,
+                }]))
+            with patch("aurions_ml.strategyqa_source_staging.EXPECTED_TEST_ARCHIVE_SHA256", "0" * 64):
+                with self.assertRaisesRegex(StrategyQAStagingError, "digest differs from the pinned"):
+                    stage_strategyqa(source, Path(directory) / "output", test_archive=archive_path)
 
     def test_rejects_train_dev_qid_leakage(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -135,6 +215,10 @@ class StrategyQASourceStagingTests(unittest.TestCase):
             self.assertEqual(manifest["splits"]["train"]["excluded_conflicting_duplicate_record_count"], 2)
             report = json.loads((output / "duplicate-review.json").read_text())
             self.assertEqual(len(report["train"]), 2)
+            serialized_review = json.dumps(report)
+            self.assertNotIn("Same normalized question", serialized_review)
+            self.assertNotIn("Conflicting question", serialized_review)
+            self.assertIn("record_ids", report["train"][0])
 
     def test_rejects_unpinned_source_commit(self):
         with tempfile.TemporaryDirectory() as directory:

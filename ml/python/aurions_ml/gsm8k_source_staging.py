@@ -70,6 +70,8 @@ def verify_calculation_annotations(answer: str) -> tuple[int, list[str]]:
                 context.prec = 28
                 actual = _evaluate_numeric_expression(ast.parse(left.strip(), mode="eval"))
                 expected = _evaluate_numeric_expression(ast.parse(right.strip(), mode="eval"))
+            if not actual.is_finite() or not expected.is_finite():
+                raise ValueError("non-finite arithmetic annotation")
             tolerance = Decimal("1e-8") * max(Decimal(1), abs(expected))
             if abs(actual - expected) > tolerance:
                 failures.append(f"{annotation!r}: evaluated {actual} but annotated {expected}")

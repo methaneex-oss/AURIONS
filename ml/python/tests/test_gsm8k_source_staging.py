@@ -63,6 +63,11 @@ class GSM8KSourceStagingTests(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertEqual(len(failures), 1)
 
+    def test_calculation_verifier_rejects_non_finite_values(self):
+        count, failures = verify_calculation_annotations("<<1e309=1e309>>")
+        self.assertEqual(count, 1)
+        self.assertEqual(len(failures), 1)
+
     def test_calculation_verifier_rejects_executable_or_unsupported_expressions(self):
         count, failures = verify_calculation_annotations(
             "<<__import__('os').system('echo unsafe')=0>>"

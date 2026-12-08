@@ -1,12 +1,15 @@
 name: AURIONS owned model baseline
+run-name: AURIONS model tests and synthetic-checkpoint smoke verification
 
 on:
   push:
-    branches: ["impl/**"]
+    branches: ["impl/**", "fix/**"]
     paths:
       - "ml/python/**"
       - "core/cpp/**"
       - "CMakeLists.txt"
+      - "docs/data/AURIONS_FOUNDATION_CORPUS_CANDIDATE_AUDIT_2026-12-05.md"
+      - "docs/reviews/PROJECT_BUILDER_SELF_REVIEW_PR50_2026-12-05.md"
       - ".github/workflows/model-baseline.yml"
   pull_request:
     branches: [main]

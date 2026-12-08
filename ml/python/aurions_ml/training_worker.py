@@ -7,9 +7,18 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from .admission import admit_dataset, record_admission_decision
+from .admission import AdmissionDenied, AdmissionResult, admit_dataset, record_admission_decision
 from .artifact_store import ArtifactStore
 from .training import train_admitted_dataset
+
+
+def _admission_snapshot(admission: AdmissionResult) -> str:
+    """Canonicalize an admission result so row ordering cannot hide scope changes."""
+    payload = asdict(admission)
+    payload["sources"] = sorted(payload["sources"], key=lambda item: item["source_ref"])
+    payload["splits"] = sorted(payload["splits"], key=lambda item: item["split_type"])
+    payload["derived_artifact_refs"] = sorted(payload["derived_artifact_refs"])
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
 def main() -> None:
@@ -31,17 +40,27 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1729)
     args = parser.parse_args()
 
-    admission = admit_dataset(
-        args.governance_db, args.memory_db, args.manifest_id,
-        owner_ref=args.owner_ref,
-        model_family_ref=args.model_family_ref,
-        training_purpose=args.training_purpose,
-        project_ref=args.project_ref,
-        dataset_scope_ref=args.dataset_scope_ref,
-        policy_version_ref=args.policy_version_ref,
-        rights_policy_snapshot_ref=args.rights_policy_snapshot_ref,
-        rights_policy_snapshot_digest=args.rights_policy_snapshot_digest,
-    )
+    def current_admission() -> AdmissionResult:
+        return admit_dataset(
+            args.governance_db, args.memory_db, args.manifest_id,
+            owner_ref=args.owner_ref,
+            model_family_ref=args.model_family_ref,
+            training_purpose=args.training_purpose,
+            project_ref=args.project_ref,
+            dataset_scope_ref=args.dataset_scope_ref,
+            policy_version_ref=args.policy_version_ref,
+            rights_policy_snapshot_ref=args.rights_policy_snapshot_ref,
+            rights_policy_snapshot_digest=args.rights_policy_snapshot_digest,
+        )
+
+    admission = current_admission()
+    # Re-read governance and manifest state immediately before recording
+    # acceptance or invoking the trainer. A revocation, expiry or scope change
+    # after the first check must not proceed on stale admission state.
+    revalidated_admission = current_admission()
+    if _admission_snapshot(revalidated_admission) != _admission_snapshot(admission):
+        raise AdmissionDenied("admission scope changed before training; refusing stale admission")
+    admission = revalidated_admission
     admission_id = record_admission_decision(
         args.memory_db, admission,
         policy_version_ref=args.policy_version_ref,
@@ -50,6 +69,7 @@ def main() -> None:
     result = train_admitted_dataset(
         admission, ArtifactStore(args.artifact_store),
         admission_id=admission_id, steps=args.steps, seed=args.seed,
+        admission_revalidator=current_admission,
     )
     print(json.dumps({
         "admission_id": admission_id,

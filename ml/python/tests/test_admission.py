@@ -8,7 +8,7 @@ import pytest
 
 from aurions_ml.admission import AdmissionDenied, _connect_read_only, admit_dataset
 from aurions_ml.artifact_store import ArtifactStore
-from aurions_ml.training import train_admitted_dataset
+from aurions_ml.training import train_admitted_dataset, _sample_training_window_indices
 
 OWNER = "owner:aurions-test"
 MODEL = "model:aurions-base"
@@ -162,6 +162,33 @@ def admit(paths):
     )
 
 
+def test_training_window_sampler_is_seeded_and_spans_the_corpus():
+    first = _sample_training_window_indices(10000, 500, 1729)
+    second = _sample_training_window_indices(10000, 500, 1729)
+    assert first == second
+    assert len(set(first)) == 500
+    assert min(first) < 1000
+    assert max(first) > 9000
+    assert first != list(range(500))
+
+
+def test_large_training_window_sampler_is_seeded_and_samples_without_replacement():
+    first = _sample_training_window_indices(2_000_001, 500, 991)
+    second = _sample_training_window_indices(2_000_001, 500, 991)
+    assert first == second
+    assert len(first) == 500
+    assert len(set(first)) == 500
+    assert min(first) < 100_000
+    assert max(first) > 1_900_000
+
+
+def test_training_window_sampler_cycles_without_adjacent_stride_bias():
+    selected = _sample_training_window_indices(4, 10, 7)
+    assert len(selected) == 10
+    assert set(selected[:4]) == {0, 1, 2, 3}
+    assert set(selected[4:8]) == {0, 1, 2, 3}
+
+
 def test_admits_current_authorized_sealed_manifest_read_only(tmp_path: Path):
     paths = build_databases(tmp_path)
     result = admit(paths)
@@ -232,7 +259,24 @@ def test_denies_manifest_from_different_active_policy_snapshot(tmp_path: Path):
         )
 
 
-def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path):
+def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import aurions_ml.training as training_module
+
+    evaluation_input_pointers = []
+    original_evaluate = training_module._evaluate
+
+    def record_evaluation(model, inputs, targets):
+        evaluation_input_pointers.append(inputs.data_ptr())
+        return original_evaluate(model, inputs, targets)
+
+    monkeypatch.setattr(training_module, "_evaluate", record_evaluation)
+    rng_before = training_module.torch.get_rng_state().clone()
+    deterministic_before = training_module.torch.are_deterministic_algorithms_enabled()
+    warn_only_before = training_module.torch.is_deterministic_algorithms_warn_only_enabled()
+    thread_count_before = training_module.torch.get_num_threads()
+
     artifact_store = ArtifactStore(tmp_path / "artifacts")
     paths = build_databases(tmp_path, artifact_store=artifact_store)
     admission = admit(paths)
@@ -242,7 +286,17 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     assert result.candidate_status == "quarantined"
     assert result.activation_eligible is False
     assert result.final_validation_loss < result.initial_validation_loss
-    assert result.held_out_loss < result.initial_held_out_loss
+    assert result.initial_held_out_loss is None
+    assert result.held_out_loss > 0
+    assert training_module.torch.equal(training_module.torch.get_rng_state(), rng_before)
+    assert training_module.torch.are_deterministic_algorithms_enabled() == deterministic_before
+    assert training_module.torch.is_deterministic_algorithms_warn_only_enabled() == warn_only_before
+    assert training_module.torch.get_num_threads() == thread_count_before
+    # Two validation evaluations bracket training; held-out is evaluated once,
+    # only after the validation-based acceptance decision.
+    assert len(evaluation_input_pointers) == 3
+    assert evaluation_input_pointers[0] == evaluation_input_pointers[1]
+    assert evaluation_input_pointers[2] != evaluation_input_pointers[1]
     stored = artifact_store.get_bytes(
         result.checkpoint.uri, expected_sha256=result.checkpoint.sha256
     )
@@ -252,6 +306,8 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     assert checkpoint["dataset_lineage"]["manifest_id"] == str(MANIFEST)
     assert checkpoint["dataset_lineage"]["admission_id"] == "admission:verified-test"
     assert checkpoint["dataset_lineage"]["policy_version_ref"] == POLICY_REF
+    assert checkpoint["training"]["held_out_evaluation"] == "single_final_evaluation_only"
+    assert "initial_held_out_loss" not in checkpoint["training"]
     assert len(checkpoint["dataset_lineage"]["sources"]) == 1
     assert {item["split_type"] for item in checkpoint["dataset_lineage"]["splits"]} == {
         "train", "validation", "held_out"
@@ -275,6 +331,9 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     with pytest.raises(ValueError, match="policy_version_ref"):
         load_candidate_model_from_bytes(malformed_buffer.getvalue())
 
+    # Restore valid lineage before isolating the held-out evidence rejection.
+    checkpoint["dataset_lineage"]["policy_version_ref"] = POLICY_REF
+
     # The admitted-data checkpoint is now consumable by the local model path,
     # but remains quarantined and cannot enter the active-model path.
     from aurions_ml.inference import generate, load_candidate_model
@@ -283,10 +342,100 @@ def test_admitted_artifacts_train_and_emit_quarantined_checkpoint(tmp_path: Path
     candidate_path.write_bytes(stored)
     loaded_model, _ = load_candidate_model(candidate_path)
     assert loaded_model.training is False
+
+    # The loader accepts the single-final held-out evidence contract without
+    # requiring a baseline held-out score or claiming held-out improvement.
+    checkpoint["training"].pop("held_out_evaluation")
+    invalid_evidence_buffer = io.BytesIO()
+    torch.save(checkpoint, invalid_evidence_buffer)
+    with pytest.raises(ValueError, match="single final held-out evaluation"):
+        load_candidate_model_from_bytes(invalid_evidence_buffer.getvalue())
+
     generated = generate(candidate_path, "AURIONS", max_new_tokens=8)
     assert generated.startswith("AURIONS")
     with pytest.raises(ValueError, match="prompt exceeds candidate context length"):
         generate(candidate_path, "Z" * 2300, max_new_tokens=1)
+
+
+def test_training_revalidates_rights_before_each_optimizer_step_and_aborts_on_revocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import torch
+
+    artifact_root = tmp_path / "artifacts"
+    artifact_store = ArtifactStore(artifact_root)
+    paths = build_databases(tmp_path, artifact_store=artifact_store)
+    admission = admit(paths)
+    optimizer_steps = 0
+    original_step = torch.optim.AdamW.step
+
+    def counted_step(optimizer, *args, **kwargs):
+        nonlocal optimizer_steps
+        optimizer_steps += 1
+        return original_step(optimizer, *args, **kwargs)
+
+    monkeypatch.setattr(torch.optim.AdamW, "step", counted_step)
+
+    def revalidate_admission():
+        if optimizer_steps >= 1:
+            with sqlite3.connect(paths[0]) as connection:
+                connection.execute(
+                    "UPDATE dataset_source_authorizations SET status='revoked' WHERE authorization_id=?",
+                    (AUTHORIZATION.bytes,),
+                )
+        return admit(paths)
+
+    with pytest.raises(AdmissionDenied, match="not active"):
+        train_admitted_dataset(
+            admission, artifact_store, admission_id="admission:revocation-test",
+            steps=30, seed=29, admission_revalidator=revalidate_admission,
+        )
+
+    assert optimizer_steps == 1
+    stored_files = [item for item in (artifact_root / "sha256").rglob("*") if item.is_file()]
+    # Only the source and three manifest split artifacts exist; no candidate
+    # checkpoint may be published after authorization is revoked.
+    assert len(stored_files) == 4
+
+
+def test_training_stops_before_optimizer_update_when_admission_scope_changes(tmp_path: Path):
+    from dataclasses import replace
+    import torch
+
+    artifact_root = tmp_path / "artifacts"
+    artifact_store = ArtifactStore(artifact_root)
+    admission = admit(build_databases(tmp_path, artifact_store=artifact_store))
+    optimizer_steps = 0
+    original_step = torch.optim.AdamW.step
+
+    def counted_step(optimizer, *args, **kwargs):
+        nonlocal optimizer_steps
+        optimizer_steps += 1
+        return original_step(optimizer, *args, **kwargs)
+
+    def changed_scope():
+        return replace(admission, policy_version_ref="policy:unexpected-revision")
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(torch.optim.AdamW, "step", counted_step)
+        with pytest.raises(RuntimeError, match="admission scope changed during training"):
+            train_admitted_dataset(
+                admission, artifact_store, admission_id="admission:scope-change",
+                steps=30, seed=31, admission_revalidator=changed_scope,
+            )
+
+    assert optimizer_steps == 0
+    stored_files = [item for item in (artifact_root / "sha256").rglob("*") if item.is_file()]
+    assert len(stored_files) == 4
+
+
+def test_training_rejects_non_integer_controls(tmp_path: Path):
+    artifact_store = ArtifactStore(tmp_path / "artifacts")
+    admission = admit(build_databases(tmp_path, artifact_store=artifact_store))
+    with pytest.raises(ValueError, match="steps must be an integer"):
+        train_admitted_dataset(admission, artifact_store, admission_id="admission:test", steps=2.5)
+    with pytest.raises(ValueError, match="seed must be an integer"):
+        train_admitted_dataset(admission, artifact_store, admission_id="admission:test", steps=2, seed=1.5)
 
 
 def test_training_rejects_unimplemented_objective(tmp_path: Path):
@@ -322,3 +471,4 @@ def test_foundation_pretraining_rejects_private_sources_even_with_explicit_autho
     )
     with pytest.raises(AdmissionDenied, match="Foundation Corpus v1 excludes private/personal sources"):
         admit(paths)
+
