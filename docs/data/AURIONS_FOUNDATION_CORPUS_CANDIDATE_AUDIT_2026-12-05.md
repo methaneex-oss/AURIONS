@@ -100,3 +100,33 @@ The self-review also records remaining non-Builder-waivable gates: no source aut
 4. Only after authorization records, approved record-level quality, a sealed manifest, and a successful admission result may real-corpus training start.
 
 **Current state:** acquisition completed; source artifacts hash-verified; Builder self-tests passed at the recorded code revision; corpus quality and rights approvals pending; dataset not admitted; real training not started.
+
+## Source-rights evidence refresh — 2026-12-08
+
+This is a source-level evidence inventory, not a fabricated authorization record. A license on a repository's code is not automatically assumed to license an externally hosted dataset. The canonical governance authorizations, record-level approvals, sealed manifest and training admission remain absent.
+
+| Candidate source | Evidence pinned or inspected | Rights finding | Gate |
+|---|---|---|---|
+| GSM8K | Upstream repository `openai/grade-school-math`, commit `3101c7d5072418e28b9008a6636bde82a006892c`; root LICENSE blob `9e84fcbc4d81a1f433c90caf9f1cef373c12edae`; dataset card identifies MIT. | MIT license is present in the exact source repository containing the staged dataset files. Retain required copyright/license notice and attribution. | **Rights evidence provisionally sufficient for Director authorization**; source-level approval and quality review still required. |
+| StrategyQA | Official code repository `eladsegal/strategyqa`, commit `1ba1e97452e189569357876f2854b01357ffbe37`; LICENSE blob `48ca3c975810a2eebbe3621ddb7516386e761c1f`; README points to the dataset hosted separately by Ai2. Published research identifies StrategyQA as MIT-licensed. | The inspected MIT LICENSE is in the official code repository, while the staged dataset archive is hosted separately. Secondary research corroborates MIT for the dataset, but the dataset-host page/archive did not expose a directly pinned license notice during this review. | **Conditional**; capture the exact Ai2 dataset terms/rights notice and its digest before authorizing the external archive. |
+| Library of Congress 1884 book | Item-specific LOC record: https://www.loc.gov/item/unk83015035/ | The exact item record states the book is public domain and free to use and reuse. This is stronger than inferring status from publication year alone. | **Rights evidence provisionally sufficient for Director authorization**; retain the item record, acquisition URL and text digest. |
+| Wikidata structured claims | Official Wikidata licensing policy: https://www.wikidata.org/wiki/Wikidata:Licensing and https://www.wikidata.org/wiki/Help:About_data | Wikidata structured data is released under CC0 / public-domain dedication. Do not extend that conclusion to text in other Wikidata namespaces or third-party linked sources. | **Rights evidence provisionally sufficient for the staged structured data**; preserve entity/claim references and external-source provenance. |
+| AQuA-RAT | Pinned upstream `google-deepmind/AQuA` commit `26b64ed1f22208c6742f47df547dfd65088ec30d`; LICENSE blob `d7e363d0c7bf685f52c5a172d54aca328ca55d90`; archived repo includes the dataset files; external literature also identifies AQuA as Apache-2.0. | The root license is Apache-2.0, but its text uses the term “software”; a distinct dataset-content grant was not found in the README. Do not treat the repository license alone as conclusive for crowdsourced content. | **Conditional**; obtain dataset-specific rights confirmation or exclude from admitted training. |
+| CommonsenseQA | PR #53 stages the dataset as a quarantined candidate; direct dataset-content rights have not yet been captured as an exact pinned evidence artifact in this repository. | Do not infer a dataset license from the staging code or an unrelated mirror. | **Blocked pending direct source rights evidence**. |
+
+### Consequence for real-corpus training
+
+The current evidence supports progressing the rights-review workflow for GSM8K, the LOC item, and the staged Wikidata structured claims. StrategyQA remains conditional on direct confirmation of the external dataset terms. AQuA-RAT and CommonsenseQA remain outside the admitted training set until their dataset-content rights are proven.
+
+No source authorization, training authorization, dataset admission, manifest seal or training run is created by this evidence refresh. The Director's broad build authorization does not turn an uncertain third-party grant into a verified license. The source authorization must bind the exact source bytes, terms evidence digest, intended purpose, scope, expiry/revocation status and decision reference before admission can pass.
+
+### External evidence references
+
+- GSM8K dataset card: https://huggingface.co/datasets/openai/gsm8k
+- GSM8K exact pinned license: https://github.com/openai/grade-school-math/blob/3101c7d5072418e28b9008a6636bde82a006892c/LICENSE
+- StrategyQA exact pinned official code license: https://github.com/eladsegal/strategyqa/blob/1ba1e97452e189569357876f2854b01357ffbe37/LICENSE
+- StrategyQA official dataset location: https://allenai.org/data/strategyqa
+- StrategyQA published license attribution: https://papers.nips.cc/paper_files/paper/2022/file/9d5609613524ecf4f15af0f7b31abca4-Supplemental-Conference.pdf
+- AQuA exact pinned upstream license: https://github.com/google-deepmind/AQuA/blob/26b64ed1f22208c6742f47df547dfd65088ec30d/LICENSE
+- LOC item-specific rights statement: https://www.loc.gov/item/unk83015035/
+- Wikidata structured-data license: https://www.wikidata.org/wiki/Wikidata:Licensing
