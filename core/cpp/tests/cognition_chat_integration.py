@@ -495,8 +495,19 @@ def main():
         )
         assert cloud_context_cycle.returncode == 0, cloud_context_cycle.stderr
         cloud_context_result = json.loads(cloud_context_cycle.stdout)
-        assert cloud_context_result["context_ref"] == "cognition-chat-v1:public:cloud"
-        assert cloud_context_result["context_ref"] != third_cycle_result["context_ref"]
+        cloud_trace_rows = subprocess.run(
+            [executable, "representation", "list", str(database),
+             cloud_context_result["assistant_experience_id"]],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert cloud_trace_rows.returncode == 0, cloud_trace_rows.stderr
+        cloud_decision_trace = next(
+            row for row in json.loads(cloud_trace_rows.stdout)
+            if row["representation_id"] == cloud_context_result["decision_trace_id"]
+        )
+        cloud_decision_payload = json.loads(cloud_decision_trace["content_json"])
+        assert cloud_decision_payload["context_ref"] == "cognition-chat-v1:public:cloud"
+        assert cloud_decision_payload["context_ref"] != decision_payload["context_ref"]
         assert cloud_context_result["strategy_selection_basis"] == "untried"
 
         # Machine-readable evidence summary is emitted into the CTest log.
@@ -524,7 +535,7 @@ def main():
                 "posterior": third_cycle_result["strategy_posterior"],
             },
             "changed_context": {
-                "context_ref": cloud_context_result["context_ref"],
+                "context_ref": cloud_decision_payload["context_ref"],
                 "selection_basis": cloud_context_result["strategy_selection_basis"],
             },
             "provider_model": first_cycle_result["configured_model_ref"],
