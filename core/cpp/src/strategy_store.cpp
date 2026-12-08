@@ -160,33 +160,68 @@ struct StrategyStats {
     std::string strategy_ref;
     std::int64_t successes{};
     std::int64_t trials{};
+    std::int64_t local_successes{};
+    std::int64_t local_trials{};
+    std::int64_t transferred_successes{};
+    std::int64_t transferred_trials{};
     double posterior{};
     double score{};
 };
 
 StrategyStats read_stats(sqlite3* db, const std::string& context,
                          const std::string& strategy) {
-    Statement query(db, R"sql(
-        SELECT
-          coalesce(sum(CASE WHEN json_extract(e.details_json,'$.outcome')='success'
-                            THEN 1 ELSE 0 END),0),
-          count(*)
-        FROM predictions p
-        JOIN prediction_evaluations e ON e.prediction_id=p.prediction_id
-        WHERE json_extract(p.expected_outcome_json,'$.context_ref')=?1
-          AND json_extract(p.expected_outcome_json,'$.strategy_ref')=?2
-          AND json_extract(e.details_json,'$.outcome') IN ('success','failure')
-    )sql");
-    bind_text(db, query.get(), 1, context);
-    bind_text(db, query.get(), 2, strategy);
-    const int rc = sqlite3_step(query.get());
-    check(rc, db, "read strategy outcome history");
     StrategyStats stats;
     stats.strategy_ref = strategy;
-    stats.successes = sqlite3_column_int64(query.get(), 0);
-    stats.trials = sqlite3_column_int64(query.get(), 1);
-    // Beta(1,1) posterior mean: a transparent prior, not a hardcoded
-    // strategy preference. Evidence counts remain in each prediction.
+    {
+        Statement query(db, R"sql(
+            SELECT
+              coalesce(sum(CASE WHEN json_extract(e.details_json,'$.outcome')='success'
+                                THEN 1 ELSE 0 END),0),
+              count(*)
+            FROM predictions p
+            JOIN prediction_evaluations e ON e.prediction_id=p.prediction_id
+            WHERE json_extract(p.expected_outcome_json,'$.context_ref')=?1
+              AND json_extract(p.expected_outcome_json,'$.strategy_ref')=?2
+              AND json_extract(e.details_json,'$.outcome') IN ('success','failure')
+        )sql");
+        bind_text(db, query.get(), 1, context);
+        bind_text(db, query.get(), 2, strategy);
+        const int rc = sqlite3_step(query.get());
+        check(rc, db, "read local strategy outcome history");
+        stats.local_successes = sqlite3_column_int64(query.get(), 0);
+        stats.local_trials = sqlite3_column_int64(query.get(), 1);
+    }
+
+    // Public aggregate outcomes may inform a different public route, but no
+    // private context or content crosses this boundary. The exact context is
+    // excluded so local evidence is never double-counted.
+    if (context.rfind("cognition-chat-v1:public:", 0) == 0) {
+        Statement query(db, R"sql(
+            SELECT
+              coalesce(sum(CASE WHEN json_extract(e.details_json,'$.outcome')='success'
+                                THEN 1 ELSE 0 END),0),
+              count(*)
+            FROM predictions p
+            JOIN prediction_evaluations e ON e.prediction_id=p.prediction_id
+            WHERE json_extract(p.expected_outcome_json,'$.context_ref')
+                    LIKE 'cognition-chat-v1:public:%'
+              AND json_extract(p.expected_outcome_json,'$.context_ref')<>?1
+              AND json_extract(p.expected_outcome_json,'$.strategy_ref')=?2
+              AND json_extract(e.details_json,'$.outcome') IN ('success','failure')
+              AND json_extract(e.details_json,'$.sensitivity')=0
+        )sql");
+        bind_text(db, query.get(), 1, context);
+        bind_text(db, query.get(), 2, strategy);
+        const int rc = sqlite3_step(query.get());
+        check(rc, db, "read transferred public strategy outcome history");
+        stats.transferred_successes = sqlite3_column_int64(query.get(), 0);
+        stats.transferred_trials = sqlite3_column_int64(query.get(), 1);
+    }
+
+    stats.successes = stats.local_successes + stats.transferred_successes;
+    stats.trials = stats.local_trials + stats.transferred_trials;
+    // Beta(1,1) posterior mean: public transfer is empirical evidence, not a
+    // fixed strategy preference. Local and transferred counts stay explicit.
     stats.posterior = static_cast<double>(stats.successes + 1) /
                       static_cast<double>(stats.trials + 2);
     return stats;
@@ -264,9 +299,13 @@ StrategyChoice StrategyStore::choose(
     std::vector<StrategyStats> stats;
     stats.reserve(strategy_refs.size());
     std::int64_t total_trials = 0;
+    bool any_local_trials = false;
+    bool any_transferred_trials = false;
     for (const auto& strategy : strategy_refs) {
         stats.push_back(read_stats(db_, context_ref, strategy));
         total_trials += stats.back().trials;
+        any_local_trials = any_local_trials || stats.back().local_trials > 0;
+        any_transferred_trials = any_transferred_trials || stats.back().transferred_trials > 0;
     }
 
     auto selected = stats.end();
@@ -279,7 +318,9 @@ StrategyChoice StrategyStore::choose(
 
     std::string basis = "untried";
     if (selected == stats.end()) {
-        basis = "ucb1";
+        basis = any_transferred_trials
+            ? (any_local_trials ? "ucb1_with_public_transfer" : "public_transfer_ucb1")
+            : "ucb1";
         const double log_total = std::log(static_cast<double>(
             std::max<std::int64_t>(1, total_trials)));
         selected = stats.begin();
@@ -302,11 +343,17 @@ StrategyChoice StrategyStore::choose(
         json_escape(selected->strategy_ref) + "\",\"success_probability\":" +
         std::to_string(selected->posterior) + ",\"successes\":" +
         std::to_string(selected->successes) + ",\"trials\":" +
-        std::to_string(selected->trials) + ",\"selection_score\":" +
+        std::to_string(selected->trials) + ",\"local_successes\":" +
+        std::to_string(selected->local_successes) + ",\"local_trials\":" +
+        std::to_string(selected->local_trials) + ",\"transferred_successes\":" +
+        std::to_string(selected->transferred_successes) + ",\"transferred_trials\":" +
+        std::to_string(selected->transferred_trials) + ",\"selection_score\":" +
         std::to_string(selected->score) + ",\"selection_basis\":\"" + basis + "\"}";
     const std::string criteria =
         "{\"metric\":\"binary_success\",\"posterior\":\"Beta(1,1)\","
-        "\"selection_policy\":\"UCB1_with_initial_untried_exploration\"}";
+        "\"selection_policy\":\"UCB1_with_initial_untried_exploration\","
+        "\"public_transfer_scope\":\"aggregate_public_outcomes_only\","
+        "\"strategy_policy_version\":\"public_transfer_v2\"}";
 
     Statement insert(db_, R"sql(
         INSERT INTO predictions(
@@ -323,7 +370,9 @@ StrategyChoice StrategyStore::choose(
 
     return StrategyChoice{
         prediction_id, context_ref, selected->strategy_ref, selected->posterior,
-        selected->score, selected->successes, selected->trials, basis
+        selected->score, selected->successes, selected->trials,
+        selected->local_successes, selected->local_trials,
+        selected->transferred_successes, selected->transferred_trials, basis
     };
 }
 
@@ -430,7 +479,8 @@ StrategyOutcome StrategyStore::record_outcome(
         "{\"outcome\":\"" + outcome + "\",\"experience_id\":\"" +
         format_id(experience_bytes) + "\",\"source_type\":\"" +
         json_escape(source_type) + "\",\"provenance_ref\":\"" +
-        json_escape(provenance_ref) + "\",\"classification\":\"caller_supplied\","
+        json_escape(provenance_ref) + "\",\"sensitivity\":" +
+        std::to_string(sensitivity) + ",\"classification\":\"caller_supplied\","
         "\"brier_score\":" + std::to_string(brier_score) + "}";
     const std::string result = outcome == "success" ? "correct" : "incorrect";
     {
