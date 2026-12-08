@@ -139,6 +139,22 @@ def main():
         private_decision = json.loads(private_trace["content_json"])
         assert private_decision["context_ref"] == "cognition-chat-v1:non-public:2"
         assert "violet harbor" not in private_decision["context_ref"]
+        private_prediction_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(database),
+             private_result["prediction_id"], "success", "0",
+             "Even public wording must not train from a private cognition prediction."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert private_prediction_feedback.returncode != 0
+        assert "non-public cognition predictions" in private_prediction_feedback.stderr
+        with sqlite3.connect(database) as connection:
+            orphaned_private_feedback = connection.execute(
+                "SELECT count(*) FROM experiences WHERE provenance_ref=?",
+                ("prediction:" + private_result["prediction_id"],),
+            ).fetchone()[0]
+        assert orphaned_private_feedback == 0, (
+            "rejected private prediction feedback was persisted as an orphan experience"
+        )
 
         # A failed provider call must not persist a partial conversation turn.
         failed = invoke(
