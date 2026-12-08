@@ -8,6 +8,7 @@ from pathlib import Path
 
 FAKE_PROVIDER = r'''#!/usr/bin/env python3
 import sys
+from pathlib import Path
 prompt = sys.stdin.read()
 if "--config" in sys.argv:
     config_path = Path(sys.argv[sys.argv.index("--config") + 1])
