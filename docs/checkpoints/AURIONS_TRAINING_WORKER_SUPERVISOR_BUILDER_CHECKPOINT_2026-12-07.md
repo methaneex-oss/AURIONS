@@ -258,3 +258,41 @@ Added a regression that creates an unrelated live worker process in its own proc
 ### Remaining limitations
 
 Recovery still does not detect a live-but-hung supervisor (no heartbeat/lease), does not automatically retry/restart a lost task, and has no OS resource quotas or non-Linux implementation. Legacy v2 records without boot identity are deliberately not guessed at. Independent Reviewer and Blind Fresh Tester verdicts remain outstanding. No real-corpus admission/training, checkpoint activation, merge or deployment occurred.
+
+
+## Integrated cognition, retrieval and supervised-training verification — 2026-12-08
+
+**Current PR #52 HEAD:** `c26803f2175618304d0fdf8fcc7eb6658f1f7791`.
+
+### Exact-head CI
+
+- C++ Core [48058881921](https://github.com/methaneex-oss/AURIONS/actions/runs/48058881921): **SUCCESS** across GCC 22.04, GCC 24.04, Clang 24.04 and GCC ASan+UBSan 24.04. Each configuration passed **15/15 CTest tests**, 60/60 total executions. The durable-chat, integrated persistence/learning, worker-supervision, BM25 and automatic representation tests passed in all four configurations.
+- Model/training [48058881927](https://github.com/methaneex-oss/AURIONS/actions/runs/48058881927): **SUCCESS**. Provider suite: 20 passed, 19 subtests. Full Python suite: 184 passed, 22 subtests. C++ build, real C++ to quarantined-candidate cognition preview, synthetic supervised C++ worker end-to-end, checkpoint reload/inference and artifact publication all passed.
+
+### Cognitive-path additions
+
+**BM25 experience retrieval:** the bounded lexical candidate set (at most 500 recent candidates) is now ranked by term rarity, frequency and document-length normalization rather than raw substring hit counts. Metadata-only matches receive a small ranking contribution below content evidence. The regression inserts an older concise record and a newer verbose record containing the same single term and verifies that the concise evidence ranks higher. This is improved lexical retrieval, not semantic/vector retrieval.
+
+**Optional automatic interaction representation:** `cognition chat ... [--auto-represent] --stdin` can invoke the configured provider a second time to produce a structured interaction representation. Output is bounded and validated against a strict schema; each claim requires an exact evidence substring from its declared speaker, and salient terms must occur in the supplied interaction. The representation is attached to the user experience, labelled as an unverified provider interpretation, and explicitly cannot update beliefs automatically. Extraction has a 30-second timeout. Invalid output is rejected without discarding the answer. The integration test verifies persistence and malformed-output rejection. This is opt-in and still depends on the configured provider; real-provider semantic quality has not been independently evaluated.
+
+Decision traces now preserve provider model identity, representation status/ID, included evidence identifiers and omitted-evidence counters (sensitive, unverified, overall budget and representation budget). The integration test checks the counters in the durable trace against the response packet.
+
+### Supervised training evidence — synthetic fixtures only
+
+The exact-head C++ supervisor-to-Python-worker run succeeded using a synthetic admission fixture:
+- task run: `d197991b-1028-4f2f-abb2-4aa41672bade`
+- admission: `87393f67-18d5-4d76-96a8-6433e8de4541`
+- checkpoint SHA-256: `ea7b1c91bd6fcf8b9d6b6b392a0e203ec7bc5c95c3265fa9c0a92d859d4e9ac1`
+- validation loss: `31.707199096679688` → `12.685455977916718`
+- held-out loss: `12.66918933391571`
+- candidate status: quarantined; activation eligible: false.
+
+Separate synthetic smoke training ran 60 steps: held-out loss `30.609450101852417` → `2.8043698966503143`; checkpoint reload logit delta `0.0`. These results demonstrate the synthetic execution and reload path only. They are not real-corpus training, general reasoning evaluation, or production-quality evidence.
+
+Artifact ID `16166097867`, size 2,463,489 bytes, ZIP SHA-256 `c7cd4a10a83ec2c07e7ce9f0ac3d5b74dbfb09b4d8b8ba593ef2c5a41fb81711`. I downloaded it independently and recomputed the ZIP digest; it matched GitHub's artifact digest. Both checkpoint payloads loaded locally with `torch.load(weights_only=True)`. The purported dataset-trained candidate's lineage explicitly identifies `synthetic_generation`, `test-fixture:source-one`, and `synthetic-test-terms`; it is a synthetic test fixture, not a candidate trained on Foundation Corpus v1. Both checkpoints remain quarantined and non-activatable.
+
+### Recovery status correction
+
+The earlier sections above that say heartbeat/lease support is absent are superseded by the current code. The current supervisor loop updates a durable heartbeat every 2 seconds; recovery treats a matching supervisor identity with a heartbeat age of at most 30 seconds as live. On lease expiry, recovery verifies PID/start-ticks/boot identity, terminates the supervisor and recorded worker process group where safe, and transitions abandoned runs to `lost`. This remains Linux `/proc`-specific and is covered by the SIGKILL/orphan-worker and cross-reboot PID/PGID reuse tests.
+
+**Still incomplete:** automatic retry/restart; OS CPU/memory quotas; non-Linux process supervision/recovery; recovery for legacy records without process identity (left untouched); full multi-provider registry/selection/fallback orchestration; semantic retrieval; automatic contradiction discovery; real-provider representation-quality evaluation; real-corpus admission/training; independent reviewer and blind fresh tester verdicts. No merge, activation or deployment occurred.
