@@ -14,6 +14,7 @@ def load_config(path: Path, *, route: str | None = None):
     if not {"base_url","model"}<=raw.keys(): raise ProviderConfigurationError("config requires base_url and model")
     url,model=raw["base_url"],raw["model"]
     if not isinstance(url,str) or not isinstance(model,str) or not url.strip() or not model.strip(): raise ProviderConfigurationError("base_url and model must be non-empty strings")
+    if len(model.encode("utf-8")) > 1024: raise ProviderConfigurationError("configured model identity exceeds 1024 UTF-8 bytes")
     if any(ord(c)<32 for c in url+model): raise ProviderConfigurationError("control characters are forbidden")
     parsed=urllib.parse.urlsplit(url)
     if parsed.scheme not in {"https","http"} or not parsed.hostname or parsed.username or parsed.password: raise ProviderConfigurationError("base_url must be valid HTTP(S) without embedded credentials")

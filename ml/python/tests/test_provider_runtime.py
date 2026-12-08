@@ -109,6 +109,7 @@ class ProviderRuntimeTests(unittest.TestCase):
             {"base_url": "https://user:pass@example.test", "model": "m"},
             {"base_url": "https://example.test/v1?token=x", "model": "m"},
             {"base_url": "https://example.test", "model": "m", "extra": "ignored"},
+            {"base_url": "https://example.test", "model": "x" * 1025},
         ]
         for config in invalid_configs:
             self.path.write_text(json.dumps(config), encoding="utf-8")
