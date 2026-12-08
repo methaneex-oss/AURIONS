@@ -499,9 +499,8 @@ def main():
         assert third_cycle_result["answer"] == "STRATEGY_PROMPT:answer_with_evidence"
         assert third_cycle_result["strategy_posterior"] > 0.5
 
-        # Changed-environment control: strategy evidence learned on the local
-        # route must not silently contaminate the separately keyed cloud context.
-        # This is context isolation, not a claim of cross-route transfer.
+        # Changed-environment transfer: aggregate public strategy outcomes
+        # inform the cloud route's prior without copying local context or content.
         cloud_context_cycle = invoke(
             executable, database, fake_python, module_root, config,
             "Evaluate a changed-environment request using the best response strategy.",
@@ -522,7 +521,14 @@ def main():
         cloud_decision_payload = json.loads(cloud_decision_trace["content_json"])
         assert cloud_decision_payload["context_ref"] == "cognition-chat-v1:public:cloud"
         assert cloud_decision_payload["context_ref"] != decision_payload["context_ref"]
-        assert cloud_context_result["strategy_selection_basis"] == "untried"
+        assert cloud_context_result["selected_strategy"] == first_cycle_result["selected_strategy"]
+        assert cloud_context_result["strategy_selection_basis"] == "public_transfer_ucb1"
+        assert cloud_context_result["strategy_local_trials"] == 0
+        assert cloud_context_result["strategy_transferred_public_trials"] == 1
+        assert cloud_context_result["strategy_transferred_public_successes"] == 1
+        assert abs(cloud_context_result["strategy_posterior"] - (2.0 / 3.0)) < 1e-12
+        assert cloud_decision_payload["local_trials"] == 0
+        assert cloud_decision_payload["transferred_public_trials"] == 1
 
         # Counterfactual negative control: reverse the observed outcomes in a
         # fresh database. If selection is evidence-driven rather than a fixed
@@ -601,7 +607,11 @@ def main():
             },
             "changed_context": {
                 "context_ref": cloud_decision_payload["context_ref"],
+                "selected_strategy": cloud_context_result["selected_strategy"],
                 "selection_basis": cloud_context_result["strategy_selection_basis"],
+                "local_trials": cloud_context_result["strategy_local_trials"],
+                "transferred_public_trials": cloud_context_result["strategy_transferred_public_trials"],
+                "posterior": cloud_context_result["strategy_posterior"],
             },
             "reversed_feedback_control": {
                 "first_outcome": reverse_first_outcome,
@@ -615,7 +625,8 @@ def main():
                 "deterministic fake provider; validates orchestration, not model quality",
                 "fixture oracle derives labels from observed responses; real-world evaluator calibration is not established",
                 "production feedback still accepts explicit labels; autonomous outcome evaluation is not implemented",
-                "cloud context is isolated; cross-route transfer is not claimed",
+                "only aggregate public strategy outcomes transfer across routes; private evidence/content never transfers",
+                "generic capability discovery and cross-environment skill execution remain unproven",
             ],
         }, sort_keys=True))
 
