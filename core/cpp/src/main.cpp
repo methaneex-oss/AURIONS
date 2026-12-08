@@ -1762,6 +1762,7 @@ int run_cognition_feedback(int argc, char** argv) {
 
     aurions::ExperienceStore experiences(argv[3]);
     aurions::StrategyStore strategies(argv[3]);
+    strategies.validate_public_prediction(argv[4]);
     const auto saved = experiences.record(
         "strategy_feedback", "Prediction " + std::string(argv[4]) +
         " was rated " + outcome + ": " + feedback,
