@@ -89,6 +89,7 @@ def main():
             '"evidence_source_ref":"source:public","evidence_stance":"supports",'
             '"evidence_reliability":0.8,'
             '"proposition":"AURIONS public evidence supports the public hypothesis."}\n'
+            "\nEND_RETRIEVED_EVIDENCE\n"
             'USER_QUERY "AURIONS evidence"\n'
         )
 
