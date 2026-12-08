@@ -1100,6 +1100,9 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     int wait_error = 0;
     bool timed_out = false;
     bool cancelled = false;
+    bool heartbeat_failed = false;
+    const bool heartbeat_enabled = linux_proc_available();
+    auto next_heartbeat = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     const auto deadline = std::chrono::steady_clock::now() +
         std::chrono::seconds(timeout_seconds);
 
@@ -1122,6 +1125,17 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     };
 
     while (stdout_open || stderr_open || !child_exited) {
+        if (heartbeat_enabled && std::chrono::steady_clock::now() >= next_heartbeat) {
+            try {
+                task_store.heartbeat(running.id, running.revision);
+                next_heartbeat = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            } catch (...) {
+                heartbeat_failed = true;
+                terminate_child(SIGKILL);
+                collect_child();
+                break;
+            }
+        }
         if (g_training_cancel_requested != 0) {
             cancelled = true;
             terminate_child(SIGTERM);
@@ -1224,6 +1238,11 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
             running.id, owner_ref, std::nullopt, "worker_process_reap_failed"));
         throw std::runtime_error("could not collect AURIONS training worker process (waitpid errno=" +
             std::to_string(wait_error) + ")");
+    }
+    if (heartbeat_failed) {
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "supervisor_heartbeat_failed",
+            running.id, owner_ref, std::nullopt, "task_run_heartbeat_persistence_failed"));
+        throw std::runtime_error("AURIONS supervisor heartbeat persistence failed; worker was terminated");
     }
     if (cancelled) {
         static_cast<void>(task_store.transition(running.id, running.revision, "cancelled", "worker_cancelled",
