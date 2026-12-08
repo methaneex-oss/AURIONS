@@ -500,8 +500,15 @@ void training_signal_handler(int) {
     return std::nullopt;
 }
 
+[[nodiscard]] std::optional<std::string> linux_boot_id() {
+    std::ifstream input("/proc/sys/kernel/random/boot_id");
+    std::string value;
+    if (!input || !std::getline(input, value) || value.size() != 36) return std::nullopt;
+    return value;
+}
+
 [[nodiscard]] bool linux_proc_available() {
-    return std::filesystem::is_regular_file("/proc/self/stat");
+    return std::filesystem::is_regular_file("/proc/self/stat") && linux_boot_id().has_value();
 }
 
 [[nodiscard]] bool process_id_exists(pid_t pid) {
@@ -581,17 +588,25 @@ struct RecoveredTaskRun {
     aurions::TaskRunStore& store) {
     if (!linux_proc_available())
         throw std::runtime_error("automatic task recovery requires Linux /proc process identity; no runs were modified");
+    const auto current_boot_id = linux_boot_id();
+    if (!current_boot_id) throw std::runtime_error("Linux boot identity is unavailable; no runs were modified");
     std::vector<RecoveredTaskRun> recovered;
     for (const auto& run : store.list_nonterminal()) {
         if (run.state != "queued" && run.state != "running") continue;
         const auto execution = store.execution(run.id);
-        if (!execution) continue; // Legacy/unregistered runs require explicit operator reconciliation.
-        const auto supervisor_pid = static_cast<pid_t>(execution->supervisor_pid);
-        const auto supervisor_start = linux_process_start_ticks(supervisor_pid);
-        if ((supervisor_start && *supervisor_start == execution->supervisor_start_ticks) ||
-            (!supervisor_start && process_id_exists(supervisor_pid)))
-            continue; // Same live process, or process identity cannot be safely verified.
-        const bool worker_terminated = terminate_recorded_worker_group(*execution);
+        if (!execution || execution->boot_id == "00000000-0000-0000-0000-000000000000")
+            continue; // Legacy/unregistered process identities require explicit operator reconciliation.
+        bool worker_terminated = false;
+        if (execution->boot_id != *current_boot_id) {
+            worker_terminated = true; // A reboot ended every process from the recorded boot.
+        } else {
+            const auto supervisor_pid = static_cast<pid_t>(execution->supervisor_pid);
+            const auto supervisor_start = linux_process_start_ticks(supervisor_pid);
+            if ((supervisor_start && *supervisor_start == execution->supervisor_start_ticks) ||
+                (!supervisor_start && process_id_exists(supervisor_pid)))
+                continue; // Same live process, or process identity cannot be safely verified.
+            worker_terminated = terminate_recorded_worker_group(*execution);
+        }
         const std::string cause =
             "supervisor_pid=" + std::to_string(execution->supervisor_pid) +
             ";supervisor_start_ticks=" + std::to_string(execution->supervisor_start_ticks) +
@@ -858,7 +873,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
             throw std::runtime_error("could not establish supervisor process identity");
         }
         try {
-            task_store.register_supervisor(queued.id, queued.revision, getpid(), *supervisor_start);
+            task_store.register_supervisor(queued.id, queued.revision, getpid(), *supervisor_start, *linux_boot_id());
         } catch (...) {
             try { static_cast<void>(task_store.transition(queued.id, queued.revision, "cancelled",
                 "supervisor_identity_persistence_failed", queued.id, owner_ref)); } catch (...) {}
