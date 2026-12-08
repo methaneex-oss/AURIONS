@@ -195,7 +195,7 @@ def _validate_loc(source_dir: Path) -> tuple[dict[str, Any], str]:
     if _sha256(clean_bytes) != derived.get("clean_sha256"):
         raise FoundationCorpusBuildError("LOC cleaned-text digest mismatch")
     text = clean_bytes.decode("utf-8")
-    if len(re.findall(r"\\b[\\w’'-]+\\b", text, flags=re.UNICODE)) != derived.get("clean_word_count"):
+    if len(re.findall(r"\b[\w’'-]+\b", text, flags=re.UNICODE)) != derived.get("clean_word_count"):
         raise FoundationCorpusBuildError("LOC cleaned-text word count mismatch")
     return manifest, text
 
