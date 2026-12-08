@@ -504,6 +504,12 @@ void training_signal_handler(int) {
     return std::filesystem::is_regular_file("/proc/self/stat");
 }
 
+[[nodiscard]] bool process_id_exists(pid_t pid) {
+    if (pid <= 0) return false;
+    if (kill(pid, 0) == 0) return true;
+    return errno == EPERM;
+}
+
 [[nodiscard]] bool process_group_has_live_members(pid_t process_group) {
     if (process_group <= 0) return false;
     std::error_code ec;
@@ -544,8 +550,9 @@ void training_signal_handler(int) {
     if (current_start) {
         if (*current_start != *execution.worker_start_ticks || getpgid(worker) != group)
             return false; // PID was reused or process-group identity no longer matches.
-    } else if (!process_group_has_live_members(group)) {
-        return true;
+    } else {
+        if (process_id_exists(worker)) return false; // PID exists but its start time cannot be verified.
+        if (!process_group_has_live_members(group)) return true;
     }
     if (!process_group_has_live_members(group)) return true;
     if (kill(-group, SIGTERM) != 0 && errno != ESRCH) return false;
@@ -579,9 +586,11 @@ struct RecoveredTaskRun {
         if (run.state != "queued" && run.state != "running") continue;
         const auto execution = store.execution(run.id);
         if (!execution) continue; // Legacy/unregistered runs require explicit operator reconciliation.
-        const auto supervisor_start = linux_process_start_ticks(static_cast<pid_t>(execution->supervisor_pid));
-        if (supervisor_start && *supervisor_start == execution->supervisor_start_ticks)
-            continue; // The recorded supervisor process is still the same live process.
+        const auto supervisor_pid = static_cast<pid_t>(execution->supervisor_pid);
+        const auto supervisor_start = linux_process_start_ticks(supervisor_pid);
+        if ((supervisor_start && *supervisor_start == execution->supervisor_start_ticks) ||
+            (!supervisor_start && process_id_exists(supervisor_pid)))
+            continue; // Same live process, or process identity cannot be safely verified.
         const bool worker_terminated = terminate_recorded_worker_group(*execution);
         const std::string cause =
             "supervisor_pid=" + std::to_string(execution->supervisor_pid) +
