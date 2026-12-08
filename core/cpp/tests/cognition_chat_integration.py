@@ -169,6 +169,13 @@ def main():
         )
         assert no_partial_turn.returncode == 0, no_partial_turn.stderr
         assert json.loads(no_partial_turn.stdout) == []
+        with sqlite3.connect(database) as connection:
+            cancelled_predictions = connection.execute(
+                "SELECT count(*) FROM predictions WHERE status='cancelled'"
+            ).fetchone()[0]
+        assert cancelled_predictions >= 3, (
+            "provider failure/authentication/timeout left open strategy predictions"
+        )
 
         long_query = invoke(
             executable, database, fake_python, module_root, config,
