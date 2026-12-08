@@ -1792,7 +1792,8 @@ int run_cognition_feedback(int argc, char** argv) {
               << "\",\"outcome\":\"" << evaluated.outcome
               << "\",\"evaluation_result\":\"" << evaluated.evaluation_result
               << "\",\"predicted_success_probability\":"
-              << std::setprecision(17) << evaluated.predicted_success_probability << "}\n";
+              << std::setprecision(17) << evaluated.predicted_success_probability
+              << ",\"brier_score\":" << evaluated.brier_score << "}\n";
     return EXIT_SUCCESS;
 }
 
