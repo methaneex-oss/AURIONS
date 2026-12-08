@@ -202,3 +202,36 @@ Added `TaskRunStore::list_nonterminal()`, returning queued/running/paused/blocke
 ### Remaining recovery gap
 
 The inventory primitive does not detect abandoned supervisors, identify/terminate orphan worker process groups, reconcile stale running tasks, or restart work. It must not be mistaken for crash recovery. Those remain the next execution-reliability target, alongside retry policy, leases/heartbeat, OS resource quotas and non-POSIX supervision. Independent Reviewer and Blind Fresh Tester verdicts remain outstanding. No real-corpus training, activation, merge or deployment occurred.
+
+## Supervisor crash recovery — 2026-12-08
+
+**Exact code/test SHA:** `511d28305ed7349041b4e836340d8fa53676d0d0`.
+
+The task-run store is now schema v2. New `task_run_execution` rows persist supervisor PID + Linux process start ticks, then worker PID + start ticks + process-group ID. Registration is revision/state checked. Existing schema-v1 task databases migrate transactionally by creating the execution table and advancing `PRAGMA user_version` to 2; schema versions newer than 2 are rejected.
+
+The supervisor records its own identity while the task is queued, transitions to running, spawns the worker in its own process group, then records the worker identity before it starts consuming output. If identity registration fails, it kills the worker and fails the task rather than continuing without recovery metadata.
+
+Recovery is available explicitly via `aurions task recover <database>` and automatically at the start of a new supervised `model train` invocation. It enumerates nonterminal runs, compares persisted supervisor PID/start ticks against Linux `/proc`, leaves the same live process untouched, and treats unverifiable live PIDs as active (fail closed). For an abandoned supervisor, it validates the worker PID/start ticks/process group, terminates the recorded worker group with SIGTERM then SIGKILL if needed, ignores zombie-only groups as terminated, and transitions the task to `lost` with a durable `supervisor_crash_recovery` event. It never resumes a lost task automatically. Legacy/unregistered runs are left untouched for explicit operator reconciliation.
+
+This recovery implementation is Linux-specific because process identity verification uses `/proc`. On systems without Linux `/proc`, supervised training continues without automatic process-identity recovery and the explicit recovery command refuses to modify task state. A live but hung supervisor is not detected; heartbeat/lease expiry, retry orchestration, OS resource quotas and non-POSIX process supervision remain incomplete.
+
+### Crash-recovery regression
+
+The integration test starts a fake worker that records its PID and sleeps, waits until both supervisor and worker identities are durably registered, sends SIGKILL to the supervisor, then invokes `task recover` from a fresh process. It asserts:
+- the orphan worker process group is terminated;
+- the durable task transitions from `running` to `lost`;
+- the recovery output identifies the run and confirms group termination;
+- a second recovery is idempotent and returns no recovered runs;
+- the task remains `lost` and is not automatically restarted.
+
+### Exact-head verification — SHA 511d283
+
+- C++ Core [48032995133](https://github.com/methaneex-oss/AURIONS/actions/runs/48032995133): **SUCCESS** across GCC 22.04, GCC 24.04, Clang 24.04 and GCC ASan+UBSan 24.04. All four passed **15/15 CTest tests (60/60 executions)**. The new process-crash recovery integration passed in every configuration, including ASan/UBSan.
+- Model/training [48032995121](https://github.com/methaneex-oss/AURIONS/actions/runs/48032995121): **SUCCESS**. Provider 19 + 18 subtests; Python 180 + 21 subtests; C++ 15/15; cognition preview; supervised synthetic admission/training; checkpoint reload/inference; artifact publication all passed.
+- Supervised synthetic training: 30 steps; task `ce9f0468-aedc-4565-b6a9-621ad3da8c61`; admission `01c9b60e-2e8a-468f-9b8c-9f9981dd6a7d`; checkpoint SHA-256 `a910cb57e758a7b07901f574edf7a6b45f3458de7fa2385680943c415606c9ff`; validation loss `31.6984806060791` → `12.743523359298706`; held-out loss `12.667510509490967`. Candidate remained quarantined/non-activatable.
+- Separate synthetic smoke training: 60 steps; held-out loss `30.609450101852417` → `2.804369956254959`; checkpoint reload logit delta `0.0`.
+- Artifact ID `16155995672`, size 2,463,349 bytes. Downloaded and independently hashed: `3b257b7cc36a54a8bb8c124f47288140ea35187376aa524752834cd7bd49adc9`, matching GitHub's artifact digest. Both checkpoint payloads loaded with `torch.load(weights_only=True)`; both remain quarantined/non-activatable. Dataset-trained checkpoint lineage explicitly identifies `synthetic_generation`, `test-fixture:source-one`, and `synthetic-test-terms`.
+
+### Remaining limitations
+
+No lease/heartbeat or recovery of a live-but-hung supervisor; no automatic retry or restart; no OS CPU/memory quota; no non-Linux recovery. A task with no persisted process identity (legacy or crash before identity registration) is not guessed at or modified. Independent Reviewer and Blind Fresh Tester verdicts remain outstanding. No real-corpus admission/training, checkpoint activation, merge or deployment occurred.
