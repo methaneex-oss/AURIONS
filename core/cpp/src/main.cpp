@@ -504,10 +504,34 @@ void training_signal_handler(int) {
     return std::filesystem::is_regular_file("/proc/self/stat");
 }
 
-[[nodiscard]] bool process_group_exists(pid_t process_group) {
+[[nodiscard]] bool process_group_has_live_members(pid_t process_group) {
     if (process_group <= 0) return false;
-    if (kill(-process_group, 0) == 0) return true;
-    return errno == EPERM;
+    std::error_code ec;
+    std::filesystem::directory_iterator it("/proc", ec), end;
+    if (ec) return true; // Fail closed if the process table cannot be inspected.
+    for (; it != end; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+        const auto name = it->path().filename().string();
+        pid_t pid{};
+        const auto parsed_pid = std::from_chars(name.data(), name.data() + name.size(), pid);
+        if (parsed_pid.ec != std::errc{} || parsed_pid.ptr != name.data() + name.size() || pid <= 0)
+            continue;
+        std::ifstream input(it->path() / "stat");
+        std::string line;
+        if (!input || !std::getline(input, line)) continue;
+        const auto close = line.rfind(')');
+        if (close == std::string::npos || close + 2 >= line.size()) continue;
+        std::istringstream fields(line.substr(close + 2));
+        std::string state, parent_pid, group_id;
+        if (!(fields >> state >> parent_pid >> group_id)) continue;
+        pid_t observed_group{};
+        const auto parsed_group = std::from_chars(
+            group_id.data(), group_id.data() + group_id.size(), observed_group);
+        if (parsed_group.ec == std::errc{} && parsed_group.ptr == group_id.data() + group_id.size() &&
+            observed_group == process_group && state != "Z" && state != "X")
+            return true;
+    }
+    return ec ? true : false;
 }
 
 [[nodiscard]] bool terminate_recorded_worker_group(const aurions::TaskRunExecution& execution) {
@@ -520,23 +544,24 @@ void training_signal_handler(int) {
     if (current_start) {
         if (*current_start != *execution.worker_start_ticks || getpgid(worker) != group)
             return false; // PID was reused or process-group identity no longer matches.
-    } else if (!process_group_exists(group)) {
+    } else if (!process_group_has_live_members(group)) {
         return true;
     }
+    if (!process_group_has_live_members(group)) return true;
     if (kill(-group, SIGTERM) != 0 && errno != ESRCH) return false;
     const auto grace = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (std::chrono::steady_clock::now() < grace) {
-        if (!process_group_exists(group)) return true;
+        if (!process_group_has_live_members(group)) return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    if (process_group_exists(group) && kill(-group, SIGKILL) != 0 && errno != ESRCH)
+    if (process_group_has_live_members(group) && kill(-group, SIGKILL) != 0 && errno != ESRCH)
         return false;
     const auto kill_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     while (std::chrono::steady_clock::now() < kill_deadline) {
-        if (!process_group_exists(group)) return true;
+        if (!process_group_has_live_members(group)) return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    return !process_group_exists(group);
+    return !process_group_has_live_members(group);
 }
 
 struct RecoveredTaskRun {
