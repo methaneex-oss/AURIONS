@@ -88,13 +88,13 @@ def test_training_worker_performs_admission_before_training_and_emits_json(capsy
         worker_job_ref="worker-job:pilot-1",
     )
     store_factory.assert_called_once_with(Path("/data/artifacts"))
-    train.assert_called_once_with(
-        admission,
-        store,
-        admission_id="admission:recorded",
-        steps=42,
-        seed=77,
-    )
+    train.assert_called_once()
+    train_args, train_kwargs = train.call_args
+    assert train_args == (admission, store)
+    assert train_kwargs["admission_id"] == "admission:recorded"
+    assert train_kwargs["steps"] == 42
+    assert train_kwargs["seed"] == 77
+    assert callable(train_kwargs["admission_revalidator"])
 
     output = json.loads(capsys.readouterr().out)
     assert output["admission_id"] == "admission:recorded"
