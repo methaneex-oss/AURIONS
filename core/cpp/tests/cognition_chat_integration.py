@@ -510,6 +510,49 @@ def main():
         assert cloud_decision_payload["context_ref"] != decision_payload["context_ref"]
         assert cloud_context_result["strategy_selection_basis"] == "untried"
 
+        # Counterfactual negative control: reverse the observed outcomes in a
+        # fresh database. If selection is evidence-driven rather than a fixed
+        # preference for the first candidate, the next strategy must reverse too.
+        reverse_database = root / "brain-reversed-outcomes.sqlite3"
+        reverse_first = invoke(
+            executable, reverse_database, fake_python, module_root, config, cycle_query,
+        )
+        assert reverse_first.returncode == 0, reverse_first.stderr
+        reverse_first_result = json.loads(reverse_first.stdout)
+        assert reverse_first_result["selected_strategy"] == "strategy:answer_with_evidence"
+        reverse_first_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(reverse_database),
+             reverse_first_result["prediction_id"], "failure", "0",
+             "Counterfactual evaluator marks evidence-backed strategy unsuccessful."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert reverse_first_feedback.returncode == 0, reverse_first_feedback.stderr
+
+        reverse_second = invoke(
+            executable, reverse_database, fake_python, module_root, config,
+            "Evaluate a different request using the best response strategy.",
+        )
+        assert reverse_second.returncode == 0, reverse_second.stderr
+        reverse_second_result = json.loads(reverse_second.stdout)
+        assert reverse_second_result["selected_strategy"] == "strategy:clarify_or_abstain"
+        reverse_second_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(reverse_database),
+             reverse_second_result["prediction_id"], "success", "0",
+             "Counterfactual evaluator marks clarification strategy successful."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert reverse_second_feedback.returncode == 0, reverse_second_feedback.stderr
+
+        reverse_third = invoke(
+            executable, reverse_database, fake_python, module_root, config,
+            "Evaluate one more unrelated request using the best response strategy.",
+        )
+        assert reverse_third.returncode == 0, reverse_third.stderr
+        reverse_third_result = json.loads(reverse_third.stdout)
+        assert reverse_third_result["selected_strategy"] == "strategy:clarify_or_abstain"
+        assert reverse_third_result["strategy_selection_basis"] == "ucb1"
+        assert reverse_third_result["answer"] == "STRATEGY_PROMPT:clarify_or_abstain"
+
         # Machine-readable evidence summary is emitted into the CTest log.
         print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps({
             "scenario": "integrated_cognition_chat_feedback_restart_v1",
@@ -538,6 +581,13 @@ def main():
                 "context_ref": cloud_decision_payload["context_ref"],
                 "selection_basis": cloud_context_result["strategy_selection_basis"],
             },
+            "reversed_feedback_control": {
+                "first_outcome": "failure",
+                "second_outcome": "success",
+                "subsequent_strategy": reverse_third_result["selected_strategy"],
+                "selection_basis": reverse_third_result["strategy_selection_basis"],
+            },
+            "process_restart_between_decisions": True,
             "provider_model": first_cycle_result["configured_model_ref"],
             "limitations": [
                 "deterministic fake provider; validates orchestration, not model quality",
