@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import random
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -152,8 +153,13 @@ def _validate_commonsenseqa(source_dir: Path) -> tuple[dict[str, Any], dict[str,
     if manifest.get("schema_version") != "aurions.commonsenseqa-source-staging.v1":
         raise FoundationCorpusBuildError("unsupported CommonsenseQA staging manifest")
     source = manifest.get("source", {})
-    if source.get("license") != "MIT" or source.get("dataset") != "tau/commonsense_qa":
-        raise FoundationCorpusBuildError("CommonsenseQA dataset-level MIT evidence is missing")
+    if (source.get("license") != "MIT" or source.get("dataset") != "tau/commonsense_qa" or
+            source.get("revision") != "94630fe30dad47192a8546eb75f094926d47e155" or
+            source.get("metadata_revision") != "d90214517943631510b39b7d2503b7ea93ec09c2"):
+        raise FoundationCorpusBuildError("CommonsenseQA dataset revision or MIT evidence differs from the pinned source")
+    evidence = source.get("license_evidence")
+    if not isinstance(evidence, list) or not any("huggingface.co/datasets/tau/commonsense_qa" in str(item) for item in evidence):
+        raise FoundationCorpusBuildError("CommonsenseQA dataset-level license evidence reference is missing")
     readme_bytes = (source_dir / "README.md").read_bytes()
     metadata_bytes = (source_dir / "dataset_infos.json").read_bytes()
     if _sha256(readme_bytes) != source.get("dataset_card_sha256"):
@@ -189,7 +195,7 @@ def _validate_loc(source_dir: Path) -> tuple[dict[str, Any], str]:
     if _sha256(clean_bytes) != derived.get("clean_sha256"):
         raise FoundationCorpusBuildError("LOC cleaned-text digest mismatch")
     text = clean_bytes.decode("utf-8")
-    if len(text.split()) != derived.get("clean_word_count"):
+    if len(re.findall(r"\\b[\\w’'-]+\\b", text, flags=re.UNICODE)) != derived.get("clean_word_count"):
         raise FoundationCorpusBuildError("LOC cleaned-text word count mismatch")
     return manifest, text
 
