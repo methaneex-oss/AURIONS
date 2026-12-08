@@ -521,7 +521,7 @@ void training_signal_handler(int) {
     if (pid <= 0) return true;
     std::ifstream input("/proc/" + std::to_string(pid) + "/stat");
     std::string line;
-    if (!input || !std::getline(input, line)) return true;
+    if (!input || !std::getline(input, line)) return !process_id_exists(pid);
     const auto close = line.rfind(')');
     if (close == std::string::npos || close + 2 >= line.size()) return false;
     std::istringstream fields(line.substr(close + 2));
