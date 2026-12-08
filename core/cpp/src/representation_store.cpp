@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <random>
@@ -252,6 +253,75 @@ std::optional<Representation> RepresentationStore::get(const std::string& id) co
     if (rc == SQLITE_DONE) return std::nullopt;
     check(rc, db_, "retrieve representation");
     return read_row(query.get());
+}
+
+
+std::vector<RepresentationMatch> RepresentationStore::search(
+    const std::string& query_text, std::size_t limit) const {
+    if (query_text.size() > 4096)
+        throw std::invalid_argument("representation search query must not exceed 4096 bytes");
+    if (limit == 0 || limit > 100)
+        throw std::invalid_argument("representation search limit must be between 1 and 100");
+
+    std::vector<std::string> terms;
+    std::string token;
+    auto flush = [&]() {
+        if (token.size() >= 2 &&
+            std::find(terms.begin(), terms.end(), token) == terms.end() &&
+            terms.size() < 32)
+            terms.push_back(token);
+        token.clear();
+    };
+    for (const unsigned char ch : query_text) {
+        if (std::isalnum(ch)) token.push_back(static_cast<char>(std::tolower(ch)));
+        else flush();
+    }
+    flush();
+    if (terms.empty())
+        throw std::invalid_argument("representation search query must contain a term of at least two characters");
+
+    std::string score_sql;
+    std::string where_sql;
+    for (std::size_t i = 0; i < terms.size(); ++i) {
+        if (i != 0) {
+            score_sql += "+";
+            where_sql += " OR ";
+        }
+        const auto parameter = "?" + std::to_string(i + 1);
+        const auto matches =
+            "(instr(lower(r.representation_type),lower(" + parameter + "))>0 OR "
+            "instr(lower(r.content_json),lower(" + parameter + "))>0 OR "
+            "instr(lower(r.method),lower(" + parameter + "))>0)";
+        score_sql += "(CASE WHEN " + matches + " THEN 1 ELSE 0 END)";
+        where_sql += matches;
+    }
+    const int limit_parameter = static_cast<int>(terms.size() + 1);
+    const std::string sql =
+        "SELECT r.representation_id,r.experience_id,r.representation_type,r.content_json,"
+        "r.method,r.uncertainty_json,r.created_at_ms,(" + score_sql + ") AS matched_terms "
+        "FROM representations r JOIN experiences e ON e.experience_id=r.experience_id "
+        "WHERE e.retention_state='active' AND (" + where_sql + ") "
+        "ORDER BY matched_terms DESC,r.created_at_ms DESC,r.representation_id ASC LIMIT ?" +
+        std::to_string(limit_parameter);
+    Statement statement(db_, sql.c_str());
+    for (std::size_t i = 0; i < terms.size(); ++i)
+        bind_text(db_, statement.get(), static_cast<int>(i + 1), terms[i]);
+    check(sqlite3_bind_int64(statement.get(), limit_parameter,
+                             static_cast<std::int64_t>(limit)),
+          db_, "bind representation search limit");
+
+    std::vector<RepresentationMatch> result;
+    for (;;) {
+        const int rc = sqlite3_step(statement.get());
+        if (rc == SQLITE_DONE) break;
+        check(rc, db_, "search representations");
+        const auto matched = sqlite3_column_int(statement.get(), 7);
+        result.push_back(RepresentationMatch{
+            read_row(statement.get()),
+            static_cast<double>(matched) / static_cast<double>(terms.size())
+        });
+    }
+    return result;
 }
 
 std::vector<Representation> RepresentationStore::list_for_experience(
