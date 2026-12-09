@@ -2059,7 +2059,7 @@ int run_cognition_chat(int argc, char** argv) {
               << "\",\"capability_executor_ref\":\"" << json_escape(selected_capability->executor_ref)
               << "\",\"capability_execution_kind\":\"" << json_escape(selected_capability->execution_kind)
               << "\",\"capability_discovery_count\":" << discovered_capabilities.size()
-              << "\",\"strategy_posterior\":" << std::setprecision(17)
+              << ",\"strategy_posterior\":" << std::setprecision(17)
               << choice.posterior_success_probability
               << ",\"strategy_selection_basis\":\"" << choice.selection_basis
               << "\",\"strategy_local_successes\":" << choice.local_successes
