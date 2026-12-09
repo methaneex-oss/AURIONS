@@ -895,10 +895,13 @@ def main():
         belief_supported_evidence = subprocess.run(
             [executable, "belief", "evidence", str(belief_supported_database),
              belief_supported_id, json.loads(belief_supported_source.stdout)["experience_id"],
-             "supports", "0.9", "1.0"],
+             "supports", "0.95", "1.0"],
             capture_output=True, text=True, check=False, timeout=15,
         )
         assert belief_supported_evidence.returncode == 0, belief_supported_evidence.stderr
+        supported_revision = json.loads(belief_supported_evidence.stdout)["revisions"][-1]
+        assert supported_revision["epistemic_status"] == "supported"
+        assert supported_revision["confidence"] > 0.9
         belief_query = "Belief-only context test: preferred response strategy."
         belief_supported_run = invoke(
             executable, belief_supported_database, fake_python, module_root, config, belief_query,
@@ -946,7 +949,7 @@ def main():
         belief_contradiction = subprocess.run(
             [executable, "belief", "evidence", str(belief_disputed_database),
              belief_disputed_id, json.loads(belief_contradiction_source.stdout)["experience_id"],
-             "contradicts", "0.99", "1.0"],
+             "contradicts", "0.999", "1.0"],
             capture_output=True, text=True, check=False, timeout=15,
         )
         assert belief_contradiction.returncode == 0, belief_contradiction.stderr
@@ -956,8 +959,9 @@ def main():
         )
         assert persisted_disputed_belief.returncode == 0, persisted_disputed_belief.stderr
         disputed_snapshot = json.loads(persisted_disputed_belief.stdout)
-        assert disputed_snapshot["epistemic_status"] == "disputed"
-        assert disputed_snapshot["confidence"] < 0.1
+        disputed_revision = disputed_snapshot["revisions"][-1]
+        assert disputed_revision["epistemic_status"] == "disputed"
+        assert disputed_revision["confidence"] < 0.1
 
         belief_disputed_run = invoke(
             executable, belief_disputed_database, fake_python, module_root, config, belief_query,
@@ -1036,10 +1040,10 @@ def main():
                 "repeated_call_first_status": repeated_invocations[0][0],
             },
             "belief_conditioned_evidence": {
-                "supported_confidence": json.loads(belief_supported_evidence.stdout)["confidence"],
+                "supported_confidence": supported_revision["confidence"],
                 "supported_strategy": belief_supported_result["selected_strategy"],
-                "disputed_confidence": disputed_snapshot["confidence"],
-                "disputed_status": disputed_snapshot["epistemic_status"],
+                "disputed_confidence": disputed_revision["confidence"],
+                "disputed_status": disputed_revision["epistemic_status"],
                 "disputed_strategy": belief_disputed_result["selected_strategy"],
                 "disputed_belief_remains_in_prompt": belief_disputed_result["included_beliefs"] == 1,
             },
