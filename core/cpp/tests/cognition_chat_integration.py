@@ -36,7 +36,7 @@ if "BEGIN_CAPABILITY_RESULT" in prompt:
         print("AURIONS_CAPABILITY_CALL_V1")
         print('{"type":"capability_invocation","capability_ref":"capability:memory.search","arguments":{"query":"amber telescope"}}')
     elif ("amber telescope" in prompt.lower() and
-            "selected strategy: clarify_or_abstain." in prompt.lower()):
+            "selected strategy: answer_with_evidence." in prompt.lower()):
         print("CAPABILITY_RESULT_USED:amber telescope")
     else:
         print("CAPABILITY_RESULT_MISSING_OR_STRATEGY_POLICY_LOST")
@@ -757,6 +757,13 @@ def main():
         assert capability_result["interaction_capability_ref"] == "capability:memory.search"
         assert capability_result["interaction_capability_invocation_id"]
         assert capability_result["interaction_capability_status"] == "completed"
+        assert capability_result["initial_strategy_ref"] == "strategy:clarify_or_abstain"
+        assert capability_result["selected_strategy"] == "strategy:answer_with_evidence"
+        assert capability_result["strategy_reselected_after_capability"] is True
+        assert capability_result["initial_eligible_evidence_count"] == 0
+        assert capability_result["capability_result_evidence_count"] == 1
+        assert capability_result["eligible_evidence_count"] == 1
+        assert capability_result["prediction_id"] != capability_result["initial_prediction_id"]
         with sqlite3.connect(capability_database) as connection:
             invocation = connection.execute(
                 """SELECT capability_ref,owner_ref,decision_ref,status,
@@ -772,7 +779,7 @@ def main():
         assert invocation is not None
         assert invocation[0] == "capability:memory.search"
         assert invocation[1] == "owner:local"
-        assert invocation[2] == capability_result["prediction_id"]
+        assert invocation[2] == capability_result["initial_prediction_id"]
         assert invocation[3] == "completed"
         assert json.loads(invocation[4]) == {"query": "amber telescope"}
         assert "amber telescope" in invocation[6]
@@ -804,6 +811,13 @@ def main():
         assert capability_decision["interaction_capability_ref"] == "capability:memory.search"
         assert capability_decision["interaction_capability_invocation_id"] == capability_result["interaction_capability_invocation_id"]
         assert capability_decision["interaction_capability_status"] == "completed"
+        assert capability_decision["initial_prediction_id"] == capability_result["initial_prediction_id"]
+        assert capability_decision["initial_strategy_ref"] == "strategy:clarify_or_abstain"
+        assert capability_decision["strategy_ref"] == "strategy:answer_with_evidence"
+        assert capability_decision["strategy_reselected_after_capability"] is True
+        assert capability_decision["initial_eligible_evidence_count"] == 0
+        assert capability_decision["capability_result_evidence_count"] == 1
+        assert capability_decision["eligible_evidence_count"] == 1
 
         # A private request must not discover or execute the public-only
         # memory.search descriptor, even if the provider asks for it.
@@ -817,6 +831,7 @@ def main():
         assert private_capability_result["answer"] == "CAPABILITY_NOT_AVAILABLE"
         assert private_capability_result["interaction_capability_ref"] == ""
         assert private_capability_result["interaction_capability_status"] == "not_invoked"
+        assert private_capability_result["strategy_reselected_after_capability"] is False
         with sqlite3.connect(private_capability_database) as connection:
             private_invocation_count = connection.execute(
                 "SELECT count(*) FROM capability_invocations"
@@ -871,7 +886,8 @@ def main():
                 "SELECT status FROM predictions WHERE subject_ref='strategy-selection'"
             ).fetchall()
         assert repeated_invocations == [("completed",)]
-        assert repeated_prediction_states == [("cancelled",)]
+        assert len(repeated_prediction_states) == 2
+        assert all(state == ("cancelled",) for state in repeated_prediction_states)
 
         # Belief confidence and epistemic status must affect evidence eligibility.
         # The source records are deliberately lexically unrelated to the query:
@@ -1068,6 +1084,11 @@ def main():
             "runtime_capability_execution": {
                 "capability_ref": capability_result["interaction_capability_ref"],
                 "status": capability_result["interaction_capability_status"],
+                "initial_strategy": capability_result["initial_strategy_ref"],
+                "final_strategy": capability_result["selected_strategy"],
+                "reselected_after_result": capability_result["strategy_reselected_after_capability"],
+                "initial_evidence_count": capability_result["initial_eligible_evidence_count"],
+                "post_result_evidence_count": capability_result["capability_result_evidence_count"],
                 "result_consumed": capability_result["answer"] == "CAPABILITY_RESULT_USED:amber telescope",
                 "initial_request_evidence_refs": len(request_refs),
                 "result_evidence_refs": len(result_refs),
