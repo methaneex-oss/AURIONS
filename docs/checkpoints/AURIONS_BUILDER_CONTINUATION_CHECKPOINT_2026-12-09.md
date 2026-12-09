@@ -4,7 +4,7 @@
 **Director:** User  
 **Repository:** https://github.com/methaneex-oss/AURIONS  
 **PR #50:** draft / open / unmerged; exact HEAD `63fd9fff323c8e327ba6d51f24f0f5c6f7880667`  
-**PR #52:** draft / open / unmerged; exact code/test HEAD `900b33c27d554c9fe5bf6f6b89234f7549f7bcad`  
+**PR #52:** draft / open / unmerged; current HEAD `292ce06131bcb5fd4e5856afc5226fd5f3392132` (documentation-only checkpoint); exact product code/test SHA `900b33c27d554c9fe5bf6f6b89234f7549f7bcad`  
 **Checkpoint purpose:** preserve the live state, exact evidence, corrected learning-integrity contract, and next bounded work. This file is not Director acceptance.
 
 ## 1. Governing objective and boundaries
@@ -119,8 +119,8 @@ Run [48265952835](https://github.com/methaneex-oss/AURIONS/actions/runs/48264857
 ## 5. Independent review / blind testing
 
 Exact-head requests have been posted:
-- PR #52 review request comment: [7545665013](https://github.com/methaneex-oss/AURIONS/pull/52#issuecomment-7545665013)
-- Issue #51 retarget request: [7545667124](https://github.com/methaneex-oss/AURIONS/issues/51#issuecomment-7545667124)
+- PR #52 review request comment: [7545929394](https://github.com/methaneex-oss/AURIONS/pull/52#issuecomment-7545929394)
+- Issue #51 retarget request: [7545930270](https://github.com/methaneex-oss/AURIONS/issues/51#issuecomment-7545930270)
 
 Target SHA in both requests: `bc95ea5c1cc79453d3788af6e2e0e96bf24b6b2a`.
 
