@@ -146,6 +146,17 @@ CREATE TABLE prediction_evaluations (
   details_json TEXT CHECK(details_json IS NULL OR json_valid(details_json))
 ) STRICT;
 
+CREATE TABLE capability_catalog (
+  capability_ref TEXT PRIMARY KEY,
+  description TEXT NOT NULL,
+  executor_ref TEXT NOT NULL,
+  execution_kind TEXT NOT NULL CHECK(execution_kind='provider_instruction'),
+  privacy_scope TEXT NOT NULL CHECK(privacy_scope IN ('any','public_only')),
+  minimum_evidence INTEGER NOT NULL CHECK(minimum_evidence BETWEEN 0 AND 1000),
+  active INTEGER NOT NULL CHECK(active IN (0,1)),
+  created_at_ms INTEGER NOT NULL
+) STRICT;
+
 CREATE TABLE goals (
   goal_id BLOB PRIMARY KEY CHECK(length(goal_id)=16),
   created_at_ms INTEGER NOT NULL,
