@@ -32,10 +32,11 @@ if "simulate provider failure" in prompt.lower():
     raise SystemExit(7)
 print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:666978747572652d66616b652d70726f76696465722d7631")
 if "BEGIN_CAPABILITY_RESULT" in prompt:
-    if "amber telescope" in prompt.lower():
+    if ("amber telescope" in prompt.lower() and
+            "selected strategy: clarify_or_abstain." in prompt.lower()):
         print("CAPABILITY_RESULT_USED:amber telescope")
     else:
-        print("CAPABILITY_RESULT_MISSING")
+        print("CAPABILITY_RESULT_MISSING_OR_STRATEGY_POLICY_LOST")
     raise SystemExit(0)
 if "force memory capability invocation" in prompt.lower():
     if "AURIONS_AVAILABLE_CAPABILITY:capability:memory.search" in prompt:
