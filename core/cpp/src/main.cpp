@@ -498,6 +498,31 @@ void training_signal_handler(int) {
     g_training_cancel_requested = 1;
 }
 
+class SigpipeIgnoreGuard final {
+public:
+    SigpipeIgnoreGuard() = default;
+    SigpipeIgnoreGuard(const SigpipeIgnoreGuard&) = delete;
+    SigpipeIgnoreGuard& operator=(const SigpipeIgnoreGuard&) = delete;
+
+    [[nodiscard]] bool install() noexcept {
+        struct sigaction ignored{};
+        ignored.sa_handler = SIG_IGN;
+        if (sigemptyset(&ignored.sa_mask) != 0 ||
+            sigaction(SIGPIPE, &ignored, &previous_) != 0)
+            return false;
+        active_ = true;
+        return true;
+    }
+
+    ~SigpipeIgnoreGuard() {
+        if (active_) static_cast<void>(sigaction(SIGPIPE, &previous_, nullptr));
+    }
+
+private:
+    struct sigaction previous_{};
+    bool active_{false};
+};
+
 [[nodiscard]] std::uint64_t parse_training_unsigned(std::string_view value, std::uint64_t maximum, const char* name) {
     std::uint64_t result{};
     const auto parsed = std::from_chars(value.data(), value.data() + value.size(), result);
@@ -1298,6 +1323,26 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_setup_failed",
             running.id, owner_ref, std::nullopt, "sigterm_handler_install_failed"));
         throw std::runtime_error("could not install training termination signal handler");
+    }
+
+    // A worker may exit before reading FD 3. Writing to a pipe with no readers
+    // raises SIGPIPE by default and would kill this supervisor before it can
+    // reap the child or persist a failed task state. Ignore SIGPIPE for the
+    // supervised lifetime so write() reports EPIPE through the normal path.
+    SigpipeIgnoreGuard sigpipe_guard;
+    if (!sigpipe_guard.install()) {
+        sigaction(SIGINT, &old_int, nullptr);
+        sigaction(SIGTERM, &old_term, nullptr);
+        close(start_gate_pipe[1]);
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        g_training_cancel_requested = 0;
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed",
+            "worker_setup_failed", running.id, owner_ref, std::nullopt,
+            "sigpipe_ignore_install_failed"));
+        throw std::runtime_error("could not safely handle a closed worker start-gate pipe");
     }
 
     auto set_nonblocking = [](int fd) {

@@ -26,6 +26,11 @@ import sys
 import time
 from pathlib import Path
 
+mode = Path(__file__).with_name('mode').read_text(encoding='utf-8')
+if mode == 'exit_before_gate':
+    Path(__file__).with_name('worker.pid').write_text(str(os.getpid()), encoding='utf-8')
+    raise SystemExit(0)
+
 gate_fd = os.environ.get('AURIONS_WORKER_START_GATE_FD')
 if gate_fd is not None:
     gate_token = os.read(int(gate_fd), 1)
@@ -36,7 +41,6 @@ if gate_fd is not None:
 parser = argparse.ArgumentParser()
 parser.add_argument('--worker-job-ref', required=True)
 args, _ = parser.parse_known_args()
-mode = Path(__file__).with_name('mode').read_text(encoding='utf-8')
 if mode in ('success', 'heartbeat'):
     if mode == 'heartbeat':
         time.sleep(3.5)
@@ -179,6 +183,7 @@ def build_gate_write_interposer(root: Path) -> Path:
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -203,6 +208,36 @@ ssize_t write(int fd, const void *buffer, size_t count) {
         if (strcmp(mode, "fail") == 0) {
             errno = EIO;
             return -1;
+        }
+        if (strcmp(mode, "wait-worker-exit") == 0) {
+            const char *pid_file = getenv("AURIONS_TEST_WORKER_PID_FILE");
+            if (pid_file != NULL) {
+                for (int attempt = 0; attempt < 500; ++attempt) {
+                    int marker_fd = open(pid_file, O_RDONLY);
+                    if (marker_fd >= 0) {
+                        char pid_text[64] = {0};
+                        const ssize_t pid_size = read(marker_fd, pid_text, sizeof(pid_text) - 1);
+                        close(marker_fd);
+                        if (pid_size > 0) {
+                            char proc_path[96];
+                            (void)snprintf(proc_path, sizeof(proc_path), "/proc/%ld/stat",
+                                strtol(pid_text, NULL, 10));
+                            int proc_fd = open(proc_path, O_RDONLY);
+                            if (proc_fd < 0) break;
+                            char proc_stat[4096] = {0};
+                            const ssize_t stat_size = read(proc_fd, proc_stat, sizeof(proc_stat) - 1);
+                            close(proc_fd);
+                            if (stat_size > 0) {
+                                char *close_paren = strrchr(proc_stat, ')');
+                                if (close_paren != NULL && close_paren[1] == ' ' &&
+                                    close_paren[2] == 'Z')
+                                    break;
+                            }
+                        }
+                    }
+                    usleep(10000);
+                }
+            }
         }
         if (strcmp(mode, "hold") == 0) {
             // At the instant the supervisor attempts gate release, both
@@ -446,6 +481,27 @@ def main():
                 break
             time.sleep(0.05)
         assert failed_worker_terminated, "worker process survived a failed start-gate write"
+
+        # The child can exit before it reads FD 3. The parent write then
+        # receives EPIPE; SIGPIPE must not terminate the supervisor before
+        # it records the failed run and reaps the already-exited worker.
+        early_exit_paths = prepare(root / "worker-exits-before-gate", "exit_before_gate")
+        early_exit_pid_file = early_exit_paths[4] / "aurions_ml" / "worker.pid"
+        early_exit_env = gate_environment(gate_interposer, "wait-worker-exit")
+        early_exit_env["AURIONS_TEST_WORKER_PID_FILE"] = str(early_exit_pid_file)
+        early_exit = subprocess.run(
+            command(binary, early_exit_paths, 10),
+            text=True, capture_output=True, timeout=20,
+            env=early_exit_env, check=False,
+        )
+        assert early_exit.returncode != 0, early_exit.stdout
+        assert "could not release the registered AURIONS training worker" in early_exit.stderr
+        assert rows(early_exit_paths[0])[0][0] == "failed"
+        assert early_exit_pid_file.exists(), "early-exit worker did not reach its deterministic fixture"
+        early_exit_pid = int(early_exit_pid_file.read_text(encoding="utf-8"))
+        assert not Path(f"/proc/{early_exit_pid}").exists(), (
+            "supervisor failed to reap the worker that exited before gate release"
+        )
 
         invalid_paths = prepare(root / "invalid", "invalid")
         invalid = subprocess.run(
