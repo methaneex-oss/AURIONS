@@ -180,9 +180,12 @@ StrategyStats read_stats(sqlite3* db, const std::string& context,
               count(*)
             FROM predictions p
             JOIN prediction_evaluations e ON e.prediction_id=p.prediction_id
-            WHERE json_extract(p.expected_outcome_json,'$.context_ref')=?1
+            WHERE p.status='evaluated'
+              AND e.evaluator='caller_classified'
+              AND json_extract(p.expected_outcome_json,'$.context_ref')=?1
               AND json_extract(p.expected_outcome_json,'$.strategy_ref')=?2
-              AND json_extract(e.details_json,'$.outcome') IN ('success','failure')
+              AND ((json_extract(e.details_json,'$.outcome')='success' AND e.result='correct')
+                OR (json_extract(e.details_json,'$.outcome')='failure' AND e.result='incorrect'))
               AND json_extract(e.details_json,'$.sensitivity')=0
               AND json_extract(e.details_json,'$.source_type')
                     IN ('strategy_feedback','strategy_evaluation')
@@ -213,11 +216,14 @@ StrategyStats read_stats(sqlite3* db, const std::string& context,
               count(*)
             FROM predictions p
             JOIN prediction_evaluations e ON e.prediction_id=p.prediction_id
-            WHERE json_extract(p.expected_outcome_json,'$.context_ref')
+            WHERE p.status='evaluated'
+              AND e.evaluator='caller_classified'
+              AND json_extract(p.expected_outcome_json,'$.context_ref')
                     LIKE 'cognition-chat-v1:public:%'
               AND json_extract(p.expected_outcome_json,'$.context_ref')<>?1
               AND json_extract(p.expected_outcome_json,'$.strategy_ref')=?2
-              AND json_extract(e.details_json,'$.outcome') IN ('success','failure')
+              AND ((json_extract(e.details_json,'$.outcome')='success' AND e.result='correct')
+                OR (json_extract(e.details_json,'$.outcome')='failure' AND e.result='incorrect'))
               AND json_extract(e.details_json,'$.sensitivity')=0
               AND json_extract(e.details_json,'$.source_type')
                     IN ('strategy_feedback','strategy_evaluation')
