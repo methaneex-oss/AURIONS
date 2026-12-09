@@ -472,6 +472,15 @@ StrategyOutcome StrategyStore::record_outcome(
         check(rc, db_, "check reused strategy evidence");
     }
 
+    // Outcome labels must be attached to evidence explicitly created for this
+    // prediction. A generic public experience is not attributable merely
+    // because a caller supplies its ID and labels it success/failure.
+    const std::string expected_provenance = "prediction:" + format_id(prediction_bytes);
+    if (source_type != "strategy_feedback" && source_type != "strategy_evaluation")
+        throw std::runtime_error("outcome experience must be a strategy evaluation or feedback record");
+    if (provenance_ref != expected_provenance)
+        throw std::runtime_error("outcome experience provenance must reference the evaluated prediction");
+
     const IdBytes evaluation_bytes = make_id();
     const double observed_success = outcome == "success" ? 1.0 : 0.0;
     const double brier_score = (probability - observed_success) * (probability - observed_success);
