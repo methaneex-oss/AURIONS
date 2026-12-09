@@ -287,6 +287,7 @@ def test_memory() -> None:
         "aurion_memory.migration_v8.sql",
         "aurion_memory.migration_v9.sql",
         "aurion_memory.migration_v10.sql",
+        "aurion_memory.migration_v11.sql",
     ])
     require_columns(db, "objective_records", {
         "objective_id", "owner_ref", "version", "success_evidence_json"
@@ -313,6 +314,35 @@ def test_memory() -> None:
     require_columns(db, "contexts", {"provenance_refs_json", "uncertainty_json"})
     require_columns(db, "memory_records", {"provenance_refs_json", "uncertainty_json"})
     require_columns(db, "predictions", {"conditions_json", "confidence", "evidence_refs_json"})
+    require_columns(db, "capability_catalog", {
+        "capability_ref", "description", "executor_ref", "execution_kind",
+        "privacy_scope", "minimum_evidence", "active", "created_at_ms",
+    })
+    capability = (
+        "strategy:ddl-smoke", "Evidence-backed answer strategy",
+        "builtin:answer_with_evidence", "provider_instruction", "any", 1, 1, 1,
+    )
+    db.execute(
+        """INSERT INTO capability_catalog
+        (capability_ref,description,executor_ref,execution_kind,privacy_scope,
+         minimum_evidence,active,created_at_ms)
+        VALUES (?,?,?,?,?,?,?,?)""",
+        capability,
+    )
+    for label, values in (
+        ("capability executor kind", ("strategy:bad-kind","bad","builtin:bad","shell","any",0,1,2)),
+        ("capability privacy scope", ("strategy:bad-scope","bad","builtin:bad","provider_instruction","private",0,1,2)),
+        ("capability evidence bound", ("strategy:bad-evidence","bad","builtin:bad","provider_instruction","any",1001,1,2)),
+        ("capability active flag", ("strategy:bad-active","bad","builtin:bad","provider_instruction","any",0,2,2)),
+    ):
+        expect_integrity_error(
+            db, label,
+            """INSERT INTO capability_catalog
+            (capability_ref,description,executor_ref,execution_kind,privacy_scope,
+             minimum_evidence,active,created_at_ms)
+            VALUES (?,?,?,?,?,?,?,?)""",
+            values,
+        )
     require_columns(db, "plans", {"context_version_ref", "capability_epoch_digest"})
     require_columns(db, "learning_updates", {"owner_ref"})
     require_columns(db, "artifacts", {"owner_ref"})
