@@ -85,6 +85,25 @@ def main() -> int:
         another = json.loads(run(
             executable, "strategy", "choose", db, "context:test", "strategy:alpha",
         ))
+        unrelated_public = json.loads(run(
+            executable, "experience", "record", db, "evaluation", "test:unattributed",
+            "0", "This public experience was not observed for the new prediction.",
+        ))["experience_id"]
+        reject(
+            executable, "strategy", "outcome", db, another["prediction_id"],
+            unrelated_public, "success",
+            expected="outcome experience provenance must reference the evaluated prediction",
+        )
+        wrong_type = json.loads(run(
+            executable, "experience", "record", db, "evaluation",
+            "prediction:" + another["prediction_id"], "0",
+            "A matching provenance reference is not sufficient with a generic source type.",
+        ))["experience_id"]
+        reject(
+            executable, "strategy", "outcome", db, another["prediction_id"],
+            wrong_type, "success",
+            expected="outcome experience must be a strategy evaluation or feedback record",
+        )
         reject(
             executable, "strategy", "outcome", db, another["prediction_id"], exp1, "success",
             expected="outcome experience has already been used for strategy learning",
