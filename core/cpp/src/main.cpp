@@ -1952,7 +1952,7 @@ int run_cognition_chat(int argc, char** argv) {
     aurions::MemoryContextBuilder builder(experiences, representations);
     const auto memory = builder.build(query, 8, 8192);
     const auto relevant_beliefs = beliefs.search(query, 8);
-    const auto runtime_capabilities = capability_runtime.discover(sensitivity);
+    const auto runtime_capabilities = capability_runtime.discover(query, sensitivity);
 
     // These are stable candidate policies, not predetermined outcomes.
     // The selected policy changes through the StrategyStore's measured history.

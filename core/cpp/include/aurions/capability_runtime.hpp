@@ -43,7 +43,7 @@ public:
     CapabilityRuntimeStore(const CapabilityRuntimeStore&) = delete;
     CapabilityRuntimeStore& operator=(const CapabilityRuntimeStore&) = delete;
 
-    [[nodiscard]] std::vector<RuntimeCapabilityDescriptor> discover(int sensitivity) const;
+    [[nodiscard]] std::vector<RuntimeCapabilityDescriptor> discover(std::string_view query, int sensitivity) const;
     [[nodiscard]] std::string begin_invocation(
         const std::string& capability_ref,
         const std::string& owner_ref,

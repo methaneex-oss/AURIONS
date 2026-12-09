@@ -2,7 +2,9 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <iomanip>
@@ -95,6 +97,20 @@ std::string make_uuid() {
         if (i == 3 || i == 5 || i == 7 || i == 9) out << '-';
     }
     return out.str();
+}
+
+
+bool query_requests_memory_search(std::string_view query) {
+    std::string normalized;
+    normalized.reserve(query.size());
+    for (const unsigned char ch : query)
+        normalized.push_back(static_cast<char>(ch < 128 ? std::tolower(ch) : ch));
+    constexpr std::array<std::string_view, 7> retrieval_intents{
+        "search", "find", "retrieve", "look up", "recall", "memory capability invocation",
+        "what did i tell you"
+    };
+    return std::any_of(retrieval_intents.begin(), retrieval_intents.end(),
+        [&](std::string_view intent) { return normalized.find(intent) != std::string::npos; });
 }
 
 bool json_is_valid(sqlite3* db, const std::string& value) {
@@ -198,7 +214,7 @@ CapabilityRuntimeStore::~CapabilityRuntimeStore() {
     if (db_) sqlite3_close(db_);
 }
 
-std::vector<RuntimeCapabilityDescriptor> CapabilityRuntimeStore::discover(int sensitivity) const {
+std::vector<RuntimeCapabilityDescriptor> CapabilityRuntimeStore::discover(std::string_view query, int sensitivity) const {
     std::vector<RuntimeCapabilityDescriptor> result;
     Statement statement(db_, R"sql(
       SELECT capability_ref,executor_ref,privacy_scope,descriptor_json
@@ -212,8 +228,11 @@ std::vector<RuntimeCapabilityDescriptor> CapabilityRuntimeStore::discover(int se
         const int rc = sqlite3_step(statement.get());
         if (rc == SQLITE_DONE) break;
         check(rc, db_, "discover capabilities");
+        const auto capability_ref = column_text(statement.get(), 0);
+        if (capability_ref == kMemorySearchRef && !query_requests_memory_search(query))
+            continue;
         result.push_back(RuntimeCapabilityDescriptor{
-            column_text(statement.get(), 0), column_text(statement.get(), 1),
+            capability_ref, column_text(statement.get(), 1),
             column_text(statement.get(), 2), column_text(statement.get(), 3)});
     }
     return result;
