@@ -4,7 +4,7 @@
 **Director:** User  
 **Repository:** https://github.com/methaneex-oss/AURIONS  
 **PR #50:** draft / open / unmerged; exact HEAD `63fd9fff323c8e327ba6d51f24f0f5c6f7880667`  
-**PR #52:** draft / open / unmerged; exact code/test HEAD `bc95ea5c1cc79453d3788af6e2e0e96bf24b6b2a`  
+**PR #52:** draft / open / unmerged; exact code/test HEAD `900b33c27d554c9fe5bf6f6b89234f7549f7bcad`  
 **Checkpoint purpose:** preserve the live state, exact evidence, corrected learning-integrity contract, and next bounded work. This file is not Director acceptance.
 
 ## 1. Governing objective and boundaries
@@ -50,6 +50,8 @@ Regression coverage was updated in:
 
 The strategy-feedback test injects a legacy generic/unattributed row directly into SQLite and verifies it contributes neither local trials nor cross-route transferred trials.
 
+A second shared-table boundary was closed: prediction records belonging to other subsystems are now excluded by `subject_ref='strategy-selection'` in prediction validation, cancellation, outcome recording, and both local/transfer aggregation queries. A regression test seeds a fully evaluated foreign-subsystem prediction with otherwise valid-looking public strategy metadata; it cannot accept strategy/cognition feedback and cannot influence local or transferred strategy counts.
+
 **Remaining trust limitation:** labels are still explicitly caller-supplied. The provenance contract improves attribution and rejects accidental/unrelated evidence, but it is not an authenticated autonomous evaluator and does not prevent a privileged local caller from deliberately forging a strategy-evaluation record. Keep this limitation explicit.
 
 ### Integrated cognition evidence
@@ -63,7 +65,7 @@ The real C++ cognition-chat orchestration path is exercised with a deterministic
 - a changed public cloud route receives aggregate public transfer with zero local trials;
 - private outcomes and public outcomes attached to private predictions are rejected.
 
-Machine-readable `AURIONS_BRAIN_EVAL_JSON` from exact-head C++ workflow 48264857734:
+Machine-readable `AURIONS_BRAIN_EVAL_JSON` from exact-head C++ workflow 48265952803:
 - seeded decision included 7 observations, 5 representations, and 1 belief;
 - clean-memory control included 0 observations, 0 representations, 0 beliefs;
 - feedback sequence: answer-with-evidence success; clarify-or-abstain failure;
@@ -88,29 +90,29 @@ Run [48264857734](https://github.com/methaneex-oss/AURIONS/actions/runs/48264857
 
 ### Model/training and synthetic worker
 
-Run [48264857701](https://github.com/methaneex-oss/AURIONS/actions/runs/48264857701) on exact SHA `bc95ea5c1cc79453d3788af6e2e0e96bf24b6b2a`: **SUCCESS**.
+Run [48265952835](https://github.com/methaneex-oss/AURIONS/actions/runs/48264857701) on exact SHA `bc95ea5c1cc79453d3788af6e2e0e96bf24b6b2a`: **SUCCESS**.
 
 - Provider runtime: 20 passed, 19 subtests.
 - Python suite: 188 passed, 22 subtests.
 - C++ CTest: 15/15.
 - C++ cognition preview against a quarantined candidate: PASS.
 - C++ supervisor → Python worker → synthetic admission → training → checkpoint → C++ inference preview: PASS.
-- Synthetic supervised task run: `f55db6b3-d18e-4298-8403-6746c541594f`.
-- Synthetic admission: `25b60a2f-cde8-45c3-afa1-2482985abb44`.
-- Supervised candidate validation loss: 31.7071992159 → 12.6854564250; held-out loss 12.6691888273.
-- Candidate checkpoint SHA-256: `61058f13c8d0f4b6a70ffe15904caf02692b437f2c2557edc9fd7d0f9b30ced5`.
+- Synthetic supervised task run: `03a94e68-fe75-447d-ab1b-446dae54f844`.
+- Synthetic admission: `0573ad46-3c1f-4e89-9056-6f80131474fd`.
+- Supervised candidate validation loss: 31.7071992755 → 12.6854559481; held-out loss 12.6691889465.
+- Candidate checkpoint SHA-256: `86a1c15568e6acccb421de8fa448b4e98fff2fbefdd9294fa748b7cf2bf2b6d6`.
 - Separate 60-step synthetic smoke: held-out loss 30.6094501019 → 2.8043699563; 59,728 parameters; reload logit delta 0.0.
-- Context preview benchmark: candidate has 158,848 parameters; 2,048-token context; 1,318.751 ms child-process latency; 368,436 KiB peak RSS; 1 observation and 1 belief included; 2 sensitive and 1 unverified records omitted; no budget omission.
+- Context preview benchmark: candidate has 158,848 parameters; 2,048-token context; 1,918.195 ms child-process latency; 366,608 KiB peak RSS; 1 observation and 1 belief included; 2 sensitive and 1 unverified records omitted; no budget omission.
 
 ### Artifact integrity and quarantine
 
-- Artifact ID: `16265266237`.
-- GitHub ZIP digest: `70c50037f1bb13e6bb3b6077c3fc6be044ce4cc9c75772e1bdd6e58082b03a37`.
+- Artifact ID: `16265760985`.
+- GitHub ZIP digest: `4af3a7825094a46694f455fb6448a11b455f2ccdf850d63f69db0388d5dd37e2`.
 - Downloaded ZIP SHA-256 independently recomputed: exact match.
 - ZIP contents: `aurions-admitted-candidate.pt`, `aurions-synthetic-baseline.pt`, `aurions-preview-benchmark.json`.
 - Both checkpoint payloads loaded using `torch.load(weights_only=True)`.
-- Admitted-candidate inner SHA-256: `06c585763c58d241caae4c77c2c76da25c754b5acb7991ae5fb30c8833c016df`.
-- Synthetic baseline inner SHA-256: `0d8c5a95a3fb43fcea02cea96e58b0d6c1ab3c6599dbaed5173e91e76d547320`.
+- Admitted-candidate inner SHA-256: `265c3d17d810cfb7a378b7763408784ce97aeb978b8e2661f7b0254fac59e7b4`.
+- Synthetic baseline inner SHA-256: `2011b9e0138d84bb80318e5f62bf1a0e4843ede84a9a2e7e58563551a3fbefbe`.
 - Both payloads explicitly report `candidate_status=quarantined` and `activation_eligible=false`.
 - Candidate lineage explicitly records `synthetic_generation`, `test-fixture:source-one`, and `synthetic-test-terms`. The manifest and rights evidence are test fixtures/placeholders. This is not a real-corpus model, legal authorization, source admission, or permission to train on real data.
 
@@ -122,7 +124,7 @@ Exact-head requests have been posted:
 
 Target SHA in both requests: `bc95ea5c1cc79453d3788af6e2e0e96bf24b6b2a`.
 
-At checkpoint time, no Independent Reviewer verdict or Blind Fresh Tester verdict has been received for this SHA. Requests are not verdicts. Do not claim independent clearance.
+At checkpoint time, no Independent Reviewer verdict or Blind Fresh Tester verdict has been received for this SHA. Requests target the code/test SHA above; the documentation checkpoint commit is a subsequent documentation-only change. Requests are not verdicts. Do not claim independent clearance.
 
 ## 6. PR #50 and corpus readiness
 
