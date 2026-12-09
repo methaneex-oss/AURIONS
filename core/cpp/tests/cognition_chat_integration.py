@@ -915,6 +915,28 @@ def main():
         assert belief_supported_result["eligible_belief_evidence_count"] == 1
         assert belief_supported_result["selected_strategy"] == "strategy:answer_with_evidence"
         assert belief_supported_result["answer"] == "BELIEF_ONLY_STRATEGY:answer_with_evidence"
+        supported_prompt = (root / "provider-prompt.txt").read_text(encoding="utf-8")
+        supported_records = [
+            json.loads(line[2:]) for line in supported_prompt.splitlines()
+            if line.startswith("B ")
+        ]
+        assert len(supported_records) == 1
+        assert supported_records[0]["epistemic_status"] == "supported"
+        assert supported_records[0]["confidence"] > 0.9
+        supported_trace_rows = subprocess.run(
+            [executable, "representation", "list", str(belief_supported_database),
+             belief_supported_result["assistant_experience_id"]],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert supported_trace_rows.returncode == 0, supported_trace_rows.stderr
+        supported_trace = next(
+            row for row in json.loads(supported_trace_rows.stdout)
+            if row["representation_id"] == belief_supported_result["decision_trace_id"]
+        )
+        supported_decision = json.loads(supported_trace["content_json"])
+        assert supported_decision["eligible_evidence_count"] == 1
+        assert supported_decision["eligible_belief_evidence_count"] == 1
+        assert supported_decision["included_belief_revisions"][0]["epistemic_status"] == "supported"
 
         belief_disputed_database = root / "belief-disputed-context.sqlite3"
         belief_disputed_source = subprocess.run(
@@ -983,6 +1005,20 @@ def main():
         assert len(disputed_records) == 1
         assert disputed_records[0]["epistemic_status"] == "disputed"
         assert disputed_records[0]["confidence"] < 0.1
+        disputed_trace_rows = subprocess.run(
+            [executable, "representation", "list", str(belief_disputed_database),
+             belief_disputed_result["assistant_experience_id"]],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert disputed_trace_rows.returncode == 0, disputed_trace_rows.stderr
+        disputed_trace = next(
+            row for row in json.loads(disputed_trace_rows.stdout)
+            if row["representation_id"] == belief_disputed_result["decision_trace_id"]
+        )
+        disputed_decision = json.loads(disputed_trace["content_json"])
+        assert disputed_decision["eligible_evidence_count"] == 0
+        assert disputed_decision["eligible_belief_evidence_count"] == 0
+        assert disputed_decision["included_belief_revisions"][0]["epistemic_status"] == "disputed"
 
         # Machine-readable evidence summary is emitted into the CTest log.
         print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps({
@@ -1042,6 +1078,7 @@ def main():
             "belief_conditioned_evidence": {
                 "supported_confidence": supported_revision["confidence"],
                 "supported_strategy": belief_supported_result["selected_strategy"],
+                "supported_trace_eligible_evidence": supported_decision["eligible_evidence_count"],
                 "disputed_confidence": disputed_revision["confidence"],
                 "disputed_status": disputed_revision["epistemic_status"],
                 "disputed_strategy": belief_disputed_result["selected_strategy"],
