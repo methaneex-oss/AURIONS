@@ -747,6 +747,31 @@ def main():
             capture_output=True, text=True, check=False, timeout=15,
         )
         assert capability_seed.returncode == 0, capability_seed.stderr
+        capability_seed_id = json.loads(capability_seed.stdout)["experience_id"]
+        capability_representation = subprocess.run(
+            [executable, "representation", "record", str(capability_database),
+             capability_seed_id, "semantic_tag",
+             '{"kind":"archive_marker","label":"amber telescope"}',
+             "fixture_semantic_parser",
+             '{"confidence":0.95,"uncertainty":"synthetic_fixture"}'],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert capability_representation.returncode == 0, capability_representation.stderr
+        capability_representation_id = json.loads(capability_representation.stdout)["representation_id"]
+        capability_belief_create = subprocess.run(
+            [executable, "belief", "create", str(capability_database),
+             "archive-reference", "0.5",
+             "The amber telescope marker identifies the archive entry."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert capability_belief_create.returncode == 0, capability_belief_create.stderr
+        capability_belief_id = json.loads(capability_belief_create.stdout)["belief_id"]
+        capability_belief_evidence = subprocess.run(
+            [executable, "belief", "evidence", str(capability_database),
+             capability_belief_id, capability_seed_id, "supports", "0.95", "1.0"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert capability_belief_evidence.returncode == 0, capability_belief_evidence.stderr
         capability_run = invoke(
             executable, capability_database, fake_python, module_root, config,
             "Force memory capability invocation now.",
@@ -761,8 +786,9 @@ def main():
         assert capability_result["selected_strategy"] == "strategy:answer_with_evidence"
         assert capability_result["strategy_reselected_after_capability"] is True
         assert capability_result["initial_eligible_evidence_count"] == 0
-        assert capability_result["capability_result_evidence_count"] == 1
-        assert capability_result["eligible_evidence_count"] == 1
+        assert capability_result["capability_result_evidence_count"] == 3
+        assert capability_result["eligible_evidence_count"] == 3
+        assert capability_result["eligible_belief_evidence_count"] == 1
         assert capability_result["prediction_id"] != capability_result["initial_prediction_id"]
         with sqlite3.connect(capability_database) as connection:
             invocation = connection.execute(
@@ -793,10 +819,13 @@ def main():
             "capability fixture was already present in the initial prompt; "
             "the follow-up result would not prove actual capability execution"
         )
-        assert any(ref == "experience:" + json.loads(capability_seed.stdout)["experience_id"]
-                   for ref in result_refs)
+        assert "experience:" + capability_seed_id in result_refs
+        assert "representation:" + capability_representation_id in result_refs
+        assert any(ref.startswith("belief:" + capability_belief_id + ":") for ref in result_refs)
         assert all(isinstance(ref, str) and ref for ref in request_refs + result_refs)
         assert capability_result["included_observations"] == 1
+        assert capability_result["included_representations"] == 1
+        assert capability_result["included_beliefs"] == 1
         capability_trace_rows = subprocess.run(
             [executable, "representation", "list", str(capability_database),
              capability_result["assistant_experience_id"]],
@@ -816,8 +845,10 @@ def main():
         assert capability_decision["strategy_ref"] == "strategy:answer_with_evidence"
         assert capability_decision["strategy_reselected_after_capability"] is True
         assert capability_decision["initial_eligible_evidence_count"] == 0
-        assert capability_decision["capability_result_evidence_count"] == 1
-        assert capability_decision["eligible_evidence_count"] == 1
+        assert capability_decision["capability_result_evidence_count"] == 3
+        assert capability_decision["eligible_evidence_count"] == 3
+        assert capability_decision["eligible_belief_evidence_count"] == 1
+        assert capability_decision["included_belief_revisions"][0]["epistemic_status"] == "supported"
         with sqlite3.connect(capability_database) as connection:
             prediction_statuses = {
                 prediction_id: status
@@ -1113,6 +1144,9 @@ def main():
                 "final_prediction_evaluated": final_prediction_status == "evaluated",
                 "initial_evidence_count": capability_result["initial_eligible_evidence_count"],
                 "post_result_evidence_count": capability_result["capability_result_evidence_count"],
+                "result_observation_count": capability_result["included_observations"],
+                "result_representation_count": capability_result["included_representations"],
+                "result_belief_count": capability_result["included_beliefs"],
                 "result_consumed": capability_result["answer"] == "CAPABILITY_RESULT_USED:amber telescope",
                 "initial_request_evidence_refs": len(request_refs),
                 "result_evidence_refs": len(result_refs),
