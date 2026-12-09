@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -37,13 +36,6 @@ struct StrategyCapability {
     std::int64_t minimum_evidence{};
 };
 
-struct StrategyDescriptor {
-    std::string strategy_ref;
-    std::string display_name;
-    std::string instruction;
-    std::string scope;
-};
-
 struct StrategyOutcome {
     std::string prediction_id;
     std::string experience_id;
@@ -66,20 +58,6 @@ public:
     // Discover persisted capabilities whose evidence and privacy preconditions hold.
     [[nodiscard]] std::vector<StrategyCapability> discover_capabilities(
         std::size_t evidence_count, int sensitivity);
-
-    // Persistent, query-conditioned strategy catalog. Discovered descriptors
-    // are executed through the real cognition provider path, not test-only code.
-    void register_strategy(
-        const std::string& strategy_ref,
-        const std::string& display_name,
-        const std::string& instruction,
-        const std::vector<std::string>& keywords,
-        const std::string& scope = "any");
-
-    [[nodiscard]] std::vector<StrategyDescriptor> discover_strategies(
-        const std::string& query,
-        const std::string& context_ref,
-        std::size_t limit = 20) const;
 
     [[nodiscard]] StrategyChoice choose(
         const std::string& context_ref,
