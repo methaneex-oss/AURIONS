@@ -32,11 +32,18 @@ if "simulate provider failure" in prompt.lower():
     raise SystemExit(7)
 print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:666978747572652d66616b652d70726f76696465722d7631")
 if "BEGIN_CAPABILITY_RESULT" in prompt:
-    if ("amber telescope" in prompt.lower() and
+    if "force repeated memory capability invocation" in prompt.lower():
+        print("AURIONS_CAPABILITY_CALL_V1")
+        print('{"type":"capability_invocation","capability_ref":"capability:memory.search","arguments":{"query":"amber telescope"}}')
+    elif ("amber telescope" in prompt.lower() and
             "selected strategy: clarify_or_abstain." in prompt.lower()):
         print("CAPABILITY_RESULT_USED:amber telescope")
     else:
         print("CAPABILITY_RESULT_MISSING_OR_STRATEGY_POLICY_LOST")
+    raise SystemExit(0)
+if "unknown capability" in prompt.lower() and "force memory capability invocation" in prompt.lower():
+    print("AURIONS_CAPABILITY_CALL_V1")
+    print('{"type":"capability_invocation","capability_ref":"capability:unknown","arguments":{"query":"amber telescope"}}')
     raise SystemExit(0)
 if "force memory capability invocation" in prompt.lower():
     if "AURIONS_AVAILABLE_CAPABILITY:capability:memory.search" in prompt:
@@ -771,6 +778,21 @@ def main():
         assert any(ref == "experience:" + json.loads(capability_seed.stdout)["experience_id"]
                    for ref in result_refs)
         assert all(isinstance(ref, str) and ref for ref in request_refs + result_refs)
+        assert capability_result["included_observations"] == 1
+        capability_trace_rows = subprocess.run(
+            [executable, "representation", "list", str(capability_database),
+             capability_result["assistant_experience_id"]],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert capability_trace_rows.returncode == 0, capability_trace_rows.stderr
+        capability_trace = next(
+            row for row in json.loads(capability_trace_rows.stdout)
+            if row["representation_id"] == capability_result["decision_trace_id"]
+        )
+        capability_decision = json.loads(capability_trace["content_json"])
+        assert capability_decision["interaction_capability_ref"] == "capability:memory.search"
+        assert capability_decision["interaction_capability_invocation_id"] == capability_result["interaction_capability_invocation_id"]
+        assert capability_decision["interaction_capability_status"] == "completed"
 
         # A private request must not discover or execute the public-only
         # memory.search descriptor, even if the provider asks for it.
@@ -789,6 +811,56 @@ def main():
                 "SELECT count(*) FROM capability_invocations"
             ).fetchone()[0]
         assert private_invocation_count == 0
+
+        # Unknown capability requests fail closed and cancel the decision;
+        # they cannot create an invocation record or an orphan feedback target.
+        unknown_capability_database = root / "unknown-runtime-capability.sqlite3"
+        unknown_capability_run = invoke(
+            executable, unknown_capability_database, fake_python, module_root, config,
+            "Force memory capability invocation with an unknown capability now.",
+        )
+        assert unknown_capability_run.returncode != 0
+        assert "not discovered in this context" in unknown_capability_run.stderr
+        with sqlite3.connect(unknown_capability_database) as connection:
+            unknown_invocation_count = connection.execute(
+                "SELECT count(*) FROM capability_invocations"
+            ).fetchone()[0]
+            unknown_open_predictions = connection.execute(
+                "SELECT count(*) FROM predictions WHERE subject_ref='strategy-selection' AND status='open'"
+            ).fetchone()[0]
+            unknown_cancelled_predictions = connection.execute(
+                "SELECT count(*) FROM predictions WHERE subject_ref='strategy-selection' AND status='cancelled'"
+            ).fetchone()[0]
+        assert unknown_invocation_count == 0
+        assert unknown_open_predictions == 0
+        assert unknown_cancelled_predictions == 1
+
+        # A second capability call in the same cognition turn is rejected.
+        # The first local read remains durably completed, while the decision
+        # is cancelled instead of accepting an unbounded tool-call chain.
+        repeated_capability_database = root / "repeated-runtime-capability.sqlite3"
+        repeated_seed = subprocess.run(
+            [executable, "experience", "record", str(repeated_capability_database),
+             "observation", "fixture:archive", "0",
+             "The secretless marker is amber telescope."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert repeated_seed.returncode == 0, repeated_seed.stderr
+        repeated_capability_run = invoke(
+            executable, repeated_capability_database, fake_python, module_root, config,
+            "Force repeated memory capability invocation now.",
+        )
+        assert repeated_capability_run.returncode != 0
+        assert "multiple capability invocations in one cognition turn" in repeated_capability_run.stderr
+        with sqlite3.connect(repeated_capability_database) as connection:
+            repeated_invocations = connection.execute(
+                "SELECT status FROM capability_invocations"
+            ).fetchall()
+            repeated_prediction_states = connection.execute(
+                "SELECT status FROM predictions WHERE subject_ref='strategy-selection'"
+            ).fetchall()
+        assert repeated_invocations == [("completed",)]
+        assert repeated_prediction_states == [("cancelled",)]
 
         # Machine-readable evidence summary is emitted into the CTest log.
         print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps({
@@ -834,6 +906,16 @@ def main():
                 "private_selected": private_scope_payload["selected_capability_ref"],
                 "public_discovery_count": public_scope_payload["capability_discovery_count"],
                 "public_selected": public_scope_payload["selected_capability_ref"],
+            },
+            "runtime_capability_execution": {
+                "capability_ref": capability_result["interaction_capability_ref"],
+                "status": capability_result["interaction_capability_status"],
+                "result_consumed": capability_result["answer"] == "CAPABILITY_RESULT_USED:amber telescope",
+                "initial_request_evidence_refs": len(request_refs),
+                "result_evidence_refs": len(result_refs),
+                "private_invocations": private_invocation_count,
+                "unknown_capability_invocations": unknown_invocation_count,
+                "repeated_call_first_status": repeated_invocations[0][0],
             },
             "provider_model": first_cycle_result["configured_model_ref"],
             "limitations": [
