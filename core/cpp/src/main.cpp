@@ -2232,7 +2232,7 @@ int run_cognition_chat(int argc, char** argv) {
                << ",\"interaction_capability_ref\":\"" << json_escape(capability_ref)
                << "\",\"interaction_capability_invocation_id\":\"" << json_escape(capability_invocation_id)
                << "\",\"interaction_capability_status\":\"" << json_escape(capability_status)
-              << ",\"strategy_posterior\":" << std::setprecision(17)
+              << "\",\"strategy_posterior\":" << std::setprecision(17)
               << choice.posterior_success_probability
               << ",\"strategy_selection_basis\":\"" << choice.selection_basis
               << "\",\"strategy_local_successes\":" << choice.local_successes
