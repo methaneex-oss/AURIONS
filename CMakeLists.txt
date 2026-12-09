@@ -16,6 +16,7 @@ endif()
 
 add_library(aurions_core
     core/cpp/src/belief_store.cpp
+    core/cpp/src/capability_runtime.cpp
     core/cpp/src/experience_store.cpp
     core/cpp/src/inference_adapter.cpp
     core/cpp/src/memory_context.cpp
