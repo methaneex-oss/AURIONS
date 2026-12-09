@@ -180,7 +180,8 @@ StrategyStats read_stats(sqlite3* db, const std::string& context,
               count(*)
             FROM predictions p
             JOIN prediction_evaluations e ON e.prediction_id=p.prediction_id
-            WHERE p.status='evaluated'
+            WHERE p.subject_ref='strategy-selection'
+              AND p.status='evaluated'
               AND e.evaluator='caller_classified'
               AND json_extract(p.expected_outcome_json,'$.context_ref')=?1
               AND json_extract(p.expected_outcome_json,'$.strategy_ref')=?2
@@ -405,7 +406,7 @@ void StrategyStore::validate_public_prediction(const std::string& prediction_id)
     const IdBytes prediction_bytes = parse_id(prediction_id, "prediction ID");
     Statement query(db_, R"sql(
         SELECT json_extract(expected_outcome_json,'$.context_ref'),status
-        FROM predictions WHERE prediction_id=?1
+        FROM predictions WHERE prediction_id=?1 AND subject_ref='strategy-selection'
     )sql");
     bind_id(db_, query.get(), 1, prediction_bytes);
     const int rc = sqlite3_step(query.get());
@@ -421,7 +422,7 @@ void StrategyStore::validate_public_prediction(const std::string& prediction_id)
 void StrategyStore::cancel_prediction(const std::string& prediction_id) {
     const IdBytes prediction_bytes = parse_id(prediction_id, "prediction ID");
     Transaction transaction(db_);
-    Statement update(db_, "UPDATE predictions SET status='cancelled' WHERE prediction_id=?1 AND status='open'");
+    Statement update(db_, "UPDATE predictions SET status='cancelled' WHERE prediction_id=?1 AND subject_ref='strategy-selection' AND status='open'");
     bind_id(db_, update.get(), 1, prediction_bytes);
     check(sqlite3_step(update.get()), db_, "cancel unexecuted strategy prediction");
     if (sqlite3_changes(db_) != 1)
@@ -466,7 +467,7 @@ StrategyOutcome StrategyStore::record_outcome(
             SELECT json_extract(expected_outcome_json,'$.context_ref'),
                    json_extract(expected_outcome_json,'$.strategy_ref'),
                    json_extract(expected_outcome_json,'$.success_probability'), status
-            FROM predictions WHERE prediction_id=?1
+            FROM predictions WHERE prediction_id=?1 AND subject_ref='strategy-selection'
         )sql");
         bind_id(db_, prediction.get(), 1, prediction_bytes);
         const int rc = sqlite3_step(prediction.get());
