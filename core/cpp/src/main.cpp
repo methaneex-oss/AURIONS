@@ -2171,7 +2171,7 @@ int run_cognition_chat(int argc, char** argv) {
              << "\"capability_discovery_count\":" << discovered_capabilities.size() << ","
               << "\"interaction_capability_ref\":\"" << json_escape(capability_ref) << "\","
               << "\"interaction_capability_invocation_id\":\"" << json_escape(capability_invocation_id) << "\","
-              << "\"interaction_capability_status\":\"" << json_escape(capability_status) << "\",
+              << "\"interaction_capability_status\":\"" << json_escape(capability_status) << "\\",
              << "\"capability_evidence_precondition_count\":" << selected_capability->minimum_evidence << ","
              << "\"posterior_success_probability\":" << std::setprecision(17)
              << choice.posterior_success_probability
