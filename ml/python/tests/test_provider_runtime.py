@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import tempfile
@@ -205,7 +206,9 @@ class ProviderRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(
                 rendered,
-                "AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:746573742d6d6f64656c\nmodel response\n",
+                "AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:746573742d6d6f64656c\n"
+                "AURIONS_PROVIDER_PROMPT_SHA256:" + hashlib.sha256(b"safe test prompt").hexdigest() + "\n"
+                "model response\n",
             )
 
     def test_cli_rejects_oversized_stdin_before_network(self):

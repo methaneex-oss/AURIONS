@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -7,14 +8,19 @@ from pathlib import Path
 
 
 FAKE_PROVIDER = r'''#!/usr/bin/env python3
+import hashlib
 import sys
 from pathlib import Path
 prompt = sys.stdin.read()
+prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 if "--config" in sys.argv:
     config_path = Path(sys.argv[sys.argv.index("--config") + 1])
     config_path.with_name("provider-prompt.txt").write_text(prompt, encoding="utf-8")
+    capture_name = "provider-prompt-followup.txt" if "BEGIN_CAPABILITY_RESULT" in prompt else "provider-prompt-initial.txt"
+    config_path.with_name(capture_name).write_text(prompt, encoding="utf-8")
 if prompt.startswith("AURIONS_REPRESENTATION_EXTRACT_V1"):
     print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:666978747572652d66616b652d70726f76696465722d7631")
+    print("AURIONS_PROVIDER_PROMPT_SHA256:" + prompt_sha256)
     if "force malformed representation extraction" in prompt.lower():
         print("{malformed")
     else:
@@ -31,6 +37,7 @@ if "simulate timeout" in prompt.lower():
 if "simulate provider failure" in prompt.lower():
     raise SystemExit(7)
 print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:666978747572652d66616b652d70726f76696465722d7631")
+print("AURIONS_PROVIDER_PROMPT_SHA256:" + prompt_sha256)
 if "BEGIN_CAPABILITY_RESULT" in prompt:
     if "force repeated memory capability invocation" in prompt.lower():
         print("AURIONS_CAPABILITY_CALL_V1")
@@ -791,6 +798,8 @@ def main():
         )
         assert private_capability_seed.returncode == 0, private_capability_seed.stderr
         private_capability_seed_id = json.loads(private_capability_seed.stdout)["experience_id"]
+        for prompt_capture in (root / "provider-prompt-initial.txt", root / "provider-prompt-followup.txt"):
+            prompt_capture.unlink(missing_ok=True)
         capability_run = invoke(
             executable, capability_database, fake_python, module_root, config,
             "Force memory capability invocation now.",
@@ -803,6 +812,11 @@ def main():
         assert capability_result["interaction_capability_status"] == "completed"
         assert capability_result["runtime_capability_discovery_count"] == 1
         assert capability_result["runtime_capability_refs"] == ["capability:memory.search"]
+        initial_prompt_bytes = (root / "provider-prompt-initial.txt").read_bytes()
+        final_prompt_bytes = (root / "provider-prompt-followup.txt").read_bytes()
+        assert capability_result["initial_provider_prompt_sha256"] == hashlib.sha256(initial_prompt_bytes).hexdigest()
+        assert capability_result["final_provider_prompt_sha256"] == hashlib.sha256(final_prompt_bytes).hexdigest()
+        assert capability_result["initial_provider_prompt_sha256"] != capability_result["final_provider_prompt_sha256"]
         assert capability_result["initial_strategy_ref"] == "strategy:clarify_or_abstain"
         assert capability_result["selected_strategy"] == "strategy:answer_with_evidence"
         assert capability_result["strategy_reselected_after_capability"] is True
@@ -867,6 +881,8 @@ def main():
         assert capability_decision["interaction_capability_status"] == "completed"
         assert capability_decision["runtime_capability_discovery_count"] == 1
         assert capability_decision["runtime_capability_refs"] == ["capability:memory.search"]
+        assert capability_decision["initial_provider_prompt_sha256"] == capability_result["initial_provider_prompt_sha256"]
+        assert capability_decision["final_provider_prompt_sha256"] == capability_result["final_provider_prompt_sha256"]
         assert capability_decision["initial_prediction_id"] == capability_result["initial_prediction_id"]
         assert capability_decision["initial_strategy_ref"] == "strategy:clarify_or_abstain"
         assert capability_decision["strategy_ref"] == "strategy:answer_with_evidence"
@@ -915,6 +931,7 @@ def main():
         assert private_capability_result["interaction_capability_status"] == "not_invoked"
         assert private_capability_result["runtime_capability_discovery_count"] == 0
         assert private_capability_result["runtime_capability_refs"] == []
+        assert private_capability_result["initial_provider_prompt_sha256"] == private_capability_result["final_provider_prompt_sha256"]
         assert private_capability_result["strategy_reselected_after_capability"] is False
         with sqlite3.connect(private_capability_database) as connection:
             private_invocation_count = connection.execute(
@@ -1208,6 +1225,7 @@ def main():
             "runtime_capability_execution": {
                 "capability_ref": capability_result["interaction_capability_ref"],
                 "runtime_discovery_count": capability_result["runtime_capability_discovery_count"],
+                "provider_prompt_hashes_bound": capability_result["initial_provider_prompt_sha256"] == hashlib.sha256(initial_prompt_bytes).hexdigest() and capability_result["final_provider_prompt_sha256"] == hashlib.sha256(final_prompt_bytes).hexdigest(),
                 "status": capability_result["interaction_capability_status"],
                 "initial_strategy": capability_result["initial_strategy_ref"],
                 "final_strategy": capability_result["selected_strategy"],

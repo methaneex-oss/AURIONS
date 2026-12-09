@@ -161,6 +161,7 @@ void usage();
 struct ProviderInferenceResult {
     std::string answer;
     std::string configured_model_ref;
+    std::string prompt_sha256;
 };
 
 [[nodiscard]] ProviderInferenceResult run_provider_process(
@@ -341,11 +342,26 @@ struct ProviderInferenceResult {
     if (configured_model_ref.empty() || configured_model_ref.size() > 1024 ||
         std::any_of(configured_model_ref.begin(), configured_model_ref.end(), [](unsigned char ch) { return ch < 0x20; }))
         throw std::runtime_error("provider model identity is invalid");
-    std::string answer = output.substr(separator + 1);
+    constexpr std::string_view prompt_digest_prefix = "AURIONS_PROVIDER_PROMPT_SHA256:";
+    const auto digest_separator = output.find('\n', separator + 1);
+    if (digest_separator == std::string::npos)
+        throw std::runtime_error("provider response omitted its prompt digest");
+    const std::string digest_header = output.substr(
+        separator + 1, digest_separator - separator - 1);
+    if (digest_header.rfind(prompt_digest_prefix, 0) != 0)
+        throw std::runtime_error("provider prompt digest header is malformed");
+    const std::string prompt_sha256 = digest_header.substr(prompt_digest_prefix.size());
+    if (prompt_sha256.size() != 64 ||
+        !std::all_of(prompt_sha256.begin(), prompt_sha256.end(), [](unsigned char ch) {
+            return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+        }))
+        throw std::runtime_error("provider prompt digest is not a lowercase SHA-256 value");
+    std::string answer = output.substr(digest_separator + 1);
     while (!answer.empty() && (answer.back() == '\n' || answer.back() == '\r'))
         answer.pop_back();
     if (answer.empty()) throw std::runtime_error("provider returned an empty response");
-    return ProviderInferenceResult{std::move(answer), std::move(configured_model_ref)};
+    return ProviderInferenceResult{
+        std::move(answer), std::move(configured_model_ref), std::move(prompt_sha256)};
 }
 
 
@@ -2046,6 +2062,8 @@ int run_cognition_chat(int argc, char** argv) {
     std::string capability_invocation_id;
     std::string capability_ref;
     std::string capability_status = "not_invoked";
+    std::string initial_provider_prompt_sha256;
+    std::string final_provider_prompt_sha256;
     try {
         const auto selected = std::find_if(
             discovered_capabilities.begin(), discovered_capabilities.end(),
@@ -2100,6 +2118,8 @@ int run_cognition_chat(int argc, char** argv) {
         const CognitionPreviewPrompt initial_prompt = prompt;
         provider_result = run_provider_process(
             argv[4], argv[5], argv[6], route, argv[9], prompt.text);
+        initial_provider_prompt_sha256 = provider_result.prompt_sha256;
+        final_provider_prompt_sha256 = initial_provider_prompt_sha256;
 
         const auto requested_capability =
             aurions::CapabilityRuntimeStore::parse_provider_response(provider_result.answer);
@@ -2208,6 +2228,7 @@ int run_cognition_chat(int argc, char** argv) {
                 prompt = std::move(followup_prompt);
                 provider_result = run_provider_process(
                     argv[4], argv[5], argv[6], route, argv[9], prompt.text);
+                final_provider_prompt_sha256 = provider_result.prompt_sha256;
                 if (aurions::CapabilityRuntimeStore::parse_provider_response(provider_result.answer))
                     throw std::runtime_error("multiple capability invocations in one cognition turn are not allowed");
             } catch (...) {
@@ -2269,6 +2290,8 @@ int run_cognition_chat(int argc, char** argv) {
              << "\"schema_version\":\"aurions.cognitive-decision.v2\","
              << "\"route\":\"" << json_escape(route) << "\","
              << "\"configured_model_ref\":\"" << json_escape(provider_result.configured_model_ref) << "\","
+             << "\"initial_provider_prompt_sha256\":\"" << initial_provider_prompt_sha256 << "\","
+             << "\"final_provider_prompt_sha256\":\"" << final_provider_prompt_sha256 << "\","
              << "\"sensitivity\":" << sensitivity << ","
              << "\"representation_status\":\"" << representation_status << "\","
              << "\"representation_id\":\"" << json_escape(representation_id) << "\","
@@ -2340,7 +2363,9 @@ int run_cognition_chat(int argc, char** argv) {
 
     std::cout << "{\"response_status\":\"display_only\",\"route\":\"" << route
               << "\",\"configured_model_ref\":\"" << json_escape(provider_result.configured_model_ref) << "\""
-              << ",\"answer\":\"" << json_escape(answer)
+              << ",\"initial_provider_prompt_sha256\":\"" << initial_provider_prompt_sha256
+              << "\",\"final_provider_prompt_sha256\":\"" << final_provider_prompt_sha256
+              << "\",\"answer\":\"" << json_escape(answer)
               << "\",\"user_experience_id\":\"" << turn.user.id
               << "\",\"assistant_experience_id\":\"" << turn.assistant.id
               << "\",\"prediction_id\":\"" << choice.prediction_id

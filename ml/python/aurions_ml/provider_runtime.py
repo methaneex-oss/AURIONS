@@ -1,6 +1,6 @@
 """Configurable OpenAI-compatible local/hosted model inference (stdlib only)."""
 from __future__ import annotations
-import argparse, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, hashlib, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 class ProviderConfigurationError(ValueError): pass
@@ -166,6 +166,7 @@ def main():
             return 1
     else:
         prompt=a.prompt
+    prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
     try:
         config = load_config(a.config, route=a.route)
         output = chat(config, prompt)
@@ -175,6 +176,7 @@ def main():
         return 1
     if a.report_model:
         print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:" + config["model"].encode("utf-8").hex())
+        print("AURIONS_PROVIDER_PROMPT_SHA256:" + prompt_sha256)
     print(output)
     return 0
 if __name__=="__main__": raise SystemExit(main())
