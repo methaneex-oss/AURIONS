@@ -544,6 +544,14 @@ def main():
         # fresh database. If selection is evidence-driven rather than a fixed
         # preference for the first candidate, the next strategy must reverse too.
         reverse_database = root / "brain-reversed-outcomes.sqlite3"
+        reverse_seed = subprocess.run(
+            [executable, "experience", "record", str(reverse_database),
+             "observation", "test:reverse-seed", "0",
+             "Evidence for evaluating the best response strategy for this case "
+             "and a different request using the best response strategy."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert reverse_seed.returncode == 0, reverse_seed.stderr
         reverse_first = invoke(
             executable, reverse_database, fake_python, module_root, config, cycle_query,
         )
