@@ -291,6 +291,11 @@ def main() -> int:
             executable, "strategy", "outcome", db, str(foreign_prediction),
             foreign_evidence, "success", expected="prediction not found",
         )
+        reject(
+            executable, "cognition", "feedback", db, str(foreign_prediction),
+            "success", "0", "A non-strategy prediction must not accept cognition feedback.",
+            expected="prediction not found",
+        )
         foreign_local = json.loads(run(
             executable, "strategy", "choose", db,
             "cognition-chat-v1:public:foreign-source", "strategy:foreign",
