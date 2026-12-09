@@ -1187,8 +1187,13 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     // supervisor crashes before release, pipe EOF makes the child exit.
     record_spawn_configuration_error(posix_spawn_file_actions_adddup2(
         &actions, start_gate_pipe[0], 3));
-    record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, start_gate_pipe[0]));
-    record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, start_gate_pipe[1]));
+    // The source or write-end descriptor may itself be FD 3 on unusual
+    // inherited-descriptor layouts. dup2 already handles the target alias;
+    // never close FD 3 after it has become the worker's gate read end.
+    if (start_gate_pipe[0] != 3)
+        record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, start_gate_pipe[0]));
+    if (start_gate_pipe[1] != 3)
+        record_spawn_configuration_error(posix_spawn_file_actions_addclose(&actions, start_gate_pipe[1]));
     record_spawn_configuration_error(posix_spawnattr_setpgroup(&attributes, 0));
     record_spawn_configuration_error(posix_spawnattr_setflags(
         &attributes, POSIX_SPAWN_SETPGROUP));
@@ -1263,38 +1268,9 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         throw std::runtime_error("cannot release a worker without durable supervisor and worker identity");
     }
 
-    // Only now may Python execute the worker. A supervisor crash before this
-    // write closes the pipe and the gated worker exits without side effects.
-    const char start_token = '\x01';
-    ssize_t gate_write = -1;
-    do { gate_write = write(start_gate_pipe[1], &start_token, 1); }
-    while (gate_write < 0 && errno == EINTR);
-    close(start_gate_pipe[1]);
-    if (gate_write != 1) {
-        kill(-child, SIGKILL);
-        int ignored_status{};
-        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
-        close(stdout_pipe[0]); close(stderr_pipe[0]);
-        static_cast<void>(task_store.transition(running.id, running.revision, "failed",
-            "worker_start_gate_failed", running.id, owner_ref, std::nullopt,
-            "worker_start_gate_release_failed"));
-        throw std::runtime_error("could not release the registered AURIONS training worker");
-    }
-
-    auto set_nonblocking = [](int fd) {
-        const int flags = fcntl(fd, F_GETFL, 0);
-        return flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
-    };
-    if (!set_nonblocking(stdout_pipe[0]) || !set_nonblocking(stderr_pipe[0])) {
-        kill(-child, SIGKILL);
-        int ignored_status{};
-        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
-        close(stdout_pipe[0]); close(stderr_pipe[0]);
-        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_setup_failed",
-            running.id, owner_ref, std::nullopt, "nonblocking_pipe_setup_failed"));
-        throw std::runtime_error("could not configure nonblocking training worker output pipes");
-    }
-
+    // Configure all supervisor-side failure points while the worker is still
+    // blocked. A setup failure must never release the worker into admission or
+    // training and then attempt to stop it after side effects may have begun.
     struct sigaction action{};
     struct sigaction old_int{};
     struct sigaction old_term{};
@@ -1302,6 +1278,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     sigemptyset(&action.sa_mask);
     g_training_cancel_requested = 0;
     if (sigaction(SIGINT, &action, &old_int) != 0) {
+        close(start_gate_pipe[1]);
         kill(-child, SIGKILL);
         int ignored_status{};
         while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
@@ -1312,6 +1289,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     }
     if (sigaction(SIGTERM, &action, &old_term) != 0) {
         sigaction(SIGINT, &old_int, nullptr);
+        close(start_gate_pipe[1]);
         kill(-child, SIGKILL);
         int ignored_status{};
         while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
@@ -1319,6 +1297,73 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
         static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_setup_failed",
             running.id, owner_ref, std::nullopt, "sigterm_handler_install_failed"));
         throw std::runtime_error("could not install training termination signal handler");
+    }
+
+    auto set_nonblocking = [](int fd) {
+        const int flags = fcntl(fd, F_GETFL, 0);
+        return flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
+    };
+    if (!set_nonblocking(stdout_pipe[0]) || !set_nonblocking(stderr_pipe[0])) {
+        sigaction(SIGINT, &old_int, nullptr);
+        sigaction(SIGTERM, &old_term, nullptr);
+        close(start_gate_pipe[1]);
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        g_training_cancel_requested = 0;
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed", "worker_setup_failed",
+            running.id, owner_ref, std::nullopt, "nonblocking_pipe_setup_failed"));
+        throw std::runtime_error("could not configure nonblocking training worker output pipes");
+    }
+
+    if (g_training_cancel_requested != 0) {
+        close(start_gate_pipe[1]);
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        sigaction(SIGINT, &old_int, nullptr);
+        sigaction(SIGTERM, &old_term, nullptr);
+        g_training_cancel_requested = 0;
+        static_cast<void>(task_store.transition(running.id, running.revision, "cancelled",
+            "worker_cancelled_before_start_gate", running.id, owner_ref));
+        throw std::runtime_error("training worker was cancelled before start-gate release");
+    }
+
+    // Only now may Python execute the worker. Durable process identities and
+    // every supervisor-side setup step have succeeded before this one-byte
+    // release. A supervisor crash before the write closes the pipe and the
+    // gated worker exits without side effects.
+    const char start_token = '\\x01';
+    ssize_t gate_write = -1;
+    do { gate_write = write(start_gate_pipe[1], &start_token, 1); }
+    while (gate_write < 0 && errno == EINTR && g_training_cancel_requested == 0);
+    close(start_gate_pipe[1]);
+    if (g_training_cancel_requested != 0 && gate_write != 1) {
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        sigaction(SIGINT, &old_int, nullptr);
+        sigaction(SIGTERM, &old_term, nullptr);
+        g_training_cancel_requested = 0;
+        static_cast<void>(task_store.transition(running.id, running.revision, "cancelled",
+            "worker_cancelled_before_start_gate", running.id, owner_ref));
+        throw std::runtime_error("training worker was cancelled before start-gate release");
+    }
+    if (gate_write != 1) {
+        sigaction(SIGINT, &old_int, nullptr);
+        sigaction(SIGTERM, &old_term, nullptr);
+        kill(-child, SIGKILL);
+        int ignored_status{};
+        while (waitpid(child, &ignored_status, 0) < 0 && errno == EINTR) {}
+        close(stdout_pipe[0]); close(stderr_pipe[0]);
+        g_training_cancel_requested = 0;
+        static_cast<void>(task_store.transition(running.id, running.revision, "failed",
+            "worker_start_gate_failed", running.id, owner_ref, std::nullopt,
+            "worker_start_gate_release_failed"));
+        throw std::runtime_error("could not release the registered AURIONS training worker");
     }
 
     std::string output;
