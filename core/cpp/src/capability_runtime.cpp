@@ -2,6 +2,7 @@
 
 #include <sqlite3.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <iomanip>
@@ -117,6 +118,15 @@ CapabilityRuntimeStore::CapabilityRuntimeStore(const std::filesystem::path& data
         throw std::runtime_error("open capability runtime store: " + message);
     }
     sqlite3_busy_timeout(db_, 5000);
+    char* pragma_error = nullptr;
+    const int pragma_rc = sqlite3_exec(db_, "PRAGMA foreign_keys=ON", nullptr, nullptr, &pragma_error);
+    if (pragma_rc != SQLITE_OK) {
+        const std::string message = pragma_error ? pragma_error : sqlite3_errmsg(db_);
+        sqlite3_free(pragma_error);
+        sqlite3_close(db_);
+        db_ = nullptr;
+        throw std::runtime_error("enable capability runtime foreign keys: " + message);
+    }
     const char* schema = R"sql(
       CREATE TABLE IF NOT EXISTS capability_descriptors (
         capability_ref TEXT PRIMARY KEY,
@@ -231,7 +241,7 @@ std::string CapabilityRuntimeStore::begin_invocation(
     const auto scope = column_text(descriptor.get(), 1);
     if (sqlite3_column_int(descriptor.get(), 3) != 1 || column_text(descriptor.get(), 2) != "verified" ||
         (scope == "public_only" && sensitivity != 0) ||
-        (executor != kMemorySearchExecutor && capability_ref == kMemorySearchRef)) {
+        executor != kMemorySearchExecutor || capability_ref != kMemorySearchRef) {
         throw std::runtime_error("capability preconditions or allowlisted executor check failed");
     }
     const std::string id = make_uuid();
@@ -337,10 +347,10 @@ std::optional<CapabilityInvocationRequest> CapabilityRuntimeStore::parse_provide
             arguments_json.empty()) {
             throw std::invalid_argument("provider capability invocation arguments are out of bounds");
         }
-        sqlite3_close(db);
+        sqlite3_close_v2(db);
         return CapabilityInvocationRequest{capability_ref, query, arguments_json};
     } catch (...) {
-        sqlite3_close(db);
+        sqlite3_close_v2(db);
         throw;
     }
 }
