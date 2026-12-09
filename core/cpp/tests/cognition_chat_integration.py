@@ -45,6 +45,10 @@ if "unknown capability" in prompt.lower() and "force memory capability invocatio
     print("AURIONS_CAPABILITY_CALL_V1")
     print('{"type":"capability_invocation","capability_ref":"capability:unknown","arguments":{"query":"amber telescope"}}')
     raise SystemExit(0)
+if "force repeated memory capability invocation" in prompt.lower():
+    print("AURIONS_CAPABILITY_CALL_V1")
+    print('{"type":"capability_invocation","capability_ref":"capability:memory.search","arguments":{"query":"amber telescope"}}')
+    raise SystemExit(0)
 if "force memory capability invocation" in prompt.lower():
     if "AURIONS_AVAILABLE_CAPABILITY:capability:memory.search" in prompt:
         print("AURIONS_CAPABILITY_CALL_V1")
