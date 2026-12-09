@@ -1927,6 +1927,7 @@ int run_cognition_chat(int argc, char** argv) {
         candidate_capabilities.push_back(capability.capability_ref);
     const auto choice = strategies.choose(context_ref, std::move(candidate_capabilities));
     const aurions::StrategyCapability* selected_capability = nullptr;
+    CognitionPreviewPrompt prompt;
     ProviderInferenceResult provider_result;
     try {
         const auto selected = std::find_if(
@@ -1957,7 +1958,7 @@ int run_cognition_chat(int argc, char** argv) {
             "; transferred public trials: " + std::to_string(choice.transferred_trials) + ".\n";
         if (instruction.size() > kMaxStrategyInstructionBytes)
             throw std::runtime_error("cognition strategy instruction exceeded its reserved prompt budget");
-        auto prompt = build_cognition_preview_prompt(
+        prompt = build_cognition_preview_prompt(
             query, memory, relevant_beliefs, instruction.size());
         prompt.text += instruction;
         provider_result = run_provider_process(
