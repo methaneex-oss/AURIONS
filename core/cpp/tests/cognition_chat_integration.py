@@ -660,6 +660,48 @@ def main():
         assert public_scope_payload["selected_capability_ref"] == "strategy:00_public_only_probe"
         assert public_scope_payload["capability_executor_ref"] == "builtin:clarify_or_abstain"
 
+        # An unknown executor must fail closed and cancel the prediction that
+        # was created for the rejected dispatch. It must not leave an open
+        # decision that can later be attributed unrelated feedback.
+        unknown_executor_database = root / "unknown-executor.sqlite3"
+        with sqlite3.connect(unknown_executor_database) as connection:
+            connection.execute(
+                """CREATE TABLE capability_catalog (
+                  capability_ref TEXT PRIMARY KEY,
+                  description TEXT NOT NULL,
+                  executor_ref TEXT NOT NULL,
+                  execution_kind TEXT NOT NULL CHECK(execution_kind='provider_instruction'),
+                  privacy_scope TEXT NOT NULL CHECK(privacy_scope IN ('any','public_only')),
+                  minimum_evidence INTEGER NOT NULL CHECK(minimum_evidence BETWEEN 0 AND 1000),
+                  active INTEGER NOT NULL CHECK(active IN (0,1)),
+                  created_at_ms INTEGER NOT NULL
+                ) STRICT"""
+            )
+            connection.execute(
+                """INSERT INTO capability_catalog
+                (capability_ref,description,executor_ref,execution_kind,privacy_scope,
+                 minimum_evidence,active,created_at_ms)
+                VALUES (?,?,?,?,?,?,?,?)""",
+                ("strategy:00_unknown_executor",
+                 "Negative control for unknown executor dispatch.",
+                 "builtin:not_registered", "provider_instruction", "any", 0, 1, 1),
+            )
+        unknown_executor = invoke(
+            executable, unknown_executor_database, fake_python, module_root, config,
+            "Evaluate the best response strategy for this case.",
+        )
+        assert unknown_executor.returncode != 0
+        assert "discovered capability has no allowlisted executor" in unknown_executor.stderr
+        with sqlite3.connect(unknown_executor_database) as connection:
+            rejected_predictions = connection.execute(
+                "SELECT count(*) FROM predictions WHERE subject_ref='strategy-selection' AND status='cancelled'"
+            ).fetchone()[0]
+            open_predictions = connection.execute(
+                "SELECT count(*) FROM predictions WHERE subject_ref='strategy-selection' AND status='open'"
+            ).fetchone()[0]
+        assert rejected_predictions == 1
+        assert open_predictions == 0
+
         # Machine-readable evidence summary is emitted into the CTest log.
         print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps({
             "scenario": "integrated_cognition_chat_feedback_restart_v1",
