@@ -86,7 +86,7 @@ def main() -> int:
             executable, "strategy", "choose", db, "context:test", "strategy:alpha",
         ))
         unrelated_public = json.loads(run(
-            executable, "experience", "record", db, "evaluation", "test:unattributed",
+            executable, "experience", "record", db, "strategy_evaluation", "test:unattributed",
             "0", "This public experience was not observed for the new prediction.",
         ))["experience_id"]
         reject(
