@@ -132,23 +132,17 @@ def main() -> int:
 
         # The same durable cognitive store must also learn which strategy works
         # for this context from attributable outcome experiences across processes.
-        strategy_success_experience = json.loads(run(
-            executable, "experience", "record", db, "strategy_evaluation",
-            "evaluation:inspect-success", "0",
-            "The inspect strategy correctly identified the sensor fault.",
-        ))["experience_id"]
-        strategy_failure_experience = json.loads(run(
-            executable, "experience", "record", db, "strategy_evaluation",
-            "evaluation:trust-failure", "0",
-            "The trust-sensor strategy failed after contradictory inspection.",
-        ))["experience_id"]
-
         first_choice = json.loads(run(
             executable, "strategy", "choose", db, "context:sensor-door",
             "strategy:inspect", "strategy:trust-sensor",
         ))
         assert first_choice["strategy_ref"] == "strategy:inspect"
         assert first_choice["selection_basis"] == "untried"
+        strategy_success_experience = json.loads(run(
+            executable, "experience", "record", db, "strategy_evaluation",
+            "prediction:" + first_choice["prediction_id"], "0",
+            "The inspect strategy correctly identified the sensor fault.",
+        ))["experience_id"]
         private_outcome = json.loads(run(
             executable, "experience", "record", db, "private_strategy_evaluation",
             "evaluation:private-outcome", "2",
@@ -174,6 +168,11 @@ def main() -> int:
         ))
         assert second_choice["strategy_ref"] == "strategy:trust-sensor"
         assert second_choice["selection_basis"] == "untried"
+        strategy_failure_experience = json.loads(run(
+            executable, "experience", "record", db, "strategy_evaluation",
+            "prediction:" + second_choice["prediction_id"], "0",
+            "The trust-sensor strategy failed after contradictory inspection.",
+        ))["experience_id"]
         json.loads(run(
             executable, "strategy", "outcome", db, second_choice["prediction_id"],
             strategy_failure_experience, "failure",
