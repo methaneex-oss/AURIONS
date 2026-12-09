@@ -1977,6 +1977,9 @@ int run_cognition_chat(int argc, char** argv) {
     const aurions::StrategyCapability* selected_capability = nullptr;
     CognitionPreviewPrompt prompt;
     ProviderInferenceResult provider_result;
+    std::string capability_invocation_id;
+    std::string capability_ref;
+    std::string capability_status = "not_invoked";
     try {
         const auto selected = std::find_if(
             discovered_capabilities.begin(), discovered_capabilities.end(),
@@ -2026,9 +2029,6 @@ int run_cognition_chat(int argc, char** argv) {
         provider_result = run_provider_process(
             argv[4], argv[5], argv[6], route, argv[9], prompt.text);
 
-        std::string capability_invocation_id;
-        std::string capability_ref;
-        std::string capability_status = "not_invoked";
         const auto requested_capability =
             aurions::CapabilityRuntimeStore::parse_provider_response(provider_result.answer);
         if (requested_capability) {
