@@ -267,7 +267,7 @@ def main() -> int:
             ))
             route_a_failure = parse_json(run(
                 executable, "experience", "record", database,
-                "strategy_outcome", f"route-a-failure-{attempt}", "0",
+                "strategy_evaluation", "prediction:" + route_a["prediction_id"], "0",
                 "route-a failed on local-copy",
             ))
             recorded_a = parse_json(run(
@@ -281,7 +281,7 @@ def main() -> int:
         ))
         route_b_success = parse_json(run(
             executable, "experience", "record", database,
-            "strategy_outcome", "route-b-success-0", "0",
+            "strategy_evaluation", "prediction:" + route_b["prediction_id"], "0",
             "route-b completed local-copy successfully",
         ))
         recorded_b = parse_json(run(
@@ -323,7 +323,7 @@ def main() -> int:
             ))
             route_b_failure = parse_json(run(
                 executable, "experience", "record", database,
-                "strategy_outcome", f"route-b-failure-{attempt}", "0",
+                "strategy_evaluation", "prediction:" + route_b_choice["prediction_id"], "0",
                 "route-b failed on local-copy",
             ))
             run(
