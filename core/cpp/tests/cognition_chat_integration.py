@@ -653,6 +653,9 @@ def main():
         )
         assert public_scope_result.returncode == 0, public_scope_result.stderr
         public_scope_payload = json.loads(public_scope_result.stdout)
+        assert public_scope_payload["omitted_sensitive"] >= 1
+        assert public_scope_payload["included_observations"] == 0
+        assert public_scope_payload["included_beliefs"] == 0
         assert public_scope_payload["capability_discovery_count"] == 2
         assert public_scope_payload["selected_capability_ref"] == "strategy:00_public_only_probe"
         assert public_scope_payload["capability_executor_ref"] == "builtin:clarify_or_abstain"

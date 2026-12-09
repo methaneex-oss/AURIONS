@@ -1909,7 +1909,16 @@ int run_cognition_chat(int argc, char** argv) {
     // These are stable candidate policies, not predetermined outcomes.
     // The selected policy changes through the StrategyStore's measured history.
     const auto context_ref = cognition_strategy_context_ref(route, sensitivity);
-    const std::size_t available_evidence = memory.evidence.size() + relevant_beliefs.size();
+    // Strategy availability must use exactly the evidence eligible for the
+    // current provider context, not raw retrieval counts that may include
+    // private, unverified, or prompt-budget-excluded material.
+    constexpr std::size_t kMaxStrategyInstructionBytes = 1024;
+    const auto eligibility_prompt = build_cognition_preview_prompt(
+        query, memory, relevant_beliefs, kMaxStrategyInstructionBytes);
+    const std::size_t available_evidence =
+        eligibility_prompt.included_observations +
+        eligibility_prompt.included_representations +
+        eligibility_prompt.included_beliefs;
     const auto discovered_capabilities = strategies.discover_capabilities(
         available_evidence, sensitivity);
     std::vector<std::string> candidate_capabilities;
@@ -1942,6 +1951,8 @@ int run_cognition_chat(int argc, char** argv) {
         std::to_string(choice.posterior_success_probability) + "; selection basis: " +
         choice.selection_basis + "; local trials: " + std::to_string(choice.local_trials) +
         "; transferred public trials: " + std::to_string(choice.transferred_trials) + ".\n";
+    if (instruction.size() > kMaxStrategyInstructionBytes)
+        throw std::runtime_error("cognition strategy instruction exceeded its reserved prompt budget");
     auto prompt = build_cognition_preview_prompt(
         query, memory, relevant_beliefs, instruction.size());
     prompt.text += instruction;
