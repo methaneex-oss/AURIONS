@@ -243,6 +243,67 @@ def main() -> int:
         assert legacy_transfer["selection_basis"] == "untried"
         assert legacy_transfer["transferred_trials"] == 0
 
+        # A fully evaluated prediction from another subsystem must not be
+        # accepted as a strategy prediction or contaminate strategy history.
+        foreign_prediction = uuid.uuid4()
+        foreign_evaluation = uuid.uuid4()
+        with sqlite3.connect(db) as connection:
+            connection.execute(
+                """INSERT INTO predictions(
+                       prediction_id,subject_ref,expected_outcome_json,
+                       evaluation_criteria_json,horizon_end_ms,created_at_ms,status
+                   ) VALUES(?,?,?,?,NULL,2,'evaluated')""",
+                (
+                    foreign_prediction.bytes,
+                    "belief-evaluation",
+                    json.dumps({
+                        "kind": "strategy_success",
+                        "context_ref": "cognition-chat-v1:public:foreign-source",
+                        "strategy_ref": "strategy:foreign",
+                        "success_probability": 0.99,
+                    }),
+                    json.dumps({"metric": "binary_success"}),
+                ),
+            )
+            connection.execute(
+                """INSERT INTO prediction_evaluations(
+                       evaluation_id,prediction_id,observed_outcome_ref,result,
+                       evaluator,evaluated_at_ms,details_json
+                   ) VALUES(?,?,?,'correct','caller_classified',2,?)""",
+                (
+                    foreign_evaluation.bytes,
+                    foreign_prediction.bytes,
+                    "experience:" + str(uuid.uuid4()),
+                    json.dumps({
+                        "outcome": "success",
+                        "source_type": "strategy_evaluation",
+                        "provenance_ref": "prediction:" + str(foreign_prediction),
+                        "sensitivity": 0,
+                    }),
+                ),
+            )
+        foreign_evidence = json.loads(run(
+            executable, "experience", "record", db, "strategy_evaluation",
+            "prediction:" + str(foreign_prediction), "0",
+            "Evidence attached to a non-strategy prediction.",
+        ))["experience_id"]
+        reject(
+            executable, "strategy", "outcome", db, str(foreign_prediction),
+            foreign_evidence, "success", expected="prediction not found",
+        )
+        foreign_local = json.loads(run(
+            executable, "strategy", "choose", db,
+            "cognition-chat-v1:public:foreign-source", "strategy:foreign",
+        ))
+        assert foreign_local["selection_basis"] == "untried"
+        assert foreign_local["trials"] == 0
+        foreign_transfer = json.loads(run(
+            executable, "strategy", "choose", db,
+            "cognition-chat-v1:public:foreign-destination", "strategy:foreign",
+        ))
+        assert foreign_transfer["selection_basis"] == "untried"
+        assert foreign_transfer["transferred_trials"] == 0
+
     return 0
 
 
