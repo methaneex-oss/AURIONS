@@ -818,6 +818,29 @@ def main():
         assert capability_decision["initial_eligible_evidence_count"] == 0
         assert capability_decision["capability_result_evidence_count"] == 1
         assert capability_decision["eligible_evidence_count"] == 1
+        with sqlite3.connect(capability_database) as connection:
+            prediction_statuses = {
+                prediction_id: status
+                for prediction_id, status in connection.execute(
+                    "SELECT lower(hex(prediction_id)),status FROM predictions WHERE subject_ref='strategy-selection'"
+                ).fetchall()
+            }
+        assert prediction_statuses[capability_result["initial_prediction_id"]] == "cancelled"
+        assert prediction_statuses[capability_result["prediction_id"]] == "open"
+        capability_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(capability_database),
+             capability_result["prediction_id"], "success", "0",
+             "Fixture evaluator confirms the retrieved evidence was consumed."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert capability_feedback.returncode == 0, capability_feedback.stderr
+        assert json.loads(capability_feedback.stdout)["outcome"] == "success"
+        with sqlite3.connect(capability_database) as connection:
+            final_prediction_status = connection.execute(
+                "SELECT status FROM predictions WHERE lower(hex(prediction_id))=?",
+                (capability_result["prediction_id"],),
+            ).fetchone()[0]
+        assert final_prediction_status == "evaluated"
 
         # A private request must not discover or execute the public-only
         # memory.search descriptor, even if the provider asks for it.
@@ -1087,6 +1110,7 @@ def main():
                 "initial_strategy": capability_result["initial_strategy_ref"],
                 "final_strategy": capability_result["selected_strategy"],
                 "reselected_after_result": capability_result["strategy_reselected_after_capability"],
+                "final_prediction_evaluated": final_prediction_status == "evaluated",
                 "initial_evidence_count": capability_result["initial_eligible_evidence_count"],
                 "post_result_evidence_count": capability_result["capability_result_evidence_count"],
                 "result_consumed": capability_result["answer"] == "CAPABILITY_RESULT_USED:amber telescope",
