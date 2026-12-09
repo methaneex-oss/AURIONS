@@ -35,11 +35,21 @@ if "BEGIN_CAPABILITY_RESULT" in prompt:
     if "force repeated memory capability invocation" in prompt.lower():
         print("AURIONS_CAPABILITY_CALL_V1")
         print('{"type":"capability_invocation","capability_ref":"capability:memory.search","arguments":{"query":"amber telescope"}}')
+    elif ("no-such-marker" in prompt.lower() and
+            "selected strategy: clarify_or_abstain." in prompt.lower()):
+        print("CAPABILITY_EMPTY_RESULT_HANDLED")
     elif ("amber telescope" in prompt.lower() and
             "selected strategy: answer_with_evidence." in prompt.lower()):
         print("CAPABILITY_RESULT_USED:amber telescope")
     else:
         print("CAPABILITY_RESULT_MISSING_OR_STRATEGY_POLICY_LOST")
+    raise SystemExit(0)
+if "force empty memory capability invocation" in prompt.lower():
+    if "AURIONS_AVAILABLE_CAPABILITY:capability:memory.search" in prompt:
+        print("AURIONS_CAPABILITY_CALL_V1")
+        print('{"type":"capability_invocation","capability_ref":"capability:memory.search","arguments":{"query":"no-such-marker"}}')
+    else:
+        print("CAPABILITY_NOT_AVAILABLE")
     raise SystemExit(0)
 if "unknown capability" in prompt.lower() and "force memory capability invocation" in prompt.lower():
     print("AURIONS_CAPABILITY_CALL_V1")
@@ -912,6 +922,46 @@ def main():
             ).fetchone()[0]
         assert private_invocation_count == 0
 
+        # A successful capability call that returns no evidence must not
+        # promote the response strategy. The action is completed, but the
+        # fresh post-action decision remains clarify_or_abstain.
+        empty_capability_database = root / "empty-runtime-capability.sqlite3"
+        empty_capability_run = invoke(
+            executable, empty_capability_database, fake_python, module_root, config,
+            "Force empty memory capability invocation now.",
+        )
+        assert empty_capability_run.returncode == 0, empty_capability_run.stderr
+        empty_capability_result = json.loads(empty_capability_run.stdout)
+        assert empty_capability_result["interaction_capability_ref"] == "capability:memory.search"
+        assert empty_capability_result["interaction_capability_status"] == "completed"
+        assert empty_capability_result["runtime_capability_discovery_count"] == 1
+        assert empty_capability_result["answer"] == "CAPABILITY_EMPTY_RESULT_HANDLED"
+        assert empty_capability_result["initial_strategy_ref"] == "strategy:clarify_or_abstain"
+        assert empty_capability_result["selected_strategy"] == "strategy:clarify_or_abstain"
+        assert empty_capability_result["strategy_reselected_after_capability"] is True
+        assert empty_capability_result["initial_eligible_evidence_count"] == 0
+        assert empty_capability_result["capability_result_evidence_count"] == 0
+        assert empty_capability_result["eligible_evidence_count"] == 0
+        assert empty_capability_result["included_observations"] == 0
+        assert empty_capability_result["included_representations"] == 0
+        assert empty_capability_result["included_beliefs"] == 0
+        with sqlite3.connect(empty_capability_database) as connection:
+            empty_invocation = connection.execute(
+                """SELECT decision_ref,status,result_evidence_refs_json
+                   FROM capability_invocations"""
+            ).fetchone()
+        assert empty_invocation is not None
+        assert empty_invocation[0] == empty_capability_result["initial_prediction_id"]
+        assert empty_invocation[1] == "completed"
+        assert json.loads(empty_invocation[2]) == []
+        empty_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(empty_capability_database),
+             empty_capability_result["prediction_id"], "success", "0",
+             "Fixture evaluator confirms empty search was handled without inventing evidence."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert empty_feedback.returncode == 0, empty_feedback.stderr
+
         # Unknown capability requests fail closed and cancel the decision;
         # they cannot create an invocation record or an orphan feedback target.
         unknown_capability_database = root / "unknown-runtime-capability.sqlite3"
@@ -1170,6 +1220,9 @@ def main():
                 "result_belief_count": capability_result["included_beliefs"],
                 "private_records_omitted": capability_result["omitted_sensitive"],
                 "private_marker_leaked": private_marker in invocation[6],
+                "empty_search_strategy": empty_capability_result["selected_strategy"],
+                "empty_search_evidence_count": empty_capability_result["capability_result_evidence_count"],
+                "empty_search_reselected": empty_capability_result["strategy_reselected_after_capability"],
                 "result_consumed": capability_result["answer"] == "CAPABILITY_RESULT_USED:amber telescope",
                 "initial_request_evidence_refs": len(request_refs),
                 "result_evidence_refs": len(result_refs),
