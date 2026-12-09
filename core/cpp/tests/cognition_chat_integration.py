@@ -825,8 +825,8 @@ def main():
                     "SELECT lower(hex(prediction_id)),status FROM predictions WHERE subject_ref='strategy-selection'"
                 ).fetchall()
             }
-        assert prediction_statuses[capability_result["initial_prediction_id"]] == "cancelled"
-        assert prediction_statuses[capability_result["prediction_id"]] == "open"
+        assert prediction_statuses[capability_result["initial_prediction_id"].replace("-", "").lower()] == "cancelled"
+        assert prediction_statuses[capability_result["prediction_id"].replace("-", "").lower()] == "open"
         capability_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(capability_database),
              capability_result["prediction_id"], "success", "0",
@@ -838,7 +838,7 @@ def main():
         with sqlite3.connect(capability_database) as connection:
             final_prediction_status = connection.execute(
                 "SELECT status FROM predictions WHERE lower(hex(prediction_id))=?",
-                (capability_result["prediction_id"],),
+                (capability_result["prediction_id"].replace("-", "").lower(),),
             ).fetchone()[0]
         assert final_prediction_status == "evaluated"
 
