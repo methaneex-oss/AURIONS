@@ -772,6 +772,15 @@ def main():
             capture_output=True, text=True, check=False, timeout=15,
         )
         assert capability_belief_evidence.returncode == 0, capability_belief_evidence.stderr
+        private_marker = "PRIVATE_ONLY_AMBER_TELESCOPE_SECRET"
+        private_capability_seed = subprocess.run(
+            [executable, "experience", "record", str(capability_database),
+             "observation", "fixture:private-archive", "1",
+             "The private amber telescope marker is " + private_marker + "."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert private_capability_seed.returncode == 0, private_capability_seed.stderr
+        private_capability_seed_id = json.loads(private_capability_seed.stdout)["experience_id"]
         capability_run = invoke(
             executable, capability_database, fake_python, module_root, config,
             "Force memory capability invocation now.",
@@ -824,10 +833,14 @@ def main():
         assert "experience:" + capability_seed_id in result_refs
         assert "representation:" + capability_representation_id in result_refs
         assert any(ref.startswith("belief:" + capability_belief_id + ":") for ref in result_refs)
+        assert "experience:" + private_capability_seed_id not in result_refs
+        assert private_marker not in invocation[6]
         assert all(isinstance(ref, str) and ref for ref in request_refs + result_refs)
         assert capability_result["included_observations"] == 1
         assert capability_result["included_representations"] == 1
         assert capability_result["included_beliefs"] == 1
+        assert capability_result["omitted_sensitive"] >= 1
+        assert private_marker not in (root / "provider-prompt.txt").read_text(encoding="utf-8")
         capability_trace_rows = subprocess.run(
             [executable, "representation", "list", str(capability_database),
              capability_result["assistant_experience_id"]],
@@ -852,6 +865,7 @@ def main():
         assert capability_decision["capability_result_evidence_count"] == 3
         assert capability_decision["eligible_evidence_count"] == 3
         assert capability_decision["eligible_belief_evidence_count"] == 1
+        assert capability_decision["omitted_sensitive"] >= 1
         assert capability_decision["included_belief_revisions"][0]["epistemic_status"] == "supported"
         with sqlite3.connect(capability_database) as connection:
             prediction_statuses = {
@@ -1154,6 +1168,8 @@ def main():
                 "result_observation_count": capability_result["included_observations"],
                 "result_representation_count": capability_result["included_representations"],
                 "result_belief_count": capability_result["included_beliefs"],
+                "private_records_omitted": capability_result["omitted_sensitive"],
+                "private_marker_leaked": private_marker in invocation[6],
                 "result_consumed": capability_result["answer"] == "CAPABILITY_RESULT_USED:amber telescope",
                 "initial_request_evidence_refs": len(request_refs),
                 "result_evidence_refs": len(result_refs),
