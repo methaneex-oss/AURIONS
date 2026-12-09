@@ -299,6 +299,16 @@ StrategyStore::StrategyStore(const std::filesystem::path& database_path) {
               evaluated_at_ms INTEGER NOT NULL,
               details_json TEXT CHECK(details_json IS NULL OR json_valid(details_json))
             ) STRICT;
+            CREATE TABLE IF NOT EXISTS capability_catalog (
+              capability_ref TEXT PRIMARY KEY,
+              description TEXT NOT NULL,
+              executor_ref TEXT NOT NULL,
+              execution_kind TEXT NOT NULL CHECK(execution_kind='provider_instruction'),
+              privacy_scope TEXT NOT NULL CHECK(privacy_scope IN ('any','public_only')),
+              minimum_evidence INTEGER NOT NULL CHECK(minimum_evidence BETWEEN 0 AND 1000),
+              active INTEGER NOT NULL CHECK(active IN (0,1)),
+              created_at_ms INTEGER NOT NULL
+            ) STRICT;
         )sql");
     } catch (...) {
         sqlite3_close(db_);
@@ -309,6 +319,72 @@ StrategyStore::StrategyStore(const std::filesystem::path& database_path) {
 
 StrategyStore::~StrategyStore() {
     if (db_) sqlite3_close(db_);
+}
+
+std::vector<StrategyCapability> StrategyStore::discover_capabilities(
+    std::size_t evidence_count, int sensitivity) {
+    if (sensitivity < 0 || sensitivity > 4)
+        throw std::invalid_argument("capability discovery sensitivity must be between 0 and 4");
+    if (evidence_count > 1000)
+        throw std::invalid_argument("capability discovery evidence count exceeds the bounded contract");
+
+    const std::array<StrategyCapability, 2> builtins{{
+        {"strategy:answer_with_evidence",
+         "Answer directly when retrieved experience, representation, or belief evidence exists.",
+         "builtin:answer_with_evidence", "provider_instruction", "any", 1},
+        {"strategy:clarify_or_abstain",
+         "Clarify material ambiguity or abstain when evidence is insufficient.",
+         "builtin:clarify_or_abstain", "provider_instruction", "any", 0}
+    }};
+
+    Transaction transaction(db_);
+    for (const auto& capability : builtins) {
+        Statement insert(db_, R"sql(
+            INSERT OR IGNORE INTO capability_catalog(
+              capability_ref,description,executor_ref,execution_kind,
+              privacy_scope,minimum_evidence,active,created_at_ms
+            ) VALUES(?1,?2,?3,?4,?5,?6,1,?7)
+        )sql");
+        bind_text(db_, insert.get(), 1, capability.capability_ref);
+        bind_text(db_, insert.get(), 2, capability.description);
+        bind_text(db_, insert.get(), 3, capability.executor_ref);
+        bind_text(db_, insert.get(), 4, capability.execution_kind);
+        bind_text(db_, insert.get(), 5, capability.privacy_scope);
+        check(sqlite3_bind_int64(insert.get(), 6, capability.minimum_evidence), db_,
+              "bind capability evidence precondition");
+        check(sqlite3_bind_int64(insert.get(), 7, now_ms()), db_,
+              "bind capability registration timestamp");
+        check(sqlite3_step(insert.get()), db_, "persist built-in capability");
+    }
+
+    std::vector<StrategyCapability> discovered;
+    Statement query(db_, R"sql(
+        SELECT capability_ref,description,executor_ref,execution_kind,
+               privacy_scope,minimum_evidence
+        FROM capability_catalog
+        WHERE active=1
+          AND minimum_evidence<=?1
+          AND (privacy_scope='any' OR (?2=0 AND privacy_scope='public_only'))
+        ORDER BY capability_ref
+    )sql");
+    check(sqlite3_bind_int64(query.get(), 1, static_cast<sqlite3_int64>(evidence_count)),
+          db_, "bind available evidence count");
+    check(sqlite3_bind_int(query.get(), 2, sensitivity),
+          db_, "bind capability privacy sensitivity");
+    while (true) {
+        const int rc = sqlite3_step(query.get());
+        if (rc == SQLITE_DONE) break;
+        check(rc, db_, "discover eligible capabilities");
+        discovered.push_back({
+            column_text(query.get(), 0), column_text(query.get(), 1),
+            column_text(query.get(), 2), column_text(query.get(), 3),
+            column_text(query.get(), 4), sqlite3_column_int64(query.get(), 5)
+        });
+    }
+    transaction.commit();
+    if (discovered.empty())
+        throw std::runtime_error("capability discovery produced no eligible fallback");
+    return discovered;
 }
 
 StrategyChoice StrategyStore::choose(

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -26,6 +27,15 @@ struct StrategyChoice {
     std::string selection_basis;
 };
 
+struct StrategyCapability {
+    std::string capability_ref;
+    std::string description;
+    std::string executor_ref;
+    std::string execution_kind;
+    std::string privacy_scope;
+    std::int64_t minimum_evidence{};
+};
+
 struct StrategyOutcome {
     std::string prediction_id;
     std::string experience_id;
@@ -44,6 +54,10 @@ public:
 
     StrategyStore(const StrategyStore&) = delete;
     StrategyStore& operator=(const StrategyStore&) = delete;
+
+    // Discover persisted capabilities whose evidence and privacy preconditions hold.
+    [[nodiscard]] std::vector<StrategyCapability> discover_capabilities(
+        std::size_t evidence_count, int sensitivity);
 
     [[nodiscard]] StrategyChoice choose(
         const std::string& context_ref,

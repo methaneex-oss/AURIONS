@@ -372,6 +372,9 @@ def main():
         assert control_result["included_observations"] == 0
         assert control_result["included_representations"] == 0
         assert control_result["included_beliefs"] == 0
+        assert control_result["selected_capability_ref"] == "strategy:clarify_or_abstain"
+        assert control_result["capability_discovery_count"] == 1
+        assert control_result["capability_execution_kind"] == "provider_instruction"
         control_prompt = (root / "provider-prompt.txt").read_text(encoding="utf-8")
         assert "evaluation:strategy-loop" not in control_prompt
         assert "response-strategy" not in control_prompt
@@ -386,9 +389,11 @@ def main():
         assert first_cycle_result["answer"] == "STRATEGY_PROMPT:answer_with_evidence"
         assert first_cycle_result["decision_trace_id"]
         assert first_cycle_result["strategy_selection_basis"] == "untried"
-        assert first_cycle_result["selected_strategy"] in {
-            "strategy:answer_with_evidence", "strategy:clarify_or_abstain"
-        }
+        assert first_cycle_result["selected_strategy"] == "strategy:answer_with_evidence"
+        assert first_cycle_result["selected_capability_ref"] == "strategy:answer_with_evidence"
+        assert first_cycle_result["capability_executor_ref"] == "builtin:answer_with_evidence"
+        assert first_cycle_result["capability_execution_kind"] == "provider_instruction"
+        assert first_cycle_result["capability_discovery_count"] == 2
         first_trace = subprocess.run(
             [executable, "representation", "list", str(database),
              first_cycle_result["assistant_experience_id"]],
@@ -439,6 +444,9 @@ def main():
         assert decision_payload["route"] == "local"
         assert decision_payload["sensitivity"] == 0
         assert decision_payload["strategy_ref"] == first_cycle_result["selected_strategy"]
+        assert decision_payload["capability_executor_ref"] == "builtin:answer_with_evidence"
+        assert decision_payload["capability_execution_kind"] == "provider_instruction"
+        assert decision_payload["capability_discovery_count"] == 2
         assert len(decision_payload["included_experience_ids"]) == decision_payload["included_observations"]
         assert len(decision_payload["included_representation_ids"]) == decision_payload["included_representations"]
         assert len(decision_payload["included_belief_revisions"]) == decision_payload["included_beliefs"]
@@ -522,6 +530,8 @@ def main():
         assert cloud_decision_payload["context_ref"] == "cognition-chat-v1:public:cloud"
         assert cloud_decision_payload["context_ref"] != decision_payload["context_ref"]
         assert cloud_context_result["selected_strategy"] == first_cycle_result["selected_strategy"]
+        assert cloud_context_result["selected_capability_ref"] == "strategy:answer_with_evidence"
+        assert cloud_context_result["capability_execution_kind"] == "provider_instruction"
         assert cloud_context_result["strategy_selection_basis"] == "public_transfer_ucb1"
         assert cloud_context_result["strategy_local_trials"] == 0
         assert cloud_context_result["strategy_transferred_public_trials"] == 1
@@ -580,6 +590,18 @@ def main():
         assert reverse_third_result["selected_strategy"] == "strategy:clarify_or_abstain"
         assert reverse_third_result["strategy_selection_basis"] == "ucb1"
         assert reverse_third_result["answer"] == "STRATEGY_PROMPT:clarify_or_abstain"
+
+        # Independent CLI invocations reopened this database and rediscovered
+        # the same durable capability catalog.
+        with sqlite3.connect(database) as connection:
+            catalog = connection.execute(
+                "SELECT capability_ref,executor_ref,minimum_evidence,active "
+                "FROM capability_catalog ORDER BY capability_ref"
+            ).fetchall()
+        assert catalog == [
+            ("strategy:answer_with_evidence", "builtin:answer_with_evidence", 1, 1),
+            ("strategy:clarify_or_abstain", "builtin:clarify_or_abstain", 0, 1),
+        ]
 
         # Machine-readable evidence summary is emitted into the CTest log.
         print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps({
