@@ -181,3 +181,59 @@ For each dimension record working behavior, source paths, integration path, exac
 ## 9. Authority and resume instruction
 
 Continue as Project Builder from the exact live repository state, not assumptions in this checkpoint. Preserve PR stacking, prior work, and the Director's authority boundaries. Do not merge, deploy, activate a checkpoint, admit real sources, or start real-corpus training. Report only evidence-backed states and blockers; no progress theater or unsupported completion claims.
+
+
+## 10. Builder continuation update — 2026-12-09, exact product SHA `276a8ea568a5a4995f0224ab22a76e635cd8bb08`
+
+PR #52 current HEAD at this checkpoint update is `24061febb7bb974a26e585e80fbc3febf4999109`; the product code/test SHA is `276a8ea568a5a4995f0224ab22a76e635cd8bb08`. The intervening commit updates the assurance matrix only.
+
+### Implemented and tested corrections
+
+1. **Prompt-eligible capability discovery:** discovery counts only observations, representations and beliefs that actually fit the bounded provider prompt after sensitivity and prompt-budget filtering. It no longer uses raw retrieval counts. Public-only negative control verifies private-only evidence is omitted before capability discovery.
+2. **Unknown executor fail-closed cleanup:** capability selection, executor validation, prompt construction and provider invocation are inside one cancellation boundary. An unknown executor or pre-provider failure cancels the just-created prediction. New integration negative control verifies rejection, one cancelled prediction and zero open strategy predictions.
+3. **Worker start-gate setup ordering:** signal handlers and nonblocking stdout/stderr pipe setup now complete while the worker is still blocked. Any setup failure closes the gate and kills/reaps the worker before admission/training can begin. A new interposer assertion verifies both captured output read pipes are nonblocking at the exact gate-write boundary.
+4. **FD 3 file-action hardening:** start-gate descriptor close actions skip FD 3 after it becomes the worker's gate read end, preventing a close/alias edge case in unusual inherited-descriptor layouts.
+
+### Exact-head CI
+
+- C++ Core [48272807535](https://github.com/methaneex-oss/AURIONS/actions/runs/48272807535): **SUCCESS**, four configurations × 15/15 CTest = 60/60 (GCC 22.04, GCC 24.04, Clang 24.04, GCC ASan+UBSan). The 17.12-second worker-supervision integration test passed.
+- Model/training + synthetic worker [48272807467](https://github.com/methaneex-oss/AURIONS/actions/runs/48272807467): **SUCCESS**; provider runtime 20 passed + 19 subtests; Python suite 188 passed + 22 subtests; C++ 15/15; model verification; quarantined-candidate cognition preview; real C++ supervisor→Python worker→synthetic admission→training→checkpoint→C++ inference preview.
+- Schema validation [48272817282](https://github.com/methaneex-oss/AURIONS/actions/runs/48272817282): **SUCCESS**.
+
+### Reproducible behavioral evidence
+
+All four C++ matrix jobs emit the same integrated `AURIONS_BRAIN_EVAL_JSON` behavior:
+- Clean-memory control includes zero observations, representations and beliefs.
+- Seeded decision includes six observations, five representations and one belief.
+- Success/failure feedback changes later strategy selection; reversed feedback changes it in the opposite direction.
+- Process restart occurs between decisions.
+- Changed public cloud context has zero local trials and one transferred public trial (posterior 2/3).
+- Private-only capability is not discovered in private context; public context can discover the public-only probe.
+- Unknown executor rejection leaves zero open predictions.
+
+### Synthetic artifact verification
+
+- Artifact ID 16267543459, GitHub ZIP digest and independently recomputed SHA-256 both equal `3cbe1a134e2a441ba37617adf18df16718168b29b71e59a2ad0cdfa69fd86fde`.
+- Candidate payload SHA-256: `af1c7597b895d87d5ea7e528a4885cec6c2c040366dc39f3e569132b1487646a`.
+- Synthetic baseline payload SHA-256: `e5abb324a9e748b358d91ad1454b602c6c7c06adab4bfb5a704e61c222b8b4c9`.
+- Both payloads load via `torch.load(weights_only=True)`; both explicitly report `candidate_status=quarantined` and `activation_eligible=false`.
+- Candidate lineage identifies synthetic generation, `test-fixture:source-one` and `synthetic-test-terms`; no real source was admitted and no real-corpus training occurred.
+- Supervised synthetic training validation loss: 31.7071990967 → 12.6854559779; held-out loss 12.6691893339. This is pipeline smoke evidence only.
+
+### Updated weighted assurance
+
+The current 14-dimension Builder evidence matrix is `docs/evaluation/FOUNDATION_ASSURANCE_MATRIX_2026-12-09.md`: **45.5/100**, below the 75% target. No target percentage is claimed. The 0.3-point update from the earlier 45.2 reflects stronger tested supervisor recovery/setup ordering; it does not change the large capability/valuation/transfer gaps.
+
+### Independent review and blind testing
+
+New exact-SHA requests were posted to PR #52 and issue #51:
+- PR comment: [7546898099](https://github.com/methaneex-oss/AURIONS/pull/52#issuecomment-7546898099)
+- Issue #51 comment: [7546898944](https://github.com/methaneex-oss/AURIONS/issues/51#issuecomment-7546898944)
+
+Both request review/testing of product code/test SHA `276a8ea568a5a4995f0224ab22a76e635cd8bb08`. No independent verdict or blind fresh test report is recorded yet. Requests are not verdicts.
+
+### Next bounded implementation objective
+
+Continue with the general open-world capability runtime: durable descriptors with provenance/lifecycle, context-dependent affordance hypotheses, explicit preconditions and authority checks, allowlisted typed invocation, observable effects/receipts, outcome evaluation and reliability learning. It must not be a renamed two-entry strategy catalog, a fixed task-to-action map, or documentation-only scaffolding. Integrate one real safe capability end-to-end first, including held-out context and negative controls, before expanding. Preserve the existing strategy catalog as a distinct response-policy subsystem.
+
+Keep PRs #50 and #52 draft/open/unmerged. Do not deploy, activate a checkpoint, admit real sources or start real-corpus training. Continue to treat Builder CI, Independent Reviewer, Blind Fresh Tester and Director acceptance as separate states.
