@@ -30,15 +30,6 @@ def main() -> int:
     executable = str(pathlib.Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory(prefix="aurions-strategy-") as directory:
         db = str(pathlib.Path(directory) / "brain.sqlite")
-        exp1 = json.loads(run(
-            executable, "experience", "record", db, "evaluation", "test:alpha",
-            "0", "Alpha strategy succeeded in the controlled test.",
-        ))["experience_id"]
-        exp2 = json.loads(run(
-            executable, "experience", "record", db, "evaluation", "test:beta",
-            "0", "Beta strategy failed in the controlled test.",
-        ))["experience_id"]
-
         first = json.loads(run(
             executable, "strategy", "choose", db, "context:test", "strategy:alpha",
             "strategy:beta",
@@ -46,6 +37,11 @@ def main() -> int:
         assert first["strategy_ref"] == "strategy:alpha"
         assert first["selection_basis"] == "untried"
         assert first["trials"] == 0
+        exp1 = json.loads(run(
+            executable, "experience", "record", db, "strategy_evaluation",
+            "prediction:" + first["prediction_id"], "0",
+            "Alpha strategy succeeded in the controlled test.",
+        ))["experience_id"]
 
         recorded = json.loads(run(
             executable, "strategy", "outcome", db, first["prediction_id"], exp1, "success",
@@ -69,6 +65,11 @@ def main() -> int:
         ))
         assert explore["strategy_ref"] == "strategy:beta"
         assert explore["selection_basis"] == "untried"
+        exp2 = json.loads(run(
+            executable, "experience", "record", db, "strategy_evaluation",
+            "prediction:" + explore["prediction_id"], "0",
+            "Beta strategy failed in the controlled test.",
+        ))["experience_id"]
 
         failure = json.loads(run(
             executable, "strategy", "outcome", db, explore["prediction_id"], exp2, "failure",
@@ -97,20 +98,17 @@ def main() -> int:
         # public route, while route-local counts remain separate.
         public_local = "cognition-chat-v1:public:local"
         public_cloud = "cognition-chat-v1:public:cloud"
-        exp3 = json.loads(run(
-            executable, "experience", "record", db, "evaluation", "test:public-alpha",
-            "0", "Public local route evidence: alpha succeeded.",
-        ))["experience_id"]
-        exp4 = json.loads(run(
-            executable, "experience", "record", db, "evaluation", "test:public-beta",
-            "0", "Public local route evidence: beta failed.",
-        ))["experience_id"]
         local_alpha = json.loads(run(
             executable, "strategy", "choose", db, public_local,
             "strategy:alpha", "strategy:beta",
         ))
         assert local_alpha["strategy_ref"] == "strategy:alpha"
         assert local_alpha["selection_basis"] == "untried"
+        exp3 = json.loads(run(
+            executable, "experience", "record", db, "strategy_evaluation",
+            "prediction:" + local_alpha["prediction_id"], "0",
+            "Public local route evidence: alpha succeeded.",
+        ))["experience_id"]
         run(executable, "strategy", "outcome", db, local_alpha["prediction_id"], exp3, "success")
 
         local_beta = json.loads(run(
@@ -119,6 +117,11 @@ def main() -> int:
         ))
         assert local_beta["strategy_ref"] == "strategy:beta"
         assert local_beta["selection_basis"] == "untried"
+        exp4 = json.loads(run(
+            executable, "experience", "record", db, "strategy_evaluation",
+            "prediction:" + local_beta["prediction_id"], "0",
+            "Public local route evidence: beta failed.",
+        ))["experience_id"]
         run(executable, "strategy", "outcome", db, local_beta["prediction_id"], exp4, "failure")
 
         transferred = json.loads(run(
