@@ -205,6 +205,29 @@ ssize_t write(int fd, const void *buffer, size_t count) {
             return -1;
         }
         if (strcmp(mode, "hold") == 0) {
+            // At the instant the supervisor attempts gate release, both
+            // captured output pipes must already be nonblocking. This proves
+            // setup completed while the worker was still held behind FD 3.
+            int read_pipe_count = 0;
+            int all_read_pipes_nonblocking = 1;
+            for (int candidate = 3; candidate < 256; ++candidate) {
+                struct stat pipe_status;
+                if (fstat(candidate, &pipe_status) != 0 || !S_ISFIFO(pipe_status.st_mode))
+                    continue;
+                const int flags = fcntl(candidate, F_GETFL);
+                if (flags < 0 || (flags & O_ACCMODE) != O_RDONLY) continue;
+                ++read_pipe_count;
+                if ((flags & O_NONBLOCK) == 0) all_read_pipes_nonblocking = 0;
+            }
+            const char *nonblocking_marker = getenv("AURIONS_TEST_NONBLOCKING_MARKER");
+            if (nonblocking_marker != NULL && read_pipe_count == 2 &&
+                all_read_pipes_nonblocking) {
+                int ready_fd = open(nonblocking_marker, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+                if (ready_fd >= 0) {
+                    (void)real_write(ready_fd, "ready", 5);
+                    close(ready_fd);
+                }
+            }
             const char *marker = getenv("AURIONS_TEST_GATE_MARKER");
             if (marker != NULL) {
                 int marker_fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -298,6 +321,8 @@ def main():
         gate_interposer = build_gate_write_interposer(root)
         gate_env = gate_environment(gate_interposer, "hold")
         gate_env["AURIONS_TEST_GATE_MARKER"] = str(gate_marker)
+        nonblocking_marker = root / "nonblocking-ready-before-gate"
+        gate_env["AURIONS_TEST_NONBLOCKING_MARKER"] = str(nonblocking_marker)
         pre_release = subprocess.Popen(
             command(binary, pre_release_paths, 30),
             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=gate_env,
@@ -307,6 +332,9 @@ def main():
             while not gate_marker.exists() and pre_release.poll() is None and time.monotonic() < gate_deadline:
                 time.sleep(0.01)
             assert gate_marker.exists(), "supervisor never reached the start-gate release write"
+            assert nonblocking_marker.exists(), (
+                "supervisor attempted gate release before configuring both output pipes as nonblocking"
+            )
             with sqlite3.connect(pre_release_paths[0]) as connection:
                 registered_task = connection.execute(
                     "SELECT task_run_id,state FROM task_runs ORDER BY created_at_ms DESC LIMIT 1"
