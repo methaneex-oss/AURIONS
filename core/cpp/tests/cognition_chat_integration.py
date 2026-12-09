@@ -724,7 +724,7 @@ def main():
         capability_database = root / "capability-execution.sqlite3"
         capability_seed = subprocess.run(
             [executable, "experience", "record", str(capability_database),
-             "observation", "capability-fixture:archive", "0",
+             "observation", "fixture:archive", "0",
              "The secretless marker is amber telescope."],
             capture_output=True, text=True, check=False, timeout=15,
         )
@@ -764,6 +764,10 @@ def main():
         assert invocation[8] is None
         request_refs = json.loads(invocation[5])
         result_refs = json.loads(invocation[7])
+        assert request_refs == [], (
+            "capability fixture was already present in the initial prompt; "
+            "the follow-up result would not prove actual capability execution"
+        )
         assert any(ref == "experience:" + json.loads(capability_seed.stdout)["experience_id"]
                    for ref in result_refs)
         assert all(isinstance(ref, str) and ref for ref in request_refs + result_refs)
