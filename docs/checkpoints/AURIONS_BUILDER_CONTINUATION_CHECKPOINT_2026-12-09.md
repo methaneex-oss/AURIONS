@@ -4,7 +4,7 @@
 **Director:** User  
 **Repository:** https://github.com/methaneex-oss/AURIONS  
 **PR #50:** draft / open / unmerged; exact HEAD `63fd9fff323c8e327ba6d51f24f0f5c6f7880667`  
-**PR #52:** draft / open / unmerged; current HEAD `292ce06131bcb5fd4e5856afc5226fd5f3392132` (documentation-only checkpoint); exact product code/test SHA `900b33c27d554c9fe5bf6f6b89234f7549f7bcad`  
+**PR #52:** draft / open / unmerged; product code/test SHA `d2f6d572b76e2f8eba8f187357ecc90b6ab8e1cf` (later commits are documentation-only)  
 **Checkpoint purpose:** preserve the live state, exact evidence, corrected learning-integrity contract, and next bounded work. This file is not Director acceptance.
 
 ## 1. Governing objective and boundaries
@@ -26,7 +26,7 @@ A capability must be discoverable, selected, executed, evaluated, retained where
 ## 3. PR #52 exact-head implementation
 
 Branch: `impl/aurions-training-worker-supervisor-20261207`  
-Code/test HEAD: `bc95ea5c1cc79453d3788af6e2e0e96bf24b6b2a`  
+Code/test HEAD: `d2f6d572b76e2f8eba8f187357ecc90b6ab8e1cf`  
 PR: https://github.com/methaneex-oss/AURIONS/pull/52
 
 ### Strategy-learning integrity correction
@@ -52,6 +52,16 @@ The strategy-feedback test injects a legacy generic/unattributed row directly in
 
 A second shared-table boundary was closed: prediction records belonging to other subsystems are now excluded by `subject_ref='strategy-selection'` in prediction validation, cancellation, outcome recording, and both local/transfer aggregation queries. A regression test seeds a fully evaluated foreign-subsystem prediction with otherwise valid-looking public strategy metadata; it cannot accept strategy/cognition feedback and cannot influence local or transferred strategy counts.
 
+### Precondition-based capability discovery and execution
+
+The live cognition path now uses a persistent `capability_catalog` rather than a hard-coded candidate list. Discovery filters active capabilities by minimum evidence and privacy scope; the selected capability is then mapped to a trusted allowlisted provider-instruction executor. Current built-ins are `answer_with_evidence` (requires at least one eligible evidence item) and `clarify_or_abstain` (fallback requiring zero).
+
+A privacy side channel was found and corrected: raw retrieved-memory counts included sensitive records even though the prompt builder would omit them. Capability preconditions now use the observations, representations and beliefs actually eligible for the bounded prompt, with a conservative instruction-budget reserve. Private, unverified, and budget-excluded records therefore cannot unlock a public capability. The exact-head test inserts a public-only capability using an existing allowlisted executor and verifies: private input discovers one capability and selects the clarification fallback; public input discovers two and can select the public-only capability. The trace reports the eligible evidence count.
+
+Memory migration v11 adds the persisted capability catalog. Schema contract validation [run 48268273819](https://github.com/methaneex-oss/AURIONS/actions/runs/48268273819) passed all 22 ordered DDL files across the three stores, including the v11 capability-catalog constraints, foreign-key checks and integrity checks on host SQLite 3.46.1.
+
+**Limitations:** discovery is precondition-based, not semantic or intent-conditioned; there is no dynamic registration API, generic tool invocation, or cross-environment skill execution. Only two built-in provider-instruction executors are allowlisted. The constructor still has an idempotent table-bootstrap path; migration-ledger enforcement at runtime remains a review item.
+
 **Remaining trust limitation:** labels are still explicitly caller-supplied. The provenance contract improves attribution and rejects accidental/unrelated evidence, but it is not an authenticated autonomous evaluator and does not prevent a privileged local caller from deliberately forging a strategy-evaluation record. Keep this limitation explicit.
 
 ### Integrated cognition evidence
@@ -65,8 +75,8 @@ The real C++ cognition-chat orchestration path is exercised with a deterministic
 - a changed public cloud route receives aggregate public transfer with zero local trials;
 - private outcomes and public outcomes attached to private predictions are rejected.
 
-Machine-readable `AURIONS_BRAIN_EVAL_JSON` from exact-head C++ workflow 48265952803:
-- seeded decision included 7 observations, 5 representations, and 1 belief;
+Machine-readable `AURIONS_BRAIN_EVAL_JSON` from exact-head C++ workflow 48269631734:
+- seeded decision included 6 observations, 5 representations, and 1 belief;
 - clean-memory control included 0 observations, 0 representations, 0 beliefs;
 - feedback sequence: answer-with-evidence success; clarify-or-abstain failure;
 - subsequent decision selected answer-with-evidence with posterior 2/3;
@@ -74,13 +84,13 @@ Machine-readable `AURIONS_BRAIN_EVAL_JSON` from exact-head C++ workflow 48265952
 - reversed feedback control selected clarify-or-abstain;
 - process restart between decisions: true.
 
-Qualifications: this proves orchestration/strategy adaptation with a deterministic fake provider and fixture oracle, not real provider quality, general reasoning accuracy, autonomous evaluation, generic capability discovery, or cross-environment skill execution.
+Qualifications: this proves orchestration/strategy adaptation with a deterministic fake provider and fixture oracle, not real provider quality, general reasoning accuracy, semantic/intent-conditioned capability discovery, dynamic capability registration, generic tool invocation, cross-environment skill execution, or autonomous outcome evaluation.
 
 ## 4. Exact-head CI evidence
 
 ### C++ Core
 
-Run [48264857734](https://github.com/methaneex-oss/AURIONS/actions/runs/48264857734) on exact SHA `bc95ea5c1cc79453d3788af6e2e0e96bf24b6b2a`: **SUCCESS**.
+Run [48269631734](https://github.com/methaneex-oss/AURIONS/actions/runs/48269631734) on exact SHA `d2f6d572b76e2f8eba8f187357ecc90b6ab8e1cf`: **SUCCESS**.
 
 - GCC Ubuntu 22.04: 15/15 CTest passed.
 - GCC Ubuntu 24.04: 15/15 CTest passed.
@@ -90,39 +100,43 @@ Run [48264857734](https://github.com/methaneex-oss/AURIONS/actions/runs/48264857
 
 ### Model/training and synthetic worker
 
-Run [48265952835](https://github.com/methaneex-oss/AURIONS/actions/runs/48264857701) on exact SHA `bc95ea5c1cc79453d3788af6e2e0e96bf24b6b2a`: **SUCCESS**.
+Run [48269631704](https://github.com/methaneex-oss/AURIONS/actions/runs/48269631704) on exact SHA `d2f6d572b76e2f8eba8f187357ecc90b6ab8e1cf`: **SUCCESS**.
 
 - Provider runtime: 20 passed, 19 subtests.
 - Python suite: 188 passed, 22 subtests.
 - C++ CTest: 15/15.
 - C++ cognition preview against a quarantined candidate: PASS.
 - C++ supervisor → Python worker → synthetic admission → training → checkpoint → C++ inference preview: PASS.
-- Synthetic supervised task run: `03a94e68-fe75-447d-ab1b-446dae54f844`.
-- Synthetic admission: `0573ad46-3c1f-4e89-9056-6f80131474fd`.
-- Supervised candidate validation loss: 31.7071992755 → 12.6854559481; held-out loss 12.6691889465.
-- Candidate checkpoint SHA-256: `86a1c15568e6acccb421de8fa448b4e98fff2fbefdd9294fa748b7cf2bf2b6d6`.
-- Separate 60-step synthetic smoke: held-out loss 30.6094501019 → 2.8043699563; 59,728 parameters; reload logit delta 0.0.
-- Context preview benchmark: candidate has 158,848 parameters; 2,048-token context; 1,918.195 ms child-process latency; 366,608 KiB peak RSS; 1 observation and 1 belief included; 2 sensitive and 1 unverified records omitted; no budget omission.
+- Synthetic supervised task run: `f6a05623-2b71-42a6-9698-6e70caeb8145`.
+- Synthetic admission: `be4e9d24-de03-4a2c-87e6-bf914a955cd2`.
+- Supervised candidate validation loss: 31.7071990967 → 12.6854559779; held-out loss 12.6691893339.
+- Candidate checkpoint SHA-256: `0591cf5c3f8f403dad8ff55b8f67a2b9afd50d236bad1e7fae642b016f183e70`.
+- Separate 60-step synthetic smoke: held-out loss 30.6094501019 → 2.8043698967; 59,728 parameters; reload logit delta 0.0.
+- Context preview benchmark: candidate has 158,848 parameters; 2,048-token context; 1,228.613 ms child-process latency; 364,508 KiB peak RSS; 1 observation and 1 belief included; 2 sensitive and 1 unverified records omitted; no budget omission.
 
 ### Artifact integrity and quarantine
 
-- Artifact ID: `16265760985`.
-- GitHub ZIP digest: `4af3a7825094a46694f455fb6448a11b455f2ccdf850d63f69db0388d5dd37e2`.
+- Artifact ID: `16266637471`.
+- GitHub ZIP digest: `4920850f6f0b4ce1720420eee22dbda06622a4635dbc8ebcd4c9ea3162aa1f64`.
 - Downloaded ZIP SHA-256 independently recomputed: exact match.
 - ZIP contents: `aurions-admitted-candidate.pt`, `aurions-synthetic-baseline.pt`, `aurions-preview-benchmark.json`.
 - Both checkpoint payloads loaded using `torch.load(weights_only=True)`.
-- Admitted-candidate inner SHA-256: `265c3d17d810cfb7a378b7763408784ce97aeb978b8e2661f7b0254fac59e7b4`.
-- Synthetic baseline inner SHA-256: `2011b9e0138d84bb80318e5f62bf1a0e4843ede84a9a2e7e58563551a3fbefbe`.
+- Admitted-candidate inner SHA-256: `4102799d542cfaa5bd9b3b12e0a5ce9d9cc6f355d4dc07574d010bb7d9b7b281`.
+- Synthetic baseline inner SHA-256: `e5abb324a9e748b358d91ad1454b602c6c7c06adab4bfb5a704e61c222b8b4c9`.
 - Both payloads explicitly report `candidate_status=quarantined` and `activation_eligible=false`.
 - Candidate lineage explicitly records `synthetic_generation`, `test-fixture:source-one`, and `synthetic-test-terms`. The manifest and rights evidence are test fixtures/placeholders. This is not a real-corpus model, legal authorization, source admission, or permission to train on real data.
+
+### Schema migration and validation
+
+Memory migration v11 adds the persistent `capability_catalog` table used by precondition-based discovery. The canonical migration chain now contains 22 DDL files (three base schemas plus 19 additive migrations). Schema validation run 48268273819 passed on schema commit `6b057965e4993d9364915269b2f7f77048b74fab`; host-only validation, not yet tested on target Termux/Android SQLite.
 
 ## 5. Independent review / blind testing
 
 Exact-head requests have been posted:
-- PR #52 review request comment: [7545929394](https://github.com/methaneex-oss/AURIONS/pull/52#issuecomment-7545929394)
-- Issue #51 retarget request: [7545930270](https://github.com/methaneex-oss/AURIONS/issues/51#issuecomment-7545930270)
+- PR #52 review request comment: [7546445791](https://github.com/methaneex-oss/AURIONS/pull/52#issuecomment-7546445791)
+- Issue #51 retarget request: [7546446784](https://github.com/methaneex-oss/AURIONS/issues/51#issuecomment-7546446784)
 
-Target SHA in both requests: `bc95ea5c1cc79453d3788af6e2e0e96bf24b6b2a`.
+Target SHA in both requests: `d2f6d572b76e2f8eba8f187357ecc90b6ab8e1cf`.
 
 At checkpoint time, no Independent Reviewer verdict or Blind Fresh Tester verdict has been received for this SHA. Requests target the code/test SHA above; the documentation checkpoint commit is a subsequent documentation-only change. Requests are not verdicts. Do not claim independent clearance.
 
