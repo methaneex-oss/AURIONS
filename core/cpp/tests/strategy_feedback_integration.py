@@ -3,6 +3,8 @@
 
 import json
 import pathlib
+import sqlite3
+import uuid
 import subprocess
 import sys
 import tempfile
@@ -188,6 +190,58 @@ def main() -> int:
         assert transferred_after_private_attempts["selection_basis"] == "public_transfer_ucb1"
         assert transferred_after_private_attempts["transferred_trials"] == 1
         assert transferred_after_private_attempts["local_trials"] == 0
+
+        # Legacy/unattributed public outcomes from the pre-contract schema
+        # must not influence either local selection or cross-route transfer.
+        legacy_prediction = uuid.uuid4()
+        legacy_evaluation = uuid.uuid4()
+        with sqlite3.connect(db) as connection:
+            connection.execute(
+                """INSERT INTO predictions(
+                       prediction_id,subject_ref,expected_outcome_json,
+                       evaluation_criteria_json,horizon_end_ms,created_at_ms,status
+                   ) VALUES(?,?,?,?,NULL,1,'evaluated')""",
+                (
+                    legacy_prediction.bytes,
+                    "strategy-selection",
+                    json.dumps({
+                        "kind": "strategy_success",
+                        "context_ref": "cognition-chat-v1:public:legacy-source",
+                        "strategy_ref": "strategy:legacy",
+                        "success_probability": 0.99,
+                    }),
+                    json.dumps({"metric": "binary_success"}),
+                ),
+            )
+            connection.execute(
+                """INSERT INTO prediction_evaluations(
+                       evaluation_id,prediction_id,observed_outcome_ref,result,
+                       evaluator,evaluated_at_ms,details_json
+                   ) VALUES(?,?,?,'correct','legacy_caller',1,?)""",
+                (
+                    legacy_evaluation.bytes,
+                    legacy_prediction.bytes,
+                    "experience:" + str(uuid.uuid4()),
+                    json.dumps({
+                        "outcome": "success",
+                        "source_type": "evaluation",
+                        "provenance_ref": "evaluation:unlinked",
+                        "sensitivity": 0,
+                    }),
+                ),
+            )
+        legacy_local = json.loads(run(
+            executable, "strategy", "choose", db,
+            "cognition-chat-v1:public:legacy-source", "strategy:legacy",
+        ))
+        assert legacy_local["selection_basis"] == "untried"
+        assert legacy_local["trials"] == 0
+        legacy_transfer = json.loads(run(
+            executable, "strategy", "choose", db,
+            "cognition-chat-v1:public:legacy-destination", "strategy:legacy",
+        ))
+        assert legacy_transfer["selection_basis"] == "untried"
+        assert legacy_transfer["transferred_trials"] == 0
 
     return 0
 
