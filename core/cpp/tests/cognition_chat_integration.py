@@ -603,6 +603,52 @@ def main():
             ("strategy:clarify_or_abstain", "builtin:clarify_or_abstain", 0, 1),
         ]
 
+        # Public-only capabilities are excluded from private decisions and
+        # become discoverable only on public inputs. The custom entry uses an
+        # existing allowlisted executor; the registry cannot inject code.
+        capability_scope_database = root / "capability-scope.sqlite3"
+        with sqlite3.connect(capability_scope_database) as connection:
+            connection.execute(
+                """CREATE TABLE capability_catalog (
+                  capability_ref TEXT PRIMARY KEY,
+                  description TEXT NOT NULL,
+                  executor_ref TEXT NOT NULL,
+                  execution_kind TEXT NOT NULL CHECK(execution_kind='provider_instruction'),
+                  privacy_scope TEXT NOT NULL CHECK(privacy_scope IN ('any','public_only')),
+                  minimum_evidence INTEGER NOT NULL CHECK(minimum_evidence BETWEEN 0 AND 1000),
+                  active INTEGER NOT NULL CHECK(active IN (0,1)),
+                  created_at_ms INTEGER NOT NULL
+                ) STRICT"""
+            )
+            connection.execute(
+                """INSERT INTO capability_catalog
+                (capability_ref,description,executor_ref,execution_kind,privacy_scope,
+                 minimum_evidence,active,created_at_ms)
+                VALUES (?,?,?,?,?,?,?,?)""",
+                ("strategy:00_public_only_probe",
+                 "Public-only capability used to verify sensitivity gating.",
+                 "builtin:clarify_or_abstain", "provider_instruction",
+                 "public_only", 0, 1, 1),
+            )
+        private_scope_result = invoke(
+            executable, capability_scope_database, fake_python, module_root, config,
+            "Evaluate the best response strategy for this case.", sensitivity=2,
+        )
+        assert private_scope_result.returncode == 0, private_scope_result.stderr
+        private_scope_payload = json.loads(private_scope_result.stdout)
+        assert private_scope_payload["capability_discovery_count"] == 1
+        assert private_scope_payload["selected_capability_ref"] == "strategy:clarify_or_abstain"
+
+        public_scope_result = invoke(
+            executable, capability_scope_database, fake_python, module_root, config,
+            "Evaluate the best response strategy for this case.", sensitivity=0,
+        )
+        assert public_scope_result.returncode == 0, public_scope_result.stderr
+        public_scope_payload = json.loads(public_scope_result.stdout)
+        assert public_scope_payload["capability_discovery_count"] == 2
+        assert public_scope_payload["selected_capability_ref"] == "strategy:00_public_only_probe"
+        assert public_scope_payload["capability_executor_ref"] == "builtin:clarify_or_abstain"
+
         # Machine-readable evidence summary is emitted into the CTest log.
         print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps({
             "scenario": "integrated_cognition_chat_feedback_restart_v1",
@@ -642,13 +688,19 @@ def main():
                 "selection_basis": reverse_third_result["strategy_selection_basis"],
             },
             "process_restart_between_decisions": True,
+            "capability_privacy_scope_control": {
+                "private_discovery_count": private_scope_payload["capability_discovery_count"],
+                "private_selected": private_scope_payload["selected_capability_ref"],
+                "public_discovery_count": public_scope_payload["capability_discovery_count"],
+                "public_selected": public_scope_payload["selected_capability_ref"],
+            },
             "provider_model": first_cycle_result["configured_model_ref"],
             "limitations": [
                 "deterministic fake provider; validates orchestration, not model quality",
                 "fixture oracle derives labels from observed responses; real-world evaluator calibration is not established",
                 "production feedback still accepts explicit labels; autonomous outcome evaluation is not implemented",
                 "only aggregate public strategy outcomes transfer across routes; private evidence/content never transfers",
-                "generic capability discovery and cross-environment skill execution remain unproven",
+                "semantic/intent-conditioned discovery, dynamic registration, generic tool invocation, and cross-environment skill execution remain unproven",
             ],
         }, sort_keys=True))
 
