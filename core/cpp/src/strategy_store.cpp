@@ -217,7 +217,8 @@ StrategyStats read_stats(sqlite3* db, const std::string& context,
               count(*)
             FROM predictions p
             JOIN prediction_evaluations e ON e.prediction_id=p.prediction_id
-            WHERE p.status='evaluated'
+            WHERE p.subject_ref='strategy-selection'
+              AND p.status='evaluated'
               AND e.evaluator='caller_classified'
               AND json_extract(p.expected_outcome_json,'$.context_ref')
                     LIKE 'cognition-chat-v1:public:%'
