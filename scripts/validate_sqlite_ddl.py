@@ -1409,9 +1409,10 @@ def main() -> int:
     test_events()
     test_governance()
     print(
-        f"PASS: all three SQLite stores and twenty-one ordered DDL files executed; "
+        f"PASS: all three SQLite stores and twenty-two ordered DDL files executed; "
         f"SQLite {sqlite3.sqlite_version}; FK/integrity checks passed; "
-        "memory v4 interaction/objective, v8 model-lineage/pointer, v9 dataset-rights and v10 selective-sync persistence invariants; "
+        "memory v4 interaction/objective, v8 model-lineage/pointer, v9 dataset-rights, "
+        "v10 selective-sync and v11 capability-catalog invariants; "
         "event v3/v4/v5/v6 saga/outbox invariants; and governance v2/v3/v4/v5 approval, source-authorization and append-only revocation invariants passed."
     )
     print(
