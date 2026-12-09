@@ -2255,6 +2255,15 @@ int run_cognition_chat(int argc, char** argv) {
         }
     }
 
+    std::ostringstream runtime_capability_refs_builder;
+    runtime_capability_refs_builder << "[";
+    for (std::size_t i = 0; i < runtime_capabilities.size(); ++i) {
+        if (i != 0) runtime_capability_refs_builder << ",";
+        runtime_capability_refs_builder << json_quote(runtime_capabilities[i].capability_ref);
+    }
+    runtime_capability_refs_builder << "]";
+    const std::string runtime_capability_refs_json = runtime_capability_refs_builder.str();
+
     std::ostringstream decision;
     decision << "{\"kind\":\"cognitive_decision_trace\","
              << "\"schema_version\":\"aurions.cognitive-decision.v2\","
@@ -2275,6 +2284,8 @@ int run_cognition_chat(int argc, char** argv) {
              << "\"capability_executor_ref\":\"" << json_escape(selected_capability->executor_ref) << "\","
              << "\"capability_execution_kind\":\"" << json_escape(selected_capability->execution_kind) << "\","
              << "\"capability_discovery_count\":" << discovered_capabilities.size() << ","
+             << "\"runtime_capability_discovery_count\":" << runtime_capabilities.size() << ","
+             << "\"runtime_capability_refs\":" << runtime_capability_refs_json << ","
               << "\"interaction_capability_ref\":\"" << json_escape(capability_ref) << "\","
               << "\"interaction_capability_invocation_id\":\"" << json_escape(capability_invocation_id) << "\","
               << "\"interaction_capability_status\":\"" << json_escape(capability_status) << "\","
@@ -2338,6 +2349,8 @@ int run_cognition_chat(int argc, char** argv) {
               << "\",\"capability_executor_ref\":\"" << json_escape(selected_capability->executor_ref)
               << "\",\"capability_execution_kind\":\"" << json_escape(selected_capability->execution_kind)
               << "\",\"capability_discovery_count\":" << discovered_capabilities.size()
+              << ",\"runtime_capability_discovery_count\":" << runtime_capabilities.size()
+              << ",\"runtime_capability_refs\":" << runtime_capability_refs_json
                << ",\"interaction_capability_ref\":\"" << json_escape(capability_ref)
                << "\",\"interaction_capability_invocation_id\":\"" << json_escape(capability_invocation_id)
                << "\",\"interaction_capability_status\":\"" << json_escape(capability_status)

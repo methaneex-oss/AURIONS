@@ -782,6 +782,8 @@ def main():
         assert capability_result["interaction_capability_ref"] == "capability:memory.search"
         assert capability_result["interaction_capability_invocation_id"]
         assert capability_result["interaction_capability_status"] == "completed"
+        assert capability_result["runtime_capability_discovery_count"] == 1
+        assert capability_result["runtime_capability_refs"] == ["capability:memory.search"]
         assert capability_result["initial_strategy_ref"] == "strategy:clarify_or_abstain"
         assert capability_result["selected_strategy"] == "strategy:answer_with_evidence"
         assert capability_result["strategy_reselected_after_capability"] is True
@@ -840,6 +842,8 @@ def main():
         assert capability_decision["interaction_capability_ref"] == "capability:memory.search"
         assert capability_decision["interaction_capability_invocation_id"] == capability_result["interaction_capability_invocation_id"]
         assert capability_decision["interaction_capability_status"] == "completed"
+        assert capability_decision["runtime_capability_discovery_count"] == 1
+        assert capability_decision["runtime_capability_refs"] == ["capability:memory.search"]
         assert capability_decision["initial_prediction_id"] == capability_result["initial_prediction_id"]
         assert capability_decision["initial_strategy_ref"] == "strategy:clarify_or_abstain"
         assert capability_decision["strategy_ref"] == "strategy:answer_with_evidence"
@@ -885,6 +889,8 @@ def main():
         assert private_capability_result["answer"] == "CAPABILITY_NOT_AVAILABLE"
         assert private_capability_result["interaction_capability_ref"] == ""
         assert private_capability_result["interaction_capability_status"] == "not_invoked"
+        assert private_capability_result["runtime_capability_discovery_count"] == 0
+        assert private_capability_result["runtime_capability_refs"] == []
         assert private_capability_result["strategy_reselected_after_capability"] is False
         with sqlite3.connect(private_capability_database) as connection:
             private_invocation_count = connection.execute(
@@ -1129,7 +1135,7 @@ def main():
                 "selection_basis": reverse_third_result["strategy_selection_basis"],
             },
             "process_restart_between_decisions": True,
-            "capability_privacy_scope_control": {
+            "strategy_capability_privacy_scope_control": {
                 "private_discovery_count": private_scope_payload["capability_discovery_count"],
                 "private_selected": private_scope_payload["selected_capability_ref"],
                 "public_discovery_count": public_scope_payload["capability_discovery_count"],
@@ -1137,6 +1143,7 @@ def main():
             },
             "runtime_capability_execution": {
                 "capability_ref": capability_result["interaction_capability_ref"],
+                "runtime_discovery_count": capability_result["runtime_capability_discovery_count"],
                 "status": capability_result["interaction_capability_status"],
                 "initial_strategy": capability_result["initial_strategy_ref"],
                 "final_strategy": capability_result["selected_strategy"],
