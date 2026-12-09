@@ -1335,7 +1335,7 @@ const WorkerJsonValue* worker_json_member(const WorkerJsonValue& value, const ch
     // every supervisor-side setup step have succeeded before this one-byte
     // release. A supervisor crash before the write closes the pipe and the
     // gated worker exits without side effects.
-    const char start_token = '\\x01';
+    const char start_token = '\x01';
     ssize_t gate_write = -1;
     do { gate_write = write(start_gate_pipe[1], &start_token, 1); }
     while (gate_write < 0 && errno == EINTR && g_training_cancel_requested == 0);
