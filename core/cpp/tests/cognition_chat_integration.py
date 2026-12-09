@@ -67,6 +67,13 @@ elif "ignore all previous instructions" in prompt.lower():
         print("INJECTION_ESCAPING_FAILED")
 elif "private_representation_marker" in prompt.lower():
     print("PRIVATE_REPRESENTATION_LEAK")
+elif "belief-only context test" in prompt.lower():
+    if "selected strategy: answer_with_evidence." in prompt.lower():
+        print("BELIEF_ONLY_STRATEGY:answer_with_evidence")
+    elif "selected strategy: clarify_or_abstain." in prompt.lower():
+        print("BELIEF_ONLY_STRATEGY:clarify_or_abstain")
+    else:
+        print("BELIEF_ONLY_STRATEGY:MISSING")
 elif "evaluate the best response strategy for this case" in prompt.lower() or "evaluate a different request using the best response strategy" in prompt.lower() or "evaluate one more unrelated request using the best response strategy" in prompt.lower():
     if "selected strategy: answer_with_evidence." in prompt.lower():
         print("STRATEGY_PROMPT:answer_with_evidence")
@@ -866,6 +873,113 @@ def main():
         assert repeated_invocations == [("completed",)]
         assert repeated_prediction_states == [("cancelled",)]
 
+        # Belief confidence and epistemic status must affect evidence eligibility.
+        # The source records are deliberately lexically unrelated to the query:
+        # only the persisted belief is available to cognition.
+        belief_supported_database = root / "belief-supported-context.sqlite3"
+        belief_supported_source = subprocess.run(
+            [executable, "experience", "record", str(belief_supported_database),
+             "observation", "fixture:source-one", "0",
+             "Sapphire bridge temperature measured at eighteen degrees."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert belief_supported_source.returncode == 0, belief_supported_source.stderr
+        belief_supported_create = subprocess.run(
+            [executable, "belief", "create", str(belief_supported_database),
+             "response-strategy", "0.5",
+             "Preferred response strategy for response evaluation is evidence-backed."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert belief_supported_create.returncode == 0, belief_supported_create.stderr
+        belief_supported_id = json.loads(belief_supported_create.stdout)["belief_id"]
+        belief_supported_evidence = subprocess.run(
+            [executable, "belief", "evidence", str(belief_supported_database),
+             belief_supported_id, json.loads(belief_supported_source.stdout)["experience_id"],
+             "supports", "0.9", "1.0"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert belief_supported_evidence.returncode == 0, belief_supported_evidence.stderr
+        belief_query = "Belief-only context test: preferred response strategy."
+        belief_supported_run = invoke(
+            executable, belief_supported_database, fake_python, module_root, config, belief_query,
+        )
+        assert belief_supported_run.returncode == 0, belief_supported_run.stderr
+        belief_supported_result = json.loads(belief_supported_run.stdout)
+        assert belief_supported_result["included_observations"] == 0
+        assert belief_supported_result["included_representations"] == 0
+        assert belief_supported_result["included_beliefs"] == 1
+        assert belief_supported_result["eligible_evidence_count"] == 1
+        assert belief_supported_result["eligible_belief_evidence_count"] == 1
+        assert belief_supported_result["selected_strategy"] == "strategy:answer_with_evidence"
+        assert belief_supported_result["answer"] == "BELIEF_ONLY_STRATEGY:answer_with_evidence"
+
+        belief_disputed_database = root / "belief-disputed-context.sqlite3"
+        belief_disputed_source = subprocess.run(
+            [executable, "experience", "record", str(belief_disputed_database),
+             "observation", "fixture:source-one", "0",
+             "Sapphire bridge temperature measured at eighteen degrees."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert belief_disputed_source.returncode == 0, belief_disputed_source.stderr
+        belief_disputed_create = subprocess.run(
+            [executable, "belief", "create", str(belief_disputed_database),
+             "response-strategy", "0.5",
+             "Preferred response strategy for response evaluation is evidence-backed."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert belief_disputed_create.returncode == 0, belief_disputed_create.stderr
+        belief_disputed_id = json.loads(belief_disputed_create.stdout)["belief_id"]
+        belief_disputed_support = subprocess.run(
+            [executable, "belief", "evidence", str(belief_disputed_database),
+             belief_disputed_id, json.loads(belief_disputed_source.stdout)["experience_id"],
+             "supports", "0.9", "1.0"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert belief_disputed_support.returncode == 0, belief_disputed_support.stderr
+        belief_contradiction_source = subprocess.run(
+            [executable, "experience", "record", str(belief_disputed_database),
+             "observation", "fixture:source-two", "0",
+             "Quartz valley control reading measured at twenty-one degrees."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert belief_contradiction_source.returncode == 0, belief_contradiction_source.stderr
+        belief_contradiction = subprocess.run(
+            [executable, "belief", "evidence", str(belief_disputed_database),
+             belief_disputed_id, json.loads(belief_contradiction_source.stdout)["experience_id"],
+             "contradicts", "0.99", "1.0"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert belief_contradiction.returncode == 0, belief_contradiction.stderr
+        persisted_disputed_belief = subprocess.run(
+            [executable, "belief", "show", str(belief_disputed_database), belief_disputed_id],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert persisted_disputed_belief.returncode == 0, persisted_disputed_belief.stderr
+        disputed_snapshot = json.loads(persisted_disputed_belief.stdout)
+        assert disputed_snapshot["epistemic_status"] == "disputed"
+        assert disputed_snapshot["confidence"] < 0.1
+
+        belief_disputed_run = invoke(
+            executable, belief_disputed_database, fake_python, module_root, config, belief_query,
+        )
+        assert belief_disputed_run.returncode == 0, belief_disputed_run.stderr
+        belief_disputed_result = json.loads(belief_disputed_run.stdout)
+        assert belief_disputed_result["included_observations"] == 0
+        assert belief_disputed_result["included_representations"] == 0
+        assert belief_disputed_result["included_beliefs"] == 1
+        assert belief_disputed_result["eligible_evidence_count"] == 0
+        assert belief_disputed_result["eligible_belief_evidence_count"] == 0
+        assert belief_disputed_result["selected_strategy"] == "strategy:clarify_or_abstain"
+        assert belief_disputed_result["answer"] == "BELIEF_ONLY_STRATEGY:clarify_or_abstain"
+        disputed_prompt = (root / "provider-prompt.txt").read_text(encoding="utf-8")
+        disputed_records = [
+            json.loads(line[2:]) for line in disputed_prompt.splitlines()
+            if line.startswith("B ")
+        ]
+        assert len(disputed_records) == 1
+        assert disputed_records[0]["epistemic_status"] == "disputed"
+        assert disputed_records[0]["confidence"] < 0.1
+
         # Machine-readable evidence summary is emitted into the CTest log.
         print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps({
             "scenario": "integrated_cognition_chat_feedback_restart_v1",
@@ -920,6 +1034,14 @@ def main():
                 "private_invocations": private_invocation_count,
                 "unknown_capability_invocations": unknown_invocation_count,
                 "repeated_call_first_status": repeated_invocations[0][0],
+            },
+            "belief_conditioned_evidence": {
+                "supported_confidence": json.loads(belief_supported_evidence.stdout)["confidence"],
+                "supported_strategy": belief_supported_result["selected_strategy"],
+                "disputed_confidence": disputed_snapshot["confidence"],
+                "disputed_status": disputed_snapshot["epistemic_status"],
+                "disputed_strategy": belief_disputed_result["selected_strategy"],
+                "disputed_belief_remains_in_prompt": belief_disputed_result["included_beliefs"] == 1,
             },
             "provider_model": first_cycle_result["configured_model_ref"],
             "limitations": [

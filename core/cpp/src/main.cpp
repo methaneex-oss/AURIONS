@@ -1808,6 +1808,8 @@ struct IncludedBeliefRevision {
     std::string belief_id;
     int revision{};
     std::string evidence_source_ref;
+    double confidence{};
+    std::string epistemic_status;
 };
 
 struct CognitionPreviewPrompt {
@@ -1905,7 +1907,9 @@ CognitionPreviewPrompt build_cognition_preview_prompt(
                 << ",\"proposition\":" << json_quote(belief.proposition) << "}\n";
         if (append(section.str())) {
             ++result.included_beliefs;
-            result.included_belief_revisions.push_back(IncludedBeliefRevision{belief.id, current.number, current.evidence_source_ref});
+            result.included_belief_revisions.push_back(IncludedBeliefRevision{
+                belief.id, current.number, current.evidence_source_ref,
+                current.confidence, current.epistemic_status});
         }
         else ++result.omitted_budget;
     }
@@ -2008,10 +2012,19 @@ int run_cognition_chat(int argc, char** argv) {
     constexpr std::size_t kMaxStrategyInstructionBytes = 2048;
     const auto eligibility_prompt = build_cognition_preview_prompt(
         query, memory, relevant_beliefs, kMaxStrategyInstructionBytes);
+    const std::size_t eligible_belief_evidence_count = static_cast<std::size_t>(
+        std::count_if(
+            eligibility_prompt.included_belief_revisions.begin(),
+            eligibility_prompt.included_belief_revisions.end(),
+            [](const IncludedBeliefRevision& belief) {
+                return belief.confidence >= 0.65 &&
+                    (belief.epistemic_status == "supported" ||
+                     belief.epistemic_status == "consolidated");
+            }));
     const std::size_t available_evidence =
         eligibility_prompt.included_observations +
         eligibility_prompt.included_representations +
-        eligibility_prompt.included_beliefs;
+        eligible_belief_evidence_count;
     const auto discovered_capabilities = strategies.discover_capabilities(
         available_evidence, sensitivity);
     std::vector<std::string> candidate_capabilities;
@@ -2219,6 +2232,8 @@ int run_cognition_chat(int argc, char** argv) {
               << "\"interaction_capability_invocation_id\":\"" << json_escape(capability_invocation_id) << "\","
               << "\"interaction_capability_status\":\"" << json_escape(capability_status) << "\","
              << "\"capability_evidence_precondition_count\":" << selected_capability->minimum_evidence << ","
+             << "\"eligible_evidence_count\":" << available_evidence << ","
+             << "\"eligible_belief_evidence_count\":" << eligible_belief_evidence_count << ","
              << "\"posterior_success_probability\":" << std::setprecision(17)
              << choice.posterior_success_probability
              << ",\"selection_basis\":\"" << choice.selection_basis << "\","
@@ -2249,7 +2264,9 @@ int run_cognition_chat(int argc, char** argv) {
         const auto& included = prompt.included_belief_revisions[i];
         decision << "{\"belief_id\":\"" << json_escape(included.belief_id)
                  << "\",\"revision\":" << included.revision
-                 << ",\"evidence_source_ref\":\"" << json_escape(included.evidence_source_ref) << "\"}";
+                 << ",\"evidence_source_ref\":\"" << json_escape(included.evidence_source_ref)
+                 << "\",\"confidence\":" << std::setprecision(17) << included.confidence
+                 << ",\"epistemic_status\":\"" << json_escape(included.epistemic_status) << "\"}";
     }
     decision << "]}";
     std::ostringstream uncertainty;
@@ -2277,7 +2294,9 @@ int run_cognition_chat(int argc, char** argv) {
                << ",\"interaction_capability_ref\":\"" << json_escape(capability_ref)
                << "\",\"interaction_capability_invocation_id\":\"" << json_escape(capability_invocation_id)
                << "\",\"interaction_capability_status\":\"" << json_escape(capability_status)
-              << "\",\"strategy_posterior\":" << std::setprecision(17)
+              << "\",\"eligible_evidence_count\":" << available_evidence
+              << ",\"eligible_belief_evidence_count\":" << eligible_belief_evidence_count
+              << ",\"strategy_posterior\":" << std::setprecision(17)
               << choice.posterior_success_probability
               << ",\"strategy_selection_basis\":\"" << choice.selection_basis
               << "\",\"strategy_local_successes\":" << choice.local_successes
