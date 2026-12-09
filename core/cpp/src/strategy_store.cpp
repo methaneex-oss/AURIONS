@@ -183,6 +183,16 @@ StrategyStats read_stats(sqlite3* db, const std::string& context,
             WHERE json_extract(p.expected_outcome_json,'$.context_ref')=?1
               AND json_extract(p.expected_outcome_json,'$.strategy_ref')=?2
               AND json_extract(e.details_json,'$.outcome') IN ('success','failure')
+              AND json_extract(e.details_json,'$.sensitivity')=0
+              AND json_extract(e.details_json,'$.source_type')
+                    IN ('strategy_feedback','strategy_evaluation')
+              AND json_extract(e.details_json,'$.provenance_ref') =
+                    'prediction:' || lower(
+                      substr(hex(p.prediction_id),1,8)||'-'||
+                      substr(hex(p.prediction_id),9,4)||'-'||
+                      substr(hex(p.prediction_id),13,4)||'-'||
+                      substr(hex(p.prediction_id),17,4)||'-'||
+                      substr(hex(p.prediction_id),21,12))
         )sql");
         bind_text(db, query.get(), 1, context);
         bind_text(db, query.get(), 2, strategy);
@@ -209,6 +219,15 @@ StrategyStats read_stats(sqlite3* db, const std::string& context,
               AND json_extract(p.expected_outcome_json,'$.strategy_ref')=?2
               AND json_extract(e.details_json,'$.outcome') IN ('success','failure')
               AND json_extract(e.details_json,'$.sensitivity')=0
+              AND json_extract(e.details_json,'$.source_type')
+                    IN ('strategy_feedback','strategy_evaluation')
+              AND json_extract(e.details_json,'$.provenance_ref') =
+                    'prediction:' || lower(
+                      substr(hex(p.prediction_id),1,8)||'-'||
+                      substr(hex(p.prediction_id),9,4)||'-'||
+                      substr(hex(p.prediction_id),13,4)||'-'||
+                      substr(hex(p.prediction_id),17,4)||'-'||
+                      substr(hex(p.prediction_id),21,12))
         )sql");
         bind_text(db, query.get(), 1, context);
         bind_text(db, query.get(), 2, strategy);
