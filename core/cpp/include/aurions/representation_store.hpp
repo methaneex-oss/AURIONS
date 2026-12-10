@@ -21,6 +21,11 @@ struct Representation {
     std::int64_t created_at_ms{};
 };
 
+struct RepresentationMatch {
+    Representation representation;
+    double relevance{};
+};
+
 // Stores modality-neutral, provenance-linked representations. It never
 // interprets representation content or upgrades it into verified knowledge.
 class RepresentationStore final {
@@ -43,6 +48,10 @@ public:
     [[nodiscard]] std::optional<Representation> get(const std::string& id) const;
     [[nodiscard]] std::vector<Representation> list_for_experience(
         const std::string& experience_id,
+        std::size_t limit = 20) const;
+    // Bounded lexical search over representation type, method and structured JSON.
+    [[nodiscard]] std::vector<RepresentationMatch> search(
+        const std::string& query,
         std::size_t limit = 20) const;
 
 private:

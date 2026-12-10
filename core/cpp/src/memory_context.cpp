@@ -1,5 +1,6 @@
 #include "aurions/memory_context.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <utility>
@@ -41,6 +42,11 @@ namespace {
 MemoryContextBuilder::MemoryContextBuilder(const ExperienceStore& store) noexcept
     : store_(store) {}
 
+MemoryContextBuilder::MemoryContextBuilder(
+    const ExperienceStore& store,
+    const RepresentationStore& representations) noexcept
+    : store_(store), representations_(&representations) {}
+
 MemoryContext MemoryContextBuilder::build(
     const std::string& query,
     std::size_t max_items,
@@ -52,7 +58,33 @@ MemoryContext MemoryContextBuilder::build(
         throw std::invalid_argument("memory context max_bytes must be between 256 and 65536");
     }
 
-    const auto candidates = store_.search(query, 100);
+    auto candidates = store_.search(query, 100);
+    if (representations_ != nullptr) {
+        // A query may match a structured interpretation even when the original
+        // experience's prose contains none of the query terms. Retrieve the
+        // source experience, preserve its provenance, and rank the match below
+        // an equally strong direct experience-text match.
+        for (const auto& match : representations_->search(query, 100)) {
+            const auto existing = std::find_if(
+                candidates.begin(), candidates.end(), [&](const auto& candidate) {
+                    return candidate.experience.id == match.representation.experience_id;
+                });
+            const double representation_relevance = match.relevance * 0.85;
+            if (existing != candidates.end()) {
+                existing->relevance = std::max(existing->relevance, representation_relevance);
+                continue;
+            }
+            const auto source = store_.get(match.representation.experience_id);
+            if (source) candidates.push_back(ExperienceMatch{*source, representation_relevance});
+        }
+        std::sort(candidates.begin(), candidates.end(), [](const auto& left, const auto& right) {
+            if (left.relevance != right.relevance) return left.relevance > right.relevance;
+            if (left.experience.recorded_at_ms != right.experience.recorded_at_ms)
+                return left.experience.recorded_at_ms > right.experience.recorded_at_ms;
+            return left.experience.id < right.experience.id;
+        });
+        if (candidates.size() > 100) candidates.resize(100);
+    }
     MemoryContext context;
     context.query = query;
     context.assembled_at_ms = current_time_ms();
@@ -64,15 +96,43 @@ MemoryContext MemoryContextBuilder::build(
 
     for (const auto& candidate : candidates) {
         if (context.evidence.size() >= max_items) break;
-        const std::size_t item_bytes = estimate_item_bytes(candidate.experience);
-        if (item_bytes > max_bytes || context.payload_bytes > max_bytes - item_bytes) {
+        const std::size_t experience_bytes = estimate_item_bytes(candidate.experience);
+        if (experience_bytes > max_bytes ||
+            context.payload_bytes > max_bytes - experience_bytes) {
             ++context.omitted_count;
             continue;
         }
-        context.payload_bytes += item_bytes;
-        context.evidence.push_back(MemoryContextItem{
-            candidate.experience, candidate.relevance, item_bytes
-        });
+
+        MemoryContextItem item;
+        item.experience = candidate.experience;
+        item.relevance = candidate.relevance;
+        item.estimated_bytes = experience_bytes;
+        context.payload_bytes += experience_bytes;
+
+        // Representations remain interpretations linked to their source
+        // experience. They are retrieved only through that source record,
+        // never promoted to independent or verified observations.
+        if (representations_ != nullptr) {
+            const auto available = representations_->list_for_experience(
+                candidate.experience.id, 8);
+            for (const auto& representation : available) {
+                const std::size_t representation_bytes =
+                    json_escaped_size(representation.id) +
+                    json_escaped_size(representation.representation_type) +
+                    json_escaped_size(representation.content_json) +
+                    json_escaped_size(representation.method) +
+                    json_escaped_size(representation.uncertainty_json) + 192;
+                if (representation_bytes > max_bytes ||
+                    context.payload_bytes > max_bytes - representation_bytes) {
+                    ++context.omitted_representation_count;
+                    continue;
+                }
+                context.payload_bytes += representation_bytes;
+                item.estimated_bytes += representation_bytes;
+                item.representations.push_back(representation);
+            }
+        }
+        context.evidence.push_back(std::move(item));
     }
 
     context.omitted_count += candidates.size() -

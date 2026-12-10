@@ -33,6 +33,8 @@ class FakeArtifactRef:
 
 @dataclass
 class FakeTrainingResult:
+    candidate_status: str
+    activation_eligible: bool
     initial_validation_loss: float
     final_validation_loss: float
     held_out_loss: float
@@ -43,6 +45,8 @@ def test_training_worker_performs_admission_before_training_and_emits_json(capsy
     admission = _admission_fixture()
     store = object()
     result = FakeTrainingResult(
+        candidate_status="quarantined",
+        activation_eligible=False,
         initial_validation_loss=5.0,
         final_validation_loss=4.0,
         held_out_loss=4.5,
@@ -97,7 +101,12 @@ def test_training_worker_performs_admission_before_training_and_emits_json(capsy
     assert callable(train_kwargs["admission_revalidator"])
 
     output = json.loads(capsys.readouterr().out)
+    assert output["schema_version"] == "aurions.training-worker-result.v1"
+    assert output["worker_job_ref"] == "worker-job:pilot-1"
+    assert output["status"] == "completed"
     assert output["admission_id"] == "admission:recorded"
+    assert output["training_result"]["candidate_status"] == "quarantined"
+    assert output["training_result"]["activation_eligible"] is False
     assert output["training_result"]["initial_validation_loss"] == 5.0
     assert output["training_result"]["checkpoint"]["sha256"] == "a" * 64
 
@@ -224,5 +233,73 @@ def test_training_worker_stops_before_recording_or_training_when_admission_fails
         else:
             raise AssertionError("training worker continued after admission failure")
 
+    record.assert_not_called()
+    train.assert_not_called()
+
+    
+def test_worker_start_gate_accepts_only_the_valid_release_byte():
+    import os
+
+    read_fd, write_fd = os.pipe()
+    try:
+        assert os.write(write_fd, b"\x01") == 1
+    finally:
+        os.close(write_fd)
+    with patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}):
+        training_worker._await_supervisor_start_gate()
+
+
+def test_worker_start_gate_rejects_an_invalid_release_byte():
+    import os
+
+    read_fd, write_fd = os.pipe()
+    try:
+        assert os.write(write_fd, b"\x02") == 1
+    finally:
+        os.close(write_fd)
+    with patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}):
+        try:
+            training_worker._await_supervisor_start_gate()
+        except SystemExit as error:
+            assert str(error) == "training worker start gate closed before durable process registration"
+        else:
+            raise AssertionError("training worker accepted an invalid start-gate token")
+
+
+def test_worker_start_gate_treats_pipe_eof_as_closed():
+    import os
+
+    read_fd, write_fd = os.pipe()
+    os.close(write_fd)
+    with patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}):
+        try:
+            training_worker._await_supervisor_start_gate()
+        except SystemExit as error:
+            assert str(error) == "training worker start gate closed before durable process registration"
+        else:
+            raise AssertionError("training worker continued after start-gate EOF")
+
+
+def test_training_worker_main_has_no_admission_side_effect_before_gate():
+    import os
+
+    read_fd, write_fd = os.pipe()
+    os.close(write_fd)
+    admit = Mock()
+    record = Mock()
+    train = Mock()
+    with (
+        patch.dict(os.environ, {"AURIONS_WORKER_START_GATE_FD": str(read_fd)}),
+        patch.object(training_worker, "admit_dataset", admit),
+        patch.object(training_worker, "record_admission_decision", record),
+        patch.object(training_worker, "train_admitted_dataset", train),
+    ):
+        try:
+            training_worker.main()
+        except SystemExit as error:
+            assert str(error) == "training worker start gate closed before durable process registration"
+        else:
+            raise AssertionError("training worker parsed arguments before rejecting a closed gate")
+    admit.assert_not_called()
     record.assert_not_called()
     train.assert_not_called()

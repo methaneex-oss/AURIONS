@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import tempfile
@@ -109,6 +110,7 @@ class ProviderRuntimeTests(unittest.TestCase):
             {"base_url": "https://user:pass@example.test", "model": "m"},
             {"base_url": "https://example.test/v1?token=x", "model": "m"},
             {"base_url": "https://example.test", "model": "m", "extra": "ignored"},
+            {"base_url": "https://example.test", "model": "x" * 1025},
         ]
         for config in invalid_configs:
             self.path.write_text(json.dumps(config), encoding="utf-8")
@@ -188,6 +190,26 @@ class ProviderRuntimeTests(unittest.TestCase):
             mocked_chat.assert_called_once()
             self.assertEqual(mocked_chat.call_args.args[1], "private prompt from pipe")
             stdout.write.assert_called()
+
+    def test_cli_reports_configured_model_identity_only_when_requested(self):
+        with patch("sys.argv", [
+            "aurions-provider", "--config", str(self.path), "--route", "cloud",
+            "--report-model", "--stdin",
+        ]), patch("sys.stdin") as stdin, \
+             patch("aurions_ml.provider_runtime.chat", return_value="model response"), \
+             patch("sys.stdout") as stdout:
+            stdin.isatty.return_value = False
+            stdin.read.return_value = "safe test prompt"
+            self.assertEqual(main(), 0)
+            rendered = "".join(
+                call.args[0] for call in stdout.write.call_args_list if call.args
+            )
+            self.assertEqual(
+                rendered,
+                "AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:746573742d6d6f64656c\n"
+                "AURIONS_PROVIDER_PROMPT_SHA256:" + hashlib.sha256(b"safe test prompt").hexdigest() + "\n"
+                "model response\n",
+            )
 
     def test_cli_rejects_oversized_stdin_before_network(self):
         with patch("sys.argv", ["aurions-provider", "--config", str(self.path), "--route", "cloud", "--stdin"]), \

@@ -16,6 +16,8 @@ endif()
 
 add_library(aurions_core
     core/cpp/src/belief_store.cpp
+    core/cpp/src/capability_runtime.cpp
+    core/cpp/src/goal_store.cpp
     core/cpp/src/experience_store.cpp
     core/cpp/src/inference_adapter.cpp
     core/cpp/src/memory_context.cpp
@@ -42,6 +44,22 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 if(BUILD_TESTING)
+    add_executable(aurions.capability_runtime.integration
+        core/cpp/tests/capability_runtime_integration.cpp
+    )
+    target_link_libraries(aurions.capability_runtime.integration PRIVATE aurions_core)
+    add_test(
+        NAME aurions.capability_runtime.provenance
+        COMMAND $<TARGET_FILE:aurions.capability_runtime.integration>
+    )
+    add_executable(aurions.goal_store.integration
+        core/cpp/tests/goal_store_integration.cpp
+    )
+    target_link_libraries(aurions.goal_store.integration PRIVATE aurions_core)
+    add_test(
+        NAME aurions.goal_store.valuation
+        COMMAND $<TARGET_FILE:aurions.goal_store.integration>
+    )
     add_executable(aurions.task_run.integration
         core/cpp/tests/task_run_store_integration.cpp
     )
@@ -106,6 +124,12 @@ if(BUILD_TESTING)
             $<TARGET_FILE:aurions>
     )
     add_test(
+        NAME aurions.cognition.persistent_learning_cycle
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/cognitive_persistence_integration.py
+            $<TARGET_FILE:aurions>
+    )
+    add_test(
         NAME aurions.inference.process_preview
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/inference_adapter_integration.py
@@ -127,6 +151,12 @@ if(BUILD_TESTING)
         NAME aurions.cognition.provider_check
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/provider_check_integration.py
+            $<TARGET_FILE:aurions>
+    )
+    add_test(
+        NAME aurions.training.worker_supervision
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/tests/training_worker_supervisor_integration.py
             $<TARGET_FILE:aurions>
     )
 endif()

@@ -1,6 +1,6 @@
 """Configurable OpenAI-compatible local/hosted model inference (stdlib only)."""
 from __future__ import annotations
-import argparse, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, hashlib, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 class ProviderConfigurationError(ValueError): pass
@@ -14,6 +14,7 @@ def load_config(path: Path, *, route: str | None = None):
     if not {"base_url","model"}<=raw.keys(): raise ProviderConfigurationError("config requires base_url and model")
     url,model=raw["base_url"],raw["model"]
     if not isinstance(url,str) or not isinstance(model,str) or not url.strip() or not model.strip(): raise ProviderConfigurationError("base_url and model must be non-empty strings")
+    if len(model.encode("utf-8")) > 1024: raise ProviderConfigurationError("configured model identity exceeds 1024 UTF-8 bytes")
     if any(ord(c)<32 for c in url+model): raise ProviderConfigurationError("control characters are forbidden")
     parsed=urllib.parse.urlsplit(url)
     if parsed.scheme not in {"https","http"} or not parsed.hostname or parsed.username or parsed.password: raise ProviderConfigurationError("base_url must be valid HTTP(S) without embedded credentials")
@@ -130,9 +131,11 @@ def main():
     prompt_source.add_argument("--prompt",help="prompt text (visible in process arguments)")
     prompt_source.add_argument("--stdin",action="store_true",help="read prompt from standard input")
     p.add_argument("--check", action="store_true", help="validate configuration and credential availability without a network request")
+    p.add_argument("--report-model", action="store_true",
+                   help="prefix successful output with the configured model identity for the parent process")
     a=p.parse_args()
-    if a.check and (a.stdin or a.prompt is not None):
-        p.error("--check cannot be combined with --prompt or --stdin")
+    if a.check and (a.stdin or a.prompt is not None or a.report_model):
+        p.error("--check cannot be combined with --prompt, --stdin or --report-model")
     if a.check:
         try:
             config = load_config(a.config, route=a.route)
@@ -163,10 +166,17 @@ def main():
             return 1
     else:
         prompt=a.prompt
-    try: output=chat(load_config(a.config, route=a.route),prompt)
+    prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    try:
+        config = load_config(a.config, route=a.route)
+        output = chat(config, prompt)
     except (ProviderConfigurationError,RuntimeError,ValueError) as e:
         print("AURIONS_PROVIDER_ERROR:" + provider_error_code(e), flush=True)
         print("aurions-provider: " + str(e), file=sys.stderr)
         return 1
-    print(output); return 0
+    if a.report_model:
+        print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:" + config["model"].encode("utf-8").hex())
+        print("AURIONS_PROVIDER_PROMPT_SHA256:" + prompt_sha256)
+    print(output)
+    return 0
 if __name__=="__main__": raise SystemExit(main())

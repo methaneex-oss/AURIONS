@@ -6,10 +6,12 @@
 #include <array>
 #include <cctype>
 #include <unordered_set>
+#include <unordered_map>
 #include <vector>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -178,25 +180,53 @@ private:
     return pattern;
 }
 
-[[nodiscard]] double score_experience(
+[[nodiscard]] [[nodiscard]] std::vector<std::string> document_terms(std::string_view text) {
+    std::vector<std::string> tokens;
+    std::string current;
+    for (const unsigned char ch : text) {
+        if (std::isalnum(ch)) {
+            current.push_back(static_cast<char>(ch < 128 ? std::tolower(ch) : ch));
+        } else if (!current.empty()) {
+            if (current.size() >= 2) tokens.push_back(std::move(current));
+            current.clear();
+        }
+    }
+    if (current.size() >= 2) tokens.push_back(std::move(current));
+    return tokens;
+}
+
+[[nodiscard]] double bm25_score(
     const Experience& experience,
-    const std::vector<std::string>& terms) {
-    const std::string content = ascii_lower(experience.content);
+    const std::vector<std::string>& terms,
+    const std::vector<std::string>& document,
+    const std::unordered_map<std::string, std::size_t>& document_frequency,
+    std::size_t document_count,
+    double average_document_length) {
+    constexpr double k1 = 1.2;
+    constexpr double b = 0.75;
+    const double length = static_cast<double>(document.size());
+    const double average_length = std::max(1.0, average_document_length);
     const std::string source = ascii_lower(experience.source_type);
     const std::string provenance = ascii_lower(experience.provenance_ref);
     double score = 0.0;
     for (const auto& term : terms) {
-        const auto content_at = content.find(term);
-        const auto source_at = source.find(term);
-        const auto provenance_at = provenance.find(term);
-        if (content_at != std::string::npos) {
-            score += 3.0;
-            std::size_t position = content_at;
-            while ((position = content.find(term, position + term.size())) != std::string::npos) {
-                score += 0.25;
-            }
-        } else if (source_at != std::string::npos || provenance_at != std::string::npos) {
-            score += 1.0;
+        const auto frequency = static_cast<std::size_t>(
+            std::count(document.begin(), document.end(), term));
+        if (frequency != 0) {
+            const auto found = document_frequency.find(term);
+            const double df = found == document_frequency.end()
+                ? 0.0 : static_cast<double>(found->second);
+            const double count = static_cast<double>(document_count);
+            const double inverse_frequency = std::log(
+                1.0 + (count - df + 0.5) / (df + 0.5));
+            const double tf = static_cast<double>(frequency);
+            const double normalization = tf + k1 * (1.0 - b + b * length / average_length);
+            score += inverse_frequency * (tf * (k1 + 1.0) / normalization);
+        } else if (source.find(term) != std::string::npos ||
+                   provenance.find(term) != std::string::npos) {
+            // Metadata can help locate an experience, but it is weaker than
+            // an actual content match and never substitutes for evidence text.
+            score += 0.05;
         }
     }
     return score;
@@ -446,12 +476,12 @@ std::vector<ExperienceMatch> ExperienceStore::search(
         }
     }
 
-    std::vector<ExperienceMatch> matches;
+    std::vector<Experience> candidates;
     for (;;) {
         const int result = sqlite3_step(statement.get());
         if (result == SQLITE_DONE) break;
         check_sqlite(result, db_, "search experiences");
-        Experience experience{
+        candidates.push_back(Experience{
             column_id(statement.get(), 0),
             column_text(statement.get(), 1),
             column_text(statement.get(), 2),
@@ -459,11 +489,35 @@ std::vector<ExperienceMatch> ExperienceStore::search(
             sqlite3_column_int64(statement.get(), 4),
             sqlite3_column_int64(statement.get(), 5),
             sqlite3_column_int(statement.get(), 6)
-        };
-        const double relevance = score_experience(experience, terms);
-        if (relevance > 0.0) {
-            matches.push_back(ExperienceMatch{std::move(experience), relevance});
+        });
+    }
+
+    // BM25 ranks the bounded lexical candidate set by term rarity, frequency
+    // and document length. It remains lexical retrieval, not semantic matching.
+    std::vector<std::vector<std::string>> tokenized;
+    tokenized.reserve(candidates.size());
+    std::unordered_map<std::string, std::size_t> document_frequency;
+    std::size_t total_document_tokens = 0;
+    for (const auto& candidate : candidates) {
+        tokenized.push_back(document_terms(candidate.content));
+        const auto& tokens = tokenized.back();
+        total_document_tokens += tokens.size();
+        for (const auto& term : terms) {
+            if (std::find(tokens.begin(), tokens.end(), term) != tokens.end())
+                ++document_frequency[term];
         }
+    }
+    const double average_document_length = candidates.empty() ? 1.0 :
+        static_cast<double>(total_document_tokens) / static_cast<double>(candidates.size());
+
+    std::vector<ExperienceMatch> matches;
+    matches.reserve(candidates.size());
+    for (std::size_t index = 0; index < candidates.size(); ++index) {
+        const double relevance = bm25_score(
+            candidates[index], terms, tokenized[index], document_frequency,
+            candidates.size(), average_document_length);
+        if (relevance > 0.0)
+            matches.push_back(ExperienceMatch{std::move(candidates[index]), relevance});
     }
 
     std::sort(matches.begin(), matches.end(),
