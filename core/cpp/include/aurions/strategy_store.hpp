@@ -3,12 +3,28 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
 struct sqlite3;
 
 namespace aurions {
+
+struct StrategyUtilityProfile {
+    std::string strategy_ref;
+    double success_value{};
+    double failure_cost{};
+    double resource_cost{};
+};
+
+struct StrategyGoalContext {
+    std::string goal_id;
+    int revision{};
+    double priority{};
+    double attention_score{};
+    std::vector<StrategyUtilityProfile> utility_profiles;
+};
 
 struct StrategyChoice {
     std::string prediction_id;
@@ -25,6 +41,11 @@ struct StrategyChoice {
     std::int64_t transferred_successes{};
     std::int64_t transferred_trials{};
     std::string selection_basis;
+    std::string goal_id;
+    int goal_revision{};
+    double goal_priority{};
+    double goal_attention_score{};
+    double goal_expected_utility{};
 };
 
 struct StrategyCapability {
@@ -61,7 +82,8 @@ public:
 
     [[nodiscard]] StrategyChoice choose(
         const std::string& context_ref,
-        std::vector<std::string> strategy_refs);
+        std::vector<std::string> strategy_refs,
+        const std::optional<StrategyGoalContext>& goal_context = std::nullopt);
 
     [[nodiscard]] StrategyOutcome record_outcome(
         const std::string& prediction_id,

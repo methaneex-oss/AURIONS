@@ -389,7 +389,8 @@ std::vector<StrategyCapability> StrategyStore::discover_capabilities(
 
 StrategyChoice StrategyStore::choose(
     const std::string& context_ref,
-    std::vector<std::string> strategy_refs) {
+    std::vector<std::string> strategy_refs,
+    const std::optional<StrategyGoalContext>& goal_context) {
     validate_ref(context_ref, "context reference");
     if (strategy_refs.empty() || strategy_refs.size() > 50)
         throw std::invalid_argument("provide between 1 and 50 candidate strategies");
@@ -411,36 +412,69 @@ StrategyChoice StrategyStore::choose(
         any_transferred_trials = any_transferred_trials || stats.back().transferred_trials > 0;
     }
 
+    const bool use_goal = goal_context.has_value() &&
+        goal_context->priority > 0.0 && goal_context->priority <= 1.0 &&
+        goal_context->attention_score > 0.0 && goal_context->attention_score <= 1.0 &&
+        !goal_context->utility_profiles.empty();
+    std::vector<double> expected_utilities(stats.size(), 0.0);
     auto selected = stats.end();
-    for (auto it = stats.begin(); it != stats.end(); ++it) {
-        if (it->trials == 0) {
-            selected = it;
-            break; // deterministic initial exploration of unseen alternatives
-        }
-    }
-
     std::string basis = "untried";
-    if (selected == stats.end()) {
-        basis = any_transferred_trials
-            ? (any_local_trials ? "ucb1_with_public_transfer" : "public_transfer_ucb1")
-            : "ucb1";
+    if (use_goal) {
         const double log_total = std::log(static_cast<double>(
-            std::max<std::int64_t>(1, total_trials)));
-        selected = stats.begin();
-        selected->score = selected->posterior +
-            std::sqrt(2.0 * log_total / static_cast<double>(selected->trials));
-        for (auto it = std::next(stats.begin()); it != stats.end(); ++it) {
-            it->score = it->posterior +
-                std::sqrt(2.0 * log_total / static_cast<double>(it->trials));
-            if (it->score > selected->score + 1e-12) selected = it;
+            std::max<std::int64_t>(1, total_trials) + 1));
+        for (std::size_t index = 0; index < stats.size(); ++index) {
+            const auto profile = std::find_if(
+                goal_context->utility_profiles.begin(), goal_context->utility_profiles.end(),
+                [&](const StrategyUtilityProfile& candidate) {
+                    return candidate.strategy_ref == stats[index].strategy_ref;
+                });
+            if (profile != goal_context->utility_profiles.end()) {
+                expected_utilities[index] =
+                    stats[index].posterior * profile->success_value -
+                    (1.0 - stats[index].posterior) * profile->failure_cost -
+                    profile->resource_cost;
+            }
+            const double exploration = std::sqrt(
+                2.0 * log_total /
+                static_cast<double>(std::max<std::int64_t>(1, stats[index].trials)));
+            stats[index].score = stats[index].posterior + exploration +
+                goal_context->attention_score * expected_utilities[index];
+            if (selected == stats.end() || stats[index].score > selected->score + 1e-12)
+                selected = stats.begin() + static_cast<std::ptrdiff_t>(index);
         }
+        basis = any_transferred_trials
+            ? "goal_weighted_ucb1_with_public_transfer"
+            : "goal_weighted_ucb1";
     } else {
-        selected->score = 0.0;
+        for (auto it = stats.begin(); it != stats.end(); ++it) {
+            if (it->trials == 0) {
+                selected = it;
+                break; // deterministic initial exploration of unseen alternatives
+            }
+        }
+        if (selected == stats.end()) {
+            basis = any_transferred_trials
+                ? (any_local_trials ? "ucb1_with_public_transfer" : "public_transfer_ucb1")
+                : "ucb1";
+            const double log_total = std::log(static_cast<double>(
+                std::max<std::int64_t>(1, total_trials)));
+            selected = stats.begin();
+            selected->score = selected->posterior +
+                std::sqrt(2.0 * log_total / static_cast<double>(selected->trials));
+            for (auto it = std::next(stats.begin()); it != stats.end(); ++it) {
+                it->score = it->posterior +
+                    std::sqrt(2.0 * log_total / static_cast<double>(it->trials));
+                if (it->score > selected->score + 1e-12) selected = it;
+            }
+        } else {
+            selected->score = 0.0;
+        }
     }
-
+    const auto selected_index = static_cast<std::size_t>(std::distance(stats.begin(), selected));
+    const double selected_expected_utility = expected_utilities[selected_index];
     const IdBytes prediction_bytes = make_id();
     const std::string prediction_id = format_id(prediction_bytes);
-    const std::string expected =
+    const std::string expected_prefix =
         "{\"kind\":\"strategy_success\",\"context_ref\":\"" +
         json_escape(context_ref) + "\",\"strategy_ref\":\"" +
         json_escape(selected->strategy_ref) + "\",\"success_probability\":" +
@@ -451,12 +485,28 @@ StrategyChoice StrategyStore::choose(
         std::to_string(selected->local_trials) + ",\"transferred_successes\":" +
         std::to_string(selected->transferred_successes) + ",\"transferred_trials\":" +
         std::to_string(selected->transferred_trials) + ",\"selection_score\":" +
-        std::to_string(selected->score) + ",\"selection_basis\":\"" + basis + "\"}";
-    const std::string criteria =
-        "{\"metric\":\"binary_success\",\"posterior\":\"Beta(1,1)\","
-        "\"selection_policy\":\"UCB1_with_initial_untried_exploration\","
-        "\"public_transfer_scope\":\"aggregate_public_outcomes_only\","
-        "\"strategy_policy_version\":\"public_transfer_v2\"}";
+        std::to_string(selected->score) + ",\"selection_basis\":\"" + basis + "\"";
+    std::string expected_goal_fields;
+    if (use_goal) {
+        expected_goal_fields =
+            ",\"goal_id\":\"" + json_escape(goal_context->goal_id) +
+            "\",\"goal_revision\":" + std::to_string(goal_context->revision) +
+            ",\"goal_priority\":" + std::to_string(goal_context->priority) +
+            ",\"goal_attention_score\":" + std::to_string(goal_context->attention_score) +
+            ",\"goal_expected_utility\":" + std::to_string(selected_expected_utility);
+    }
+    const std::string expected = expected_prefix + expected_goal_fields + "}";
+    const std::string criteria = use_goal
+        ? "{\"metric\":\"binary_success\",\"posterior\":\"Beta(1,1)\","
+          "\"selection_policy\":\"goal_weighted_UCB1\","
+          "\"goal_utility_formula\":\"p*success_value-(1-p)*failure_cost-resource_cost\","
+          "\"attention_weight\":\"priority_times_query_relevance\","
+          "\"public_transfer_scope\":\"aggregate_public_outcomes_only\","
+          "\"strategy_policy_version\":\"goal_utility_v1\"}"
+        : "{\"metric\":\"binary_success\",\"posterior\":\"Beta(1,1)\","
+          "\"selection_policy\":\"UCB1_with_initial_untried_exploration\","
+          "\"public_transfer_scope\":\"aggregate_public_outcomes_only\","
+          "\"strategy_policy_version\":\"public_transfer_v2\"}";
 
     Statement insert(db_, R"sql(
         INSERT INTO predictions(
@@ -475,7 +525,12 @@ StrategyChoice StrategyStore::choose(
         prediction_id, context_ref, selected->strategy_ref, selected->posterior,
         selected->score, selected->successes, selected->trials,
         selected->local_successes, selected->local_trials,
-        selected->transferred_successes, selected->transferred_trials, basis
+        selected->transferred_successes, selected->transferred_trials, basis,
+        use_goal ? goal_context->goal_id : std::string{},
+        use_goal ? goal_context->revision : 0,
+        use_goal ? goal_context->priority : 0.0,
+        use_goal ? goal_context->attention_score : 0.0,
+        selected_expected_utility
     };
 }
 
