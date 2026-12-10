@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cctype>
 #include <chrono>
 #include <cstdint>
@@ -119,6 +120,126 @@ bool json_is_valid(sqlite3* db, const std::string& value) {
     const int rc = sqlite3_step(statement.get());
     check(rc, db, "validate capability JSON");
     return sqlite3_column_int(statement.get(), 0) == 1;
+}
+
+std::string normalize_uuid_hex(std::string_view value) {
+    if (value.size() != 36) throw std::invalid_argument("capability evidence reference UUID is malformed");
+    std::string result;
+    result.reserve(32);
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(value[i]);
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (ch != '-') throw std::invalid_argument("capability evidence reference UUID is malformed");
+            continue;
+        }
+        if (!std::isxdigit(ch))
+            throw std::invalid_argument("capability evidence reference UUID is malformed");
+        result.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    if (result.size() != 32)
+        throw std::invalid_argument("capability evidence reference UUID is malformed");
+    return result;
+}
+
+void validate_evidence_refs(sqlite3* db, const std::string& refs_json) {
+    Statement root(db, "SELECT json_type(?1)");
+    bind_text(root.get(), 1, refs_json);
+    check(sqlite3_step(root.get()), db, "inspect capability evidence reference array");
+    if (column_text(root.get(), 0) != "array")
+        throw std::invalid_argument("capability evidence references must be a JSON array");
+
+    Statement entries(db, "SELECT type,value FROM json_each(?1)");
+    bind_text(entries.get(), 1, refs_json);
+    std::size_t count = 0;
+    while (true) {
+        const int rc = sqlite3_step(entries.get());
+        if (rc == SQLITE_DONE) break;
+        check(rc, db, "read capability evidence references");
+        if (++count > 128)
+            throw std::invalid_argument("capability evidence reference count exceeds 128");
+        if (column_text(entries.get(), 0) != "text")
+            throw std::invalid_argument("capability evidence reference must be a string");
+        const std::string ref = column_text(entries.get(), 1);
+        bool resolved = false;
+
+        if (ref.starts_with("experience:")) {
+            const auto id = normalize_uuid_hex(std::string_view(ref).substr(11));
+            Statement lookup(db, R"sql(
+              SELECT 1 FROM experiences
+              WHERE lower(hex(experience_id))=?1
+                AND retention_state='active' AND sensitivity=0
+            )sql");
+            bind_text(lookup.get(), 1, id);
+            const int found = sqlite3_step(lookup.get());
+            check(found, db, "resolve public capability experience reference");
+            resolved = found == SQLITE_ROW;
+        } else if (ref.starts_with("representation:")) {
+            const auto id = normalize_uuid_hex(std::string_view(ref).substr(15));
+            Statement lookup(db, R"sql(
+              SELECT 1 FROM representations r
+              JOIN experiences e ON e.experience_id=r.experience_id
+              WHERE lower(hex(r.representation_id))=?1
+                AND e.retention_state='active' AND e.sensitivity=0
+            )sql");
+            bind_text(lookup.get(), 1, id);
+            const int found = sqlite3_step(lookup.get());
+            check(found, db, "resolve public capability representation reference");
+            resolved = found == SQLITE_ROW;
+        } else if (ref.starts_with("belief:")) {
+            const auto separator = ref.rfind(':');
+            if (separator <= 7 || separator + 1 >= ref.size())
+                throw std::invalid_argument("capability belief reference is malformed");
+            const auto id = normalize_uuid_hex(std::string_view(ref).substr(7, separator - 7));
+            int revision{};
+            const auto revision_text = std::string_view(ref).substr(separator + 1);
+            const auto parsed = std::from_chars(
+                revision_text.data(), revision_text.data() + revision_text.size(), revision);
+            if (parsed.ec != std::errc{} || parsed.ptr != revision_text.data() + revision_text.size() ||
+                revision < 1)
+                throw std::invalid_argument("capability belief revision reference is malformed");
+            Statement lookup(db, R"sql(
+              SELECT 1
+              FROM beliefs b
+              JOIN knowledge_items k ON k.knowledge_id=b.knowledge_id
+              JOIN belief_revisions r ON r.belief_id=b.belief_id
+              WHERE lower(hex(b.belief_id))=?1
+                AND r.revision_number=?2
+                AND r.revision_number=(
+                  SELECT max(latest.revision_number)
+                  FROM belief_revisions latest WHERE latest.belief_id=b.belief_id
+                )
+                AND k.status='active'
+                AND EXISTS (
+                  SELECT 1
+                  FROM belief_revision_evidence x
+                  JOIN evidence_items e ON e.evidence_id=x.evidence_id
+                  JOIN experiences source ON source.experience_id=e.source_experience_id
+                  WHERE x.revision_id=r.revision_id
+                    AND source.retention_state='active' AND source.sensitivity=0
+                )
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM belief_revisions historical
+                  JOIN belief_revision_evidence x ON x.revision_id=historical.revision_id
+                  JOIN evidence_items e ON e.evidence_id=x.evidence_id
+                  LEFT JOIN experiences source ON source.experience_id=e.source_experience_id
+                  WHERE historical.belief_id=b.belief_id
+                    AND (source.experience_id IS NULL OR
+                         source.retention_state<>'active' OR source.sensitivity<>0)
+                )
+            )sql");
+            bind_text(lookup.get(), 1, id);
+            sqlite3_bind_int(lookup.get(), 2, revision);
+            const int found = sqlite3_step(lookup.get());
+            check(found, db, "resolve public capability belief revision reference");
+            resolved = found == SQLITE_ROW;
+        } else {
+            throw std::invalid_argument("capability evidence reference has an unsupported type");
+        }
+
+        if (!resolved)
+            throw std::invalid_argument("capability evidence reference does not resolve to active public owner-local evidence");
+    }
 }
 
 }  // namespace
@@ -248,6 +369,7 @@ std::string CapabilityRuntimeStore::begin_invocation(
     if (owner_ref.empty() || decision_ref.empty() || arguments_json.empty() ||
         !json_is_valid(db_, arguments_json) || !json_is_valid(db_, request_evidence_refs_json))
         throw std::invalid_argument("capability invocation identity or JSON is invalid");
+    validate_evidence_refs(db_, request_evidence_refs_json);
     Statement descriptor(db_, R"sql(
       SELECT executor_ref,privacy_scope,lifecycle_status,active
       FROM capability_descriptors WHERE capability_ref=?1
@@ -287,6 +409,7 @@ void CapabilityRuntimeStore::complete_invocation(
     const std::string& result_evidence_refs_json) {
     if (!json_is_valid(db_, result_json) || !json_is_valid(db_, result_evidence_refs_json))
         throw std::invalid_argument("capability result JSON is invalid");
+    validate_evidence_refs(db_, result_evidence_refs_json);
     Statement update(db_, R"sql(
       UPDATE capability_invocations SET status='completed',result_json=?2,
         result_evidence_refs_json=?3,completed_at_ms=?4

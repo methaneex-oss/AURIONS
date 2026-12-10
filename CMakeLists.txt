@@ -43,6 +43,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 if(BUILD_TESTING)
+    add_executable(aurions.capability_runtime.integration
+        core/cpp/tests/capability_runtime_integration.cpp
+    )
+    target_link_libraries(aurions.capability_runtime.integration PRIVATE aurions_core)
+    add_test(
+        NAME aurions.capability_runtime.provenance
+        COMMAND $<TARGET_FILE:aurions.capability_runtime.integration>
+    )
     add_executable(aurions.task_run.integration
         core/cpp/tests/task_run_store_integration.cpp
     )
