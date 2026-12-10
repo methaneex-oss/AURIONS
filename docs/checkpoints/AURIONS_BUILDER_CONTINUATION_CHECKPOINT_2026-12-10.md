@@ -1,0 +1,56 @@
+# AURIONS Builder Continuation Checkpoint — 2026-12-10
+
+Repository: `methaneex-oss/AURIONS`  
+Project Director: User  
+Project Builder: ChatGPT  
+Branch: `impl/aurions-training-worker-supervisor-20261207`  
+Exact product code/test SHA: `d72bbfe92179537268fd476b173a0d997a003575`
+
+## Live state
+
+PR #50 remains open at `63fd9fff323c8e327ba6d51f24f0f5c6f7880667`. PR #52 remains open/draft/unmerged at `d72bbfe92179537268fd476b173a0d997a003575`. The live branch and PR heads were fetched before this checkpoint; the 8 December checkpoint SHA remains historical only.
+
+## Integrated capability work
+
+The current product code integrates a bounded read-only public memory capability into the real cognition path:
+
+- `core/cpp/include/aurions/capability_runtime.hpp`
+- `core/cpp/src/capability_runtime.cpp`
+- `core/cpp/src/main.cpp`
+- `core/cpp/tests/cognition_chat_integration.py`
+
+The provider can request only a discovered, verified, public-only `capability:memory.search` descriptor with the allowlisted `builtin:memory_search` executor. The runtime persists invocation state and evidence references, retrieves bounded owner-local public memory, injects the result into a follow-up prompt, and reselects the response strategy against newly eligible evidence. The provisional prediction is cancelled and a new prediction is created after retrieval.
+
+The integration scenario proves: initial evidence count 0; capability result count 3 (one observation, one representation, one supported belief); strategy changes from `clarify_or_abstain` to `answer_with_evidence`; invocation and result references persist; private evidence is excluded; exact initial/final prompt SHA-256 values bind to captured bytes.
+
+Negative controls cover private-only data, empty search, unknown capability, and repeated invocation. The descriptor remains compiled-in, and only one safe read-only executor is implemented. Do not describe this as general open-world capability execution.
+
+## Exact-head Builder CI
+
+- C++ Core run 48284368288: SUCCESS, four configurations × 15/15 CTest = 60/60.
+- Model/training run 48284368292: SUCCESS; provider runtime, model/training, C++ cognition, synthetic worker, checkpoint reload/inference and artifact publication passed.
+- Schema validation run 48284379103: SUCCESS; 22 ordered DDL files and all three SQLite stores validated on the host.
+
+C++ job logs include the machine-readable `AURIONS_BRAIN_EVAL_JSON` output. This is Builder CI, not independent review or blind testing.
+
+## Capability-weighted assurance
+
+The revised Builder evidence matrix is `docs/evaluation/FOUNDATION_ASSURANCE_MATRIX_2026-12-10.md`: **56.4/100**. The 75% threshold is not achieved; remaining gap is 18.6 points. The matrix includes the formula, dimension weights, exact evidence, and limitations.
+
+## Independent review and blind fresh testing
+
+Issue #51 and PR #52 contain older exact-SHA requests; no independent reviewer response or blind fresh tester verdict is recorded in the live comments/reviews fetched for this continuation. New requests must target `d72bbfe92179537268fd476b173a0d997a003575`. Do not treat a request, Builder CI, or self-review as an independent verdict.
+
+## Governance
+
+Keep PR #50 and PR #52 open/unmerged. Do not deploy, activate checkpoints, admit real sources, or initiate real-corpus training. Preserve repository history and the existing PR stack.
+
+## Next bounded objectives
+
+1. Extend the integrated capability runtime only when a distinct safe capability can be executed and evaluated through the real cognition path; avoid hard-coded task-to-action proliferation.
+2. Strengthen goal valuation/attention and evidence prioritization with reproducible changed-context behavior and negative controls.
+3. Strengthen trusted outcome evaluation beyond caller-supplied labels.
+4. Evaluate transfer on held-out tasks/environments rather than only route-level aggregate strategy transfer.
+5. Obtain exact-SHA independent review and blind fresh testing; resolve findings and rerun.
+6. Run the existing Android/Termux probe on the actual target device before claiming device readiness.
+7. Keep real-corpus readiness blocked until source rights, item-level quality, contamination and canonical admission evidence are complete.
