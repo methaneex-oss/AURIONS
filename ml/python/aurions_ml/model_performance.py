@@ -100,7 +100,7 @@ class ModelPerformanceStore:
             successes, trials = history.get(model, (0, 0))
             posterior = (successes + 1.0) / (trials + 2.0)  # Beta(1,1) prior
             # UCB exploration is local to this exact task domain.
-            exploration = math.sqrt(2.0 * math.log(total_trials + 1.0) / trials) if trials else float("inf")
+            # Keep exploration meaningful without allowing a single sparse failure to dominate strong repeated evidence.\n            exploration = 0.35 * math.sqrt(2.0 * math.log(total_trials + 1.0) / trials) if trials else float("inf")
             score = posterior + exploration
             result.append(ModelScore(model, successes, trials, posterior, score))
         return sorted(result, key=lambda item: (-item.selection_score, item.model_ref))
