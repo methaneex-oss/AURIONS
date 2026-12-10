@@ -9,10 +9,18 @@ from pathlib import Path
 
 FAKE_PROVIDER = r'''#!/usr/bin/env python3
 import hashlib
+import json
 import sys
 from pathlib import Path
 prompt = sys.stdin.read()
 prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+user_query = ""
+for line in prompt.splitlines():
+    if line.startswith("USER_QUERY "):
+        try:
+            user_query = json.loads(line[len("USER_QUERY "):])
+        except json.JSONDecodeError:
+            user_query = ""
 if "--config" in sys.argv:
     config_path = Path(sys.argv[sys.argv.index("--config") + 1])
     config_path.with_name("provider-prompt.txt").write_text(prompt, encoding="utf-8")
@@ -39,7 +47,7 @@ if "simulate provider failure" in prompt.lower():
 print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:666978747572652d66616b652d70726f76696465722d7631")
 print("AURIONS_PROVIDER_PROMPT_SHA256:" + prompt_sha256)
 if "BEGIN_CAPABILITY_RESULT" in prompt:
-    if ("remember this public: aurions learning marker = cobalt river." in prompt.lower() and
+    if (user_query.lower().startswith("remember this public: aurions learning marker = cobalt river.") and
             "selected strategy: answer_with_evidence." in prompt.lower()):
         print("PUBLIC_MEMORY_WRITE_RECEIPT_CONSUMED:cobalt river")
     elif "force repeated memory capability invocation" in prompt.lower():
@@ -54,8 +62,8 @@ if "BEGIN_CAPABILITY_RESULT" in prompt:
     else:
         print("CAPABILITY_RESULT_MISSING_OR_STRATEGY_POLICY_LOST")
     raise SystemExit(0)
-if "remember this public:" in prompt.lower():
-    if "do not accept provider rewrite" in prompt.lower():
+if user_query.lower().startswith("remember this public:"):
+    if "do not accept provider rewrite" in user_query.lower():
         print("AURIONS_CAPABILITY_CALL_V1")
         print('{"type":"capability_invocation","capability_ref":"capability:memory.remember.public","arguments":{"query":"Remember this public: provider substituted this text."}}')
     elif "AURIONS_AVAILABLE_CAPABILITY:capability:memory.remember.public" in prompt:
@@ -64,7 +72,7 @@ if "remember this public:" in prompt.lower():
     else:
         print("PUBLIC_MEMORY_WRITE_NOT_AVAILABLE")
     raise SystemExit(0)
-if "what is the aurions learning marker" in prompt.lower():
+if user_query.lower().startswith("what is the aurions learning marker"):
     if ("cobalt river" in prompt.lower() and
             "selected strategy: answer_with_evidence." in prompt.lower()):
         print("PERSISTED_MEMORY_USED:cobalt river")
@@ -1354,12 +1362,17 @@ def main():
         assert restart_memory_result["answer"] == "PERSISTED_MEMORY_USED:cobalt river", json.dumps(restart_debug)
         assert restart_memory_result["included_observations"] >= 1, json.dumps(restart_debug)
         assert restart_memory_result["initial_strategy_ref"] == "strategy:answer_with_evidence", json.dumps(restart_debug)
+        assert restart_memory_result["runtime_capability_discovery_count"] == 0
+        assert restart_memory_result["interaction_capability_status"] == "not_invoked"
         assert restart_debug["prompt_contains_fact"], json.dumps(restart_debug)
         assert restart_debug["prompt_contains_query"], json.dumps(restart_debug)
         assert restart_debug["prompt_contains_stored_experience_id"], json.dumps(restart_debug)
         with sqlite3.connect(public_memory_database) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM experiences WHERE source_type='explicit_public_memory'"
+            ).fetchone()[0] == 1
+            assert connection.execute(
+                "SELECT count(*) FROM capability_invocations"
             ).fetchone()[0] == 1
 
         # A private-context request cannot discover or execute the public write.
