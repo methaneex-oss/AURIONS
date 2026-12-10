@@ -70,6 +70,35 @@ private:
     sqlite3_stmt* stmt_{};
 };
 
+class Transaction final {
+public:
+    explicit Transaction(sqlite3* db) : db_(db) {
+        char* error = nullptr;
+        const int rc = sqlite3_exec(db_, "BEGIN IMMEDIATE", nullptr, nullptr, &error);
+        if (rc != SQLITE_OK) {
+            const std::string message = error ? error : sqlite3_errmsg(db_);
+            sqlite3_free(error);
+            throw std::runtime_error("begin capability transaction: " + message);
+        }
+    }
+    ~Transaction() {
+        if (!committed_) sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    void commit() {
+        char* error = nullptr;
+        const int rc = sqlite3_exec(db_, "COMMIT", nullptr, nullptr, &error);
+        if (rc != SQLITE_OK) {
+            const std::string message = error ? error : sqlite3_errmsg(db_);
+            sqlite3_free(error);
+            throw std::runtime_error("commit capability transaction: " + message);
+        }
+        committed_ = true;
+    }
+private:
+    sqlite3* db_{};
+    bool committed_{};
+};
+
 void bind_text(sqlite3_stmt* stmt, int index, const std::string& value) {
     if (sqlite3_bind_text(stmt, index, value.c_str(), static_cast<int>(value.size()), SQLITE_TRANSIENT) != SQLITE_OK)
         throw std::runtime_error("could not bind capability text");
@@ -366,9 +395,11 @@ std::string CapabilityRuntimeStore::begin_invocation(
     const std::string& arguments_json,
     const std::string& request_evidence_refs_json,
     int sensitivity) {
-    if (owner_ref.empty() || decision_ref.empty() || arguments_json.empty() ||
-        !json_is_valid(db_, arguments_json) || !json_is_valid(db_, request_evidence_refs_json))
-        throw std::invalid_argument("capability invocation identity or JSON is invalid");
+    if (owner_ref.empty() || decision_ref.empty() || arguments_json.empty())
+        throw std::invalid_argument("capability invocation identity is invalid");
+    Transaction transaction(db_);
+    if (!json_is_valid(db_, arguments_json) || !json_is_valid(db_, request_evidence_refs_json))
+        throw std::invalid_argument("capability invocation JSON is invalid");
     validate_evidence_refs(db_, request_evidence_refs_json);
     Statement descriptor(db_, R"sql(
       SELECT executor_ref,privacy_scope,lifecycle_status,active
@@ -400,6 +431,7 @@ std::string CapabilityRuntimeStore::begin_invocation(
     bind_text(insert.get(), 6, request_evidence_refs_json);
     sqlite3_bind_int64(insert.get(), 7, now_ms());
     check(sqlite3_step(insert.get()), db_, "begin capability invocation");
+    transaction.commit();
     return id;
 }
 
@@ -407,6 +439,7 @@ void CapabilityRuntimeStore::complete_invocation(
     const std::string& invocation_id,
     const std::string& result_json,
     const std::string& result_evidence_refs_json) {
+    Transaction transaction(db_);
     if (!json_is_valid(db_, result_json) || !json_is_valid(db_, result_evidence_refs_json))
         throw std::invalid_argument("capability result JSON is invalid");
     validate_evidence_refs(db_, result_evidence_refs_json);
@@ -421,6 +454,7 @@ void CapabilityRuntimeStore::complete_invocation(
     sqlite3_bind_int64(update.get(), 4, now_ms());
     check(sqlite3_step(update.get()), db_, "complete capability invocation");
     if (sqlite3_changes(db_) != 1) throw std::runtime_error("capability invocation was not in running state");
+    transaction.commit();
 }
 
 void CapabilityRuntimeStore::fail_invocation(const std::string& invocation_id, const std::string& error_code) {
