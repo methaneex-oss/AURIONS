@@ -54,3 +54,37 @@ Keep PR #50 and PR #52 open/unmerged. Do not deploy, activate checkpoints, admit
 5. Obtain exact-SHA independent review and blind fresh testing; resolve findings and rerun.
 6. Run the existing Android/Termux probe on the actual target device before claiming device readiness.
 7. Keep real-corpus readiness blocked until source rights, item-level quality, contamination and canonical admission evidence are complete.
+
+
+## Continuation update — 10 December 2026, product/test SHA `169fa36e741a93fbf0f6040cee057880f608ffe5`
+
+### Exact live state
+
+- PR #50 remains open/unmerged at `63fd9fff323c8e327ba6d51f24f0f5c6f7880667`.
+- PR #52 product code/test head: `169fa36e741a93fbf0f6040cee057880f608ffe5`; branch remains open/draft/unmerged.
+- No merge, deployment, checkpoint activation, real-source admission or real-corpus training was performed.
+
+### New integrated goal valuation
+
+- Added persistent goal identity and immutable revisions with validated strategy utility profiles.
+- Real cognition orchestration in `core/cpp/src/main.cpp` retrieves query-relevant active goals and supplies their attention/utility context to `StrategyStore::choose`.
+- Goal valuation uses empirical success posterior, success value, failure cost, resource cost and goal attention. The selected goal ID/revision, attention and expected utility are written into the prediction and decision trace.
+- Added direct store regression coverage and an end-to-end cognition test. In the actual CLI path, a risk-averse revision 1 selects clarification; after a separate-process revision 2 changes the utility profile, the next cognition decision selects answer-with-evidence. An unrelated query gets no goal; the revision persists across another process restart.
+
+### Exact-head Builder CI
+
+- C++ Core [48515489590](https://github.com/methaneex-oss/AURIONS/actions/runs/48515489590): **SUCCESS**, 4 configurations × 17/17 CTest = 68/68. Goal attention/valuation/revision/persistence assertions passed in all four configurations.
+- Schema validation [48515502678](https://github.com/methaneex-oss/AURIONS/actions/runs/48515502678): **SUCCESS**.
+- Model/training [48515489771](https://github.com/methaneex-oss/AURIONS/actions/runs/48515489771): at checkpoint authoring, provider runtime, model/training validation, C++ cognition build and admitted-candidate preview had passed; supervised synthetic worker/training and artifact steps were still in progress.
+
+### Updated evidence assessment
+
+The 14-dimension Builder matrix is `docs/evaluation/FOUNDATION_ASSURANCE_MATRIX_2026-12-10.md`: **57.9/100**. This exceeds the current 25% minimum evidence milestone. It is not independent assurance. The earlier 75% stretch target remains unachieved. Independent Reviewer and Blind Fresh Tester verdicts remain absent for the current exact product/test SHA; Builder CI must not be relabelled as independent verification.
+
+### Training and dataset readiness
+
+Real-corpus training remains blocked. Synthetic worker execution does not authorize or establish real-source rights, item-level quality, contamination clearance, or canonical real-data admission. The synthetic candidate remains quarantined and non-activatable; no checkpoint activation was performed.
+
+### Next bounded objective
+
+Strengthen multi-goal arbitration and context-sensitive valuation beyond the current lexical goal match and two-policy utility profile; then strengthen trusted outcome evaluation from observable receipts rather than caller-classified labels. Continue held-out transfer tests and obtain exact-SHA independent review/blind fresh testing. Preserve PR stacking and all Director authority boundaries.
