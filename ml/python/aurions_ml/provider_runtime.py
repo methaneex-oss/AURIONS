@@ -48,10 +48,11 @@ def load_config(path: Path, *, route: str | None = None):
             raise ProviderConfigurationError("model_selection requires 2 to 32 candidate model identities")
         if any(not isinstance(candidate, str) or not candidate.strip() or len(candidate.encode("utf-8")) > 1024 or any(ord(c) < 32 for c in candidate) for candidate in candidates):
             raise ProviderConfigurationError("model_selection candidates must be bounded non-empty model identities")
-        if len(set(candidates)) != len(candidates) or model.strip() not in candidates:
+        candidate_refs = [candidate.strip() for candidate in candidates]
+        if len(set(candidate_refs)) != len(candidate_refs) or model.strip() not in candidate_refs:
             raise ProviderConfigurationError("model_selection candidates must be unique and include the default model")
         selection = {"task_domain": domain.strip(), "database_path": database_path,
-                     "candidates": [candidate.strip() for candidate in candidates]}
+                     "candidates": candidate_refs}
     return {"base_url":url.rstrip("/"),"model":model.strip(),"api_key_env":key_env,"timeout_seconds":timeout,"total_timeout_seconds":total_timeout,"max_tokens":tokens,"max_retries":retries,"retry_backoff_seconds":backoff,"model_selection":selection}
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
