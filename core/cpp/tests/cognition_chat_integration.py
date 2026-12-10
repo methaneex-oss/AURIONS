@@ -39,7 +39,10 @@ if "simulate provider failure" in prompt.lower():
 print("AURIONS_PROVIDER_CONFIGURED_MODEL_HEX:666978747572652d66616b652d70726f76696465722d7631")
 print("AURIONS_PROVIDER_PROMPT_SHA256:" + prompt_sha256)
 if "BEGIN_CAPABILITY_RESULT" in prompt:
-    if "force repeated memory capability invocation" in prompt.lower():
+    if ("remember this public: aurions learning marker = cobalt river." in prompt.lower() and
+            "selected strategy: answer_with_evidence." in prompt.lower()):
+        print("PUBLIC_MEMORY_WRITE_RECEIPT_CONSUMED:cobalt river")
+    elif "force repeated memory capability invocation" in prompt.lower():
         print("AURIONS_CAPABILITY_CALL_V1")
         print('{"type":"capability_invocation","capability_ref":"capability:memory.search","arguments":{"query":"amber telescope"}}')
     elif ("no-such-marker" in prompt.lower() and
@@ -50,6 +53,23 @@ if "BEGIN_CAPABILITY_RESULT" in prompt:
         print("CAPABILITY_RESULT_USED:amber telescope")
     else:
         print("CAPABILITY_RESULT_MISSING_OR_STRATEGY_POLICY_LOST")
+    raise SystemExit(0)
+if "remember this public:" in prompt.lower():
+    if "do not accept provider rewrite" in prompt.lower():
+        print("AURIONS_CAPABILITY_CALL_V1")
+        print('{"type":"capability_invocation","capability_ref":"capability:memory.remember.public","arguments":{"query":"Remember this public: provider substituted this text."}}')
+    elif "AURIONS_AVAILABLE_CAPABILITY:capability:memory.remember.public" in prompt:
+        print("AURIONS_CAPABILITY_CALL_V1")
+        print('{"type":"capability_invocation","capability_ref":"capability:memory.remember.public","arguments":{"query":"Remember this public: AURIONS learning marker = cobalt river."}}')
+    else:
+        print("PUBLIC_MEMORY_WRITE_NOT_AVAILABLE")
+    raise SystemExit(0)
+if "what is the aurions learning marker" in prompt.lower():
+    if ("cobalt river" in prompt.lower() and
+            "selected strategy: answer_with_evidence." in prompt.lower()):
+        print("PERSISTED_MEMORY_USED:cobalt river")
+    else:
+        print("PERSISTED_MEMORY_MISSING")
     raise SystemExit(0)
 if "force empty memory capability invocation" in prompt.lower():
     if "AURIONS_AVAILABLE_CAPABILITY:capability:memory.search" in prompt:
@@ -1266,6 +1286,100 @@ def main():
                 "semantic/intent-conditioned discovery, dynamic registration, generic tool invocation, and cross-environment skill execution remain unproven",
             ],
         }, sort_keys=True))
+
+        # Explicit public-memory write followed by a separate-process read.
+        # The provider must pass the exact original user query; the C++ executor
+        # independently enforces the directive and sensitivity boundary.
+        public_memory_database = root / "explicit-public-memory.sqlite3"
+        remember_query = "Remember this public: AURIONS learning marker = cobalt river."
+        remember_run = invoke(
+            executable, public_memory_database, fake_python, module_root, config,
+            remember_query,
+        )
+        assert remember_run.returncode == 0, remember_run.stderr
+        remember_result = json.loads(remember_run.stdout)
+        assert remember_result["answer"] == "PUBLIC_MEMORY_WRITE_RECEIPT_CONSUMED:cobalt river"
+        assert remember_result["interaction_capability_ref"] == "capability:memory.remember.public"
+        assert remember_result["interaction_capability_status"] == "completed"
+        assert remember_result["runtime_capability_refs"] == ["capability:memory.remember.public"]
+        assert remember_result["initial_eligible_evidence_count"] == 0
+        assert remember_result["capability_result_evidence_count"] == 1
+        assert remember_result["initial_strategy_ref"] == "strategy:clarify_or_abstain"
+        assert remember_result["selected_strategy"] == "strategy:answer_with_evidence"
+        assert remember_result["strategy_reselected_after_capability"] is True
+        with sqlite3.connect(public_memory_database) as connection:
+            stored_rows = connection.execute(
+                """SELECT experience_id,content,sensitivity,retention_state
+                   FROM experiences WHERE source_type='explicit_public_memory'"""
+            ).fetchall()
+            remember_invocation = connection.execute(
+                """SELECT capability_ref,status,arguments_json,result_json,
+                          result_evidence_refs_json
+                   FROM capability_invocations WHERE invocation_id=?""",
+                (remember_result["interaction_capability_invocation_id"],),
+            ).fetchone()
+        assert len(stored_rows) == 1
+        stored_id_hex, stored_content, stored_sensitivity, stored_state = stored_rows[0]
+        stored_id = stored_id_hex.hex()
+        assert stored_content == remember_query
+        assert stored_sensitivity == 0 and stored_state == "active"
+        assert remember_invocation is not None
+        assert remember_invocation[0] == "capability:memory.remember.public"
+        assert remember_invocation[1] == "completed"
+        assert json.loads(remember_invocation[2]) == {"query": remember_query}
+        remember_receipt = json.loads(remember_invocation[3])
+        assert remember_receipt["stored_experience_id"].replace("-", "").lower() == stored_id
+        assert any(ref == "experience:" + remember_receipt["stored_experience_id"]
+                   for ref in json.loads(remember_invocation[4]))
+
+        # A second C++ process, using the same SQLite database, must retrieve
+        # the exact experience and change its strategy from the persisted fact.
+        restart_memory_run = invoke(
+            executable, public_memory_database, fake_python, module_root, config,
+            "What is the AURIONS learning marker?",
+        )
+        assert restart_memory_run.returncode == 0, restart_memory_run.stderr
+        restart_memory_result = json.loads(restart_memory_run.stdout)
+        assert restart_memory_result["answer"] == "PERSISTED_MEMORY_USED:cobalt river"
+        assert restart_memory_result["included_observations"] >= 1
+        assert restart_memory_result["initial_strategy_ref"] == "strategy:answer_with_evidence"
+        restart_prompt = (root / "provider-prompt-initial.txt").read_text(encoding="utf-8")
+        assert "cobalt river" in restart_prompt.lower()
+        assert remember_receipt["stored_experience_id"].replace("-", "").lower() in stored_id
+
+        # A private-context request cannot discover or execute the public write.
+        private_write_database = root / "private-public-memory-write.sqlite3"
+        private_write_run = invoke(
+            executable, private_write_database, fake_python, module_root, config,
+            "Remember this public: PRIVATE_MARKER_MUST_NOT_BE_STORED.", sensitivity=1,
+        )
+        assert private_write_run.returncode == 0, private_write_run.stderr
+        private_write_result = json.loads(private_write_run.stdout)
+        assert private_write_result["answer"] == "PUBLIC_MEMORY_WRITE_NOT_AVAILABLE"
+        assert private_write_result["runtime_capability_discovery_count"] == 0
+        with sqlite3.connect(private_write_database) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM capability_invocations"
+            ).fetchone()[0] == 0
+            assert connection.execute(
+                "SELECT count(*) FROM experiences WHERE source_type='explicit_public_memory'"
+            ).fetchone()[0] == 0
+
+        # A provider cannot rewrite the content of an explicitly authorized write.
+        altered_write_database = root / "altered-public-memory-write.sqlite3"
+        altered_write_run = invoke(
+            executable, altered_write_database, fake_python, module_root, config,
+            "Remember this public: do not accept provider rewrite.",
+        )
+        assert altered_write_run.returncode != 0
+        assert "requires the exact user query" in altered_write_run.stderr
+        with sqlite3.connect(altered_write_database) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM capability_invocations"
+            ).fetchone()[0] == 0
+            assert connection.execute(
+                "SELECT count(*) FROM experiences WHERE source_type='explicit_public_memory'"
+            ).fetchone()[0] == 0
 
         private_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(database),
