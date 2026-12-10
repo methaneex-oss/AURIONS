@@ -39,8 +39,9 @@ class ModelPerformanceStore:
 
     def __init__(self, database_path: str | Path):
         self.path = str(database_path)
-        if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        if self.path == ":memory:":
+            raise ValueError("model performance requires a persistent SQLite database")
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS model_outcomes (
