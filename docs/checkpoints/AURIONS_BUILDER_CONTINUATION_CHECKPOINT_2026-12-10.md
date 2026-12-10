@@ -75,13 +75,20 @@ Keep PR #50 and PR #52 open/unmerged. Do not deploy, activate checkpoints, admit
 
 - C++ Core [48515489590](https://github.com/methaneex-oss/AURIONS/actions/runs/48515489590): **SUCCESS**, 4 configurations × 17/17 CTest = 68/68. Goal attention/valuation/revision/persistence assertions passed in all four configurations.
 - Schema validation [48515502678](https://github.com/methaneex-oss/AURIONS/actions/runs/48515502678): **SUCCESS**.
-- Model/training [48515489771](https://github.com/methaneex-oss/AURIONS/actions/runs/48515489771): at checkpoint authoring, provider runtime, model/training validation, C++ cognition build and admitted-candidate preview had passed; supervised synthetic worker/training and artifact steps were still in progress.
+- Model/training [48515489771](https://github.com/methaneex-oss/AURIONS/actions/runs/48515489771): **SUCCESS**. Provider runtime 20 passed + 19 subtests; Python suite 188 passed + 22 subtests; C++ 17/17; real supervisor→Python worker→synthetic admission/training→checkpoint→local inference; quarantined artifact published.
 
 ### Updated evidence assessment
 
 The 14-dimension Builder matrix is `docs/evaluation/FOUNDATION_ASSURANCE_MATRIX_2026-12-10.md`: **57.9/100**. This exceeds the current 25% minimum evidence milestone. It is not independent assurance. The earlier 75% stretch target remains unachieved. Independent Reviewer and Blind Fresh Tester verdicts remain absent for the current exact product/test SHA; Builder CI must not be relabelled as independent verification.
 
 ### Training and dataset readiness
+
+- Supervised synthetic task run `708d9409-515c-442f-8eeb-a2fd0744faf7`; admission `7651aa94-7b72-4356-94a1-e0650d1fde86`; checkpoint SHA-256 `b0e456f9f02339652f8f0095f95f25a9094dfafa38e4d0b80433575fff432e13`.
+- Validation loss: `31.7071990967` → `12.6854559779`; held-out loss `12.6691893339`.
+- Separate 60-step synthetic smoke: held-out loss `30.6094501019` → `2.8043698967`; reload logit delta `0.0`.
+- Artifact `16389760991`; ZIP SHA-256 independently recomputed and matched GitHub metadata: `92ba3c671e6df2a6f726b717a59cf06bc16895dad9e46bae262395d5dac1a32b`.
+- Candidate payload SHA-256 `5cddbd1c128e187ca1c612dd5267b5a0cf2e3929349860023e302bc41d84a268`; baseline payload SHA-256 `e5abb324a9e748b358d91ad1454b602c6c7c06adab4bfb5a704e61c222b8b4c9`.
+- Both checkpoint payloads loaded using `torch.load(weights_only=True)` and report `candidate_status=quarantined`, `activation_eligible=false`.
 
 Real-corpus training remains blocked. Synthetic worker execution does not authorize or establish real-source rights, item-level quality, contamination clearance, or canonical real-data admission. The synthetic candidate remains quarantined and non-activatable; no checkpoint activation was performed.
 
