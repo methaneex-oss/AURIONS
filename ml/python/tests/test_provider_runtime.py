@@ -405,6 +405,11 @@ class ProviderRuntimeTests(unittest.TestCase):
         self.path.write_text(json.dumps(base), encoding="utf-8")
         with self.assertRaisesRegex(ProviderConfigurationError, "include the default"):
             load_config(self.path, route="cloud")
+        base["model_selection"]["candidates"] = ["model-a", "model-b"]
+        base["model_selection"]["database_path"] = ":memory:"
+        self.path.write_text(json.dumps(base), encoding="utf-8")
+        with self.assertRaisesRegex(ProviderConfigurationError, "persistent"):
+            load_config(self.path, route="cloud")
 
 
 if __name__ == "__main__":
