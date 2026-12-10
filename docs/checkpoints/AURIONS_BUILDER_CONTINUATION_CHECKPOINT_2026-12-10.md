@@ -12,18 +12,18 @@ PR #50 remains open at `63fd9fff323c8e327ba6d51f24f0f5c6f7880667`. PR #52 remain
 
 ## Integrated capability work
 
-The current product code integrates a bounded read-only public memory capability into the real cognition path:
+The current product code integrates two bounded owner-local memory capabilities into the real cognition path: read-only public memory search and explicit-public memory write.
 
 - `core/cpp/include/aurions/capability_runtime.hpp`
 - `core/cpp/src/capability_runtime.cpp`
 - `core/cpp/src/main.cpp`
 - `core/cpp/tests/cognition_chat_integration.py`
 
-The provider can request only a discovered, verified, public-only `capability:memory.search` descriptor with the allowlisted `builtin:memory_search` executor. The runtime persists invocation state and evidence references, retrieves bounded owner-local public memory, injects the result into a follow-up prompt, and reselects the response strategy against newly eligible evidence. The provisional prediction is cancelled and a new prediction is created after retrieval.
+The provider can request discovered, verified descriptors for `capability:memory.search` (`builtin:memory_search`) and `capability:memory.remember.public` (`builtin:memory_record_public`). Search is bounded, owner-local and public-only; it persists invocation/result evidence references, injects returned evidence into a follow-up prompt and reselects strategy. Public memory write requires sensitivity zero, an explicit user directive, and the exact unchanged original user query; the provider cannot rewrite the payload. It creates one experience record and a persistent invocation receipt. The provisional prediction is cancelled and a new prediction is created after capability execution.
 
-The integration scenario proves: initial evidence count 0; capability result count 3 (one observation, one representation, one supported belief); strategy changes from `clarify_or_abstain` to `answer_with_evidence`; invocation and result references persist; private evidence is excluded; exact initial/final prompt SHA-256 values bind to captured bytes.
+The integration scenarios prove: search starts with zero eligible evidence, returns three items (one observation, one representation, one supported belief), and changes strategy from `clarify_or_abstain` to `answer_with_evidence`; explicit public write preserves the exact user query, persists one record and receipt across restart, and changes a later decision. Negative controls reject private writes, altered provider payloads, private leakage, empty results and repeated/unknown invocations. Exact initial/final prompt SHA-256 values bind to captured bytes.
 
-Negative controls cover private-only data, empty search, unknown capability, and repeated invocation. The descriptor remains compiled-in, and only one safe read-only executor is implemented. Do not describe this as general open-world capability execution.
+Negative controls cover private-only data, empty search, unknown capability, and repeated invocation. Both descriptors and executors remain compiled-in and narrowly allowlisted. Do not describe this as general open-world capability execution.
 
 ## Exact-head Builder CI
 
