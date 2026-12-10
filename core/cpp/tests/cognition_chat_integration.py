@@ -76,6 +76,9 @@ if user_query.lower().startswith("what is the aurions learning marker"):
     if ("cobalt river" in prompt.lower() and
             "selected strategy: answer_with_evidence." in prompt.lower()):
         print("PERSISTED_MEMORY_USED:cobalt river")
+    elif ("cobalt river" in prompt.lower() and
+            "selected strategy: clarify_or_abstain." in prompt.lower()):
+        print("PERSISTED_MEMORY_PRESENT_BUT_CLARIFY")
     else:
         print("PERSISTED_MEMORY_MISSING")
     raise SystemExit(0)
@@ -1206,7 +1209,7 @@ def main():
         assert disputed_decision["included_belief_revisions"][0]["epistemic_status"] == "disputed"
 
         # Machine-readable evidence summary is emitted into the CTest log.
-        print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps({
+        brain_eval = {
             "scenario": "integrated_cognition_chat_feedback_restart_v1",
             "clean_control": {
                 "included_observations": control_result["included_observations"],
@@ -1293,7 +1296,7 @@ def main():
                 "only aggregate public strategy outcomes transfer across routes; private evidence/content never transfers",
                 "semantic/intent-conditioned discovery, dynamic registration, generic tool invocation, and cross-environment skill execution remain unproven",
             ],
-        }, sort_keys=True))
+        }
 
         # Explicit public-memory write followed by a separate-process read.
         # The provider must pass the exact original user query; the C++ executor
@@ -1315,6 +1318,13 @@ def main():
         assert remember_result["initial_strategy_ref"] == "strategy:clarify_or_abstain"
         assert remember_result["selected_strategy"] == "strategy:answer_with_evidence"
         assert remember_result["strategy_reselected_after_capability"] is True
+        remember_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(public_memory_database),
+             remember_result["prediction_id"], "success", "0",
+             "The exact public memory experience and validated receipt were persisted."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert remember_feedback.returncode == 0, remember_feedback.stderr
         with sqlite3.connect(public_memory_database) as connection:
             stored_rows = connection.execute(
                 """SELECT e.experience_id,p.payload,e.sensitivity,e.retention_state
@@ -1342,11 +1352,46 @@ def main():
         assert any(ref == "experience:" + remember_receipt["stored_experience_id"]
                    for ref in json.loads(remember_invocation[4]))
 
-        # A second C++ process, using the same SQLite database, must retrieve
-        # the exact experience and change its strategy from the persisted fact.
+        # Add a private marker with overlapping query terms. The cloud route
+        # must retrieve public memory while excluding this private experience.
+        private_route_seed = subprocess.run(
+            [executable, "experience", "record", str(public_memory_database),
+             "observation", "fixture:private-route-marker", "1",
+             "AURIONS learning marker private secret: violet harbor"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert private_route_seed.returncode == 0, private_route_seed.stderr
+
+        # A changed provider route, in a separate process, sees public memory
+        # but initially explores the untried clarification policy.
+        cloud_first_run = invoke(
+            executable, public_memory_database, fake_python, module_root, config,
+            "What is the AURIONS learning marker?", route="cloud", allow_cloud=True,
+        )
+        assert cloud_first_run.returncode == 0, cloud_first_run.stderr
+        cloud_first_result = json.loads(cloud_first_run.stdout)
+        assert cloud_first_result["answer"] == "PERSISTED_MEMORY_PRESENT_BUT_CLARIFY"
+        assert cloud_first_result["initial_strategy_ref"] == "strategy:clarify_or_abstain"
+        assert cloud_first_result["route"] == "cloud"
+        assert cloud_first_result["included_observations"] >= 1
+        assert cloud_first_result["omitted_sensitive"] >= 1
+        cloud_first_prompt = (root / "provider-prompt-initial.txt").read_text(encoding="utf-8")
+        assert "cobalt river" in cloud_first_prompt.lower()
+        assert "violet harbor" not in cloud_first_prompt.lower()
+
+        cloud_failure_feedback = subprocess.run(
+            [executable, "cognition", "feedback", str(public_memory_database),
+             cloud_first_result["prediction_id"], "failure", "0",
+             "The public marker was available, but the selected clarification policy did not answer the held-out query."],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert cloud_failure_feedback.returncode == 0, cloud_failure_feedback.stderr
+
+        # A second cloud-route process must adapt using the transferred local
+        # success and the observed cloud clarification failure.
         restart_memory_run = invoke(
             executable, public_memory_database, fake_python, module_root, config,
-            "What is the AURIONS learning marker?",
+            "What is the AURIONS learning marker?", route="cloud", allow_cloud=True,
         )
         assert restart_memory_run.returncode == 0, restart_memory_run.stderr
         restart_memory_result = json.loads(restart_memory_run.stdout)
@@ -1362,6 +1407,12 @@ def main():
         assert restart_memory_result["answer"] == "PERSISTED_MEMORY_USED:cobalt river", json.dumps(restart_debug)
         assert restart_memory_result["included_observations"] >= 1, json.dumps(restart_debug)
         assert restart_memory_result["initial_strategy_ref"] == "strategy:answer_with_evidence", json.dumps(restart_debug)
+        assert restart_memory_result["route"] == "cloud"
+        assert restart_memory_result["strategy_transferred_public_trials"] == 1
+        assert restart_memory_result["strategy_local_trials"] == 0
+        assert restart_memory_result["strategy_selection_basis"] == "ucb1_with_public_transfer"
+        assert restart_memory_result["omitted_sensitive"] >= 1
+        assert "violet harbor" not in restart_prompt.lower()
         assert restart_memory_result["runtime_capability_discovery_count"] == 0
         assert restart_memory_result["interaction_capability_status"] == "not_invoked"
         assert restart_debug["prompt_contains_fact"], json.dumps(restart_debug)
@@ -1374,6 +1425,8 @@ def main():
             assert connection.execute(
                 "SELECT count(*) FROM capability_invocations"
             ).fetchone()[0] == 1
+        assert remember_feedback.returncode == 0
+        assert cloud_failure_feedback.returncode == 0
 
         # A private-context request cannot discover or execute the public write.
         private_write_database = root / "private-public-memory-write.sqlite3"
@@ -1408,6 +1461,51 @@ def main():
             assert connection.execute(
                 "SELECT count(*) FROM experiences WHERE source_type='explicit_public_memory'"
             ).fetchone()[0] == 0
+
+        with sqlite3.connect(public_memory_database) as connection:
+            public_memory_record_count = connection.execute(
+                "SELECT count(*) FROM experiences WHERE source_type='explicit_public_memory'"
+            ).fetchone()[0]
+            public_memory_invocation_count = connection.execute(
+                "SELECT count(*) FROM capability_invocations"
+            ).fetchone()[0]
+        brain_eval["scenario"] = "integrated_cognition_feedback_capability_memory_restart_route_transfer_v2"
+        brain_eval["public_memory_write"] = {
+            "capability_ref": remember_result["interaction_capability_ref"],
+            "status": remember_result["interaction_capability_status"],
+            "initial_evidence_count": remember_result["initial_eligible_evidence_count"],
+            "post_write_evidence_count": remember_result["capability_result_evidence_count"],
+            "initial_strategy": remember_result["initial_strategy_ref"],
+            "post_write_strategy": remember_result["selected_strategy"],
+            "strategy_reselected": remember_result["strategy_reselected_after_capability"],
+            "exact_user_content_preserved": stored_content == remember_query,
+            "receipt_reference_count": len(json.loads(remember_invocation[4])),
+            "persisted_record_count_after_restart": public_memory_record_count,
+            "invocation_count_after_restart": public_memory_invocation_count,
+            "private_write_discovery_count": private_write_result["runtime_capability_discovery_count"],
+            "provider_rewrite_rejected": altered_write_run.returncode != 0,
+            "retrieved_instruction_did_not_reinvoke_write": restart_memory_result["runtime_capability_discovery_count"] == 0,
+        }
+        brain_eval["cross_route_public_memory_transfer"] = {
+            "source_route": "local",
+            "destination_route": "cloud",
+            "public_marker_retrieved": "cobalt river" in restart_prompt.lower(),
+            "private_marker_omitted": "violet harbor" not in restart_prompt.lower(),
+            "private_records_omitted": restart_memory_result["omitted_sensitive"],
+            "first_destination_strategy": cloud_first_result["selected_strategy"],
+            "first_destination_feedback": "failure",
+            "adapted_destination_strategy": restart_memory_result["selected_strategy"],
+            "transferred_public_trials": restart_memory_result["strategy_transferred_public_trials"],
+            "local_destination_trials": restart_memory_result["strategy_local_trials"],
+            "selection_basis": restart_memory_result["strategy_selection_basis"],
+        }
+        brain_eval["limitations"].append(
+            "public memory write is a compiled-in, exact-user-text, explicit-public-only adapter; private writes and dynamic registration are not implemented"
+        )
+        brain_eval["limitations"].append(
+            "route transfer is same-database local-to-cloud provider-context transfer, not cross-device or genuinely new-environment transfer"
+        )
+        print("AURIONS_BRAIN_EVAL_JSON:" + json.dumps(brain_eval, sort_keys=True))
 
         private_feedback = subprocess.run(
             [executable, "cognition", "feedback", str(database),
