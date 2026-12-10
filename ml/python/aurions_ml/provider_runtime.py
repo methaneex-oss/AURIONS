@@ -42,6 +42,8 @@ def load_config(path: Path, *, route: str | None = None):
             raise ProviderConfigurationError("model_selection task_domain must be a bounded non-empty string")
         if not isinstance(database_path, str) or not database_path.strip() or any(ord(c) < 32 for c in database_path):
             raise ProviderConfigurationError("model_selection database_path must be a non-empty path")
+        if database_path.strip() == ":memory:":
+            raise ProviderConfigurationError("model_selection database_path must be persistent")
         if not Path(database_path).is_absolute():
             database_path = str((path.parent / database_path).resolve())
         if not isinstance(candidates, list) or not 2 <= len(candidates) <= 32:
