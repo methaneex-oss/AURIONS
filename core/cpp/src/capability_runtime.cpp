@@ -20,6 +20,8 @@ namespace {
 
 constexpr const char* kMemorySearchRef = "capability:memory.search";
 constexpr const char* kMemorySearchExecutor = "builtin:memory_search";
+constexpr const char* kMemoryRememberRef = "capability:memory.remember.public";
+constexpr const char* kMemoryRememberExecutor = "builtin:memory_record_public";
 constexpr const char* kCallPrefix = "AURIONS_CAPABILITY_CALL_V1\n";
 
 const char* memory_search_descriptor() {
@@ -49,6 +51,37 @@ const char* memory_search_descriptor() {
       "lifecycle":{"status":"verified","first_discovered_at":"2026-12-09T00:00:00Z","last_verified_at":"2026-12-09T00:00:00Z","expires_at":null,"invalidation_reason":null},
       "provenance":{"source_id":"aurions.builtin.memory-search","discovery_method":"compiled-adapter-registration","evidence_refs":[],"device_context":{"platform":"portable-local-runtime"},"collector_version":"aurions-capability-runtime-v1","observed_at":"2026-12-09T00:00:00Z"},
       "extensions":{"authority_scope":"owner-read-only","bounded_result_items":8,"bounded_result_bytes":4096}
+    })json";
+}
+
+const char* memory_remember_descriptor() {
+    return R"json({
+      "descriptor_schema_version":"1.0",
+      "interface":{
+        "invocation_contract_ref":"urn:aurions:capability:memory.remember.public:1",
+        "input_schema_ref":"urn:aurions:schema:capability-memory-remember-input:1",
+        "output_schema_ref":"urn:aurions:schema:capability-memory-remember-output:1",
+        "transport":"in-process",
+        "provider_api_version":"1"
+      },
+      "preconditions":[
+        {"predicate_ref":"urn:aurions:precondition:explicit-public-memory-request:1","state":"satisfied","scope":{"accepted_prefixes":["Remember this public:","Save this public:","Store this public:"]},"evidence_refs":[]},
+        {"predicate_ref":"urn:aurions:precondition:public-context-only:1","state":"satisfied","scope":{"sensitivity":0},"evidence_refs":[]},
+        {"predicate_ref":"urn:aurions:precondition:exact-user-content:1","state":"satisfied","scope":{"provider_rewrite":false},"evidence_refs":[]},
+        {"predicate_ref":"urn:aurions:precondition:bounded-query:1","state":"satisfied","scope":{"max_query_bytes":4096},"evidence_refs":[]}
+      ],
+      "effects":[
+        {"effect_type":"persist-user-explicit-memory","target_scope":"owner-local-public-memory","impact":{"description":"Persists the exact user query only after an explicit public-memory directive; no provider-authored summary is stored."},"data_access":["write"],"side_effects":["creates one experience record"],"reversibility":"subject_to_memory_retention_policy"}
+      ],
+      "platform_requirements":[],
+      "constraints":{"availability":"verified","fixture_only":false,"privacy_scope":"public_only"},
+      "risk_facts":[{"fact_type":"data-write","value":"exact user-authored text is stored in owner-local public memory","evidence_refs":[]}],
+      "execution":{"timeout_ms":null,"cancellation":"not_supported","idempotency":"not_idempotent","retry_semantics":"no_automatic_retry","uncertain_outcome_semantics":"A process failure after persistence but before receipt may leave the memory record stored; the user can search for it before retrying."},
+      "verification":{"strategy":"validate-persisted-experience-reference","postconditions":["The exact user query is stored as one active sensitivity-zero experience.","The returned experience reference resolves in the same owner database."],"evidence_sources":["experience_store","capability_invocation_receipt"],"limitations":["Only explicit public-memory directives are accepted; private memory write is not supported by this capability."]},
+      "resource_profile":{"estimates":{"cpu":"bounded local SQLite insert","memory":"bounded by 4096 query bytes","storage":"one experience record","network":"none","battery":"not measured","duration":"local database write"},"uncertainty":{"basis":"SQLite write duration depends on device and lock contention."}},
+      "lifecycle":{"status":"verified","first_discovered_at":"2026-12-10T00:00:00Z","last_verified_at":"2026-12-10T00:00:00Z","expires_at":null,"invalidation_reason":null},
+      "provenance":{"source_id":"aurions.builtin.memory-remember-public","discovery_method":"compiled-adapter-registration","evidence_refs":[],"device_context":{"platform":"portable-local-runtime"},"collector_version":"aurions-capability-runtime-v1","observed_at":"2026-12-10T00:00:00Z"},
+      "extensions":{"authority_scope":"owner-explicit-public-write","max_content_bytes":4096}
     })json";
 }
 
@@ -141,6 +174,18 @@ bool query_requests_memory_search(std::string_view query) {
     };
     return std::any_of(retrieval_intents.begin(), retrieval_intents.end(),
         [&](std::string_view intent) { return normalized.find(intent) != std::string::npos; });
+}
+
+bool query_requests_memory_remember(std::string_view query) {
+    std::string normalized;
+    normalized.reserve(query.size());
+    for (const unsigned char ch : query)
+        normalized.push_back(static_cast<char>(ch < 128 ? std::tolower(ch) : ch));
+    constexpr std::array<std::string_view, 3> prefixes{
+        "remember this public:", "save this public:", "store this public:"
+    };
+    return std::any_of(prefixes.begin(), prefixes.end(),
+        [&](std::string_view prefix) { return normalized.starts_with(prefix); });
 }
 
 bool json_is_valid(sqlite3* db, const std::string& value) {
@@ -358,6 +403,32 @@ CapabilityRuntimeStore::CapabilityRuntimeStore(const std::filesystem::path& data
         column_text(verify.get(), 4) != descriptor) {
         throw std::runtime_error("built-in memory search descriptor does not match its trusted adapter contract");
     }
+
+    const std::string remember_descriptor = memory_remember_descriptor();
+    Statement remember_insert(db_, R"sql(
+      INSERT OR IGNORE INTO capability_descriptors
+        (capability_ref,executor_ref,privacy_scope,lifecycle_status,active,descriptor_json,created_at_ms,updated_at_ms)
+      VALUES(?1,?2,'public_only','verified',1,?3,?4,?4)
+    )sql");
+    bind_text(remember_insert.get(), 1, kMemoryRememberRef);
+    bind_text(remember_insert.get(), 2, kMemoryRememberExecutor);
+    bind_text(remember_insert.get(), 3, remember_descriptor);
+    sqlite3_bind_int64(remember_insert.get(), 4, now_ms());
+    check(sqlite3_step(remember_insert.get()), db_, "register explicit public memory capability");
+
+    Statement remember_verify(db_, R"sql(
+      SELECT executor_ref,privacy_scope,lifecycle_status,active,descriptor_json
+      FROM capability_descriptors WHERE capability_ref=?1
+    )sql");
+    bind_text(remember_verify.get(), 1, kMemoryRememberRef);
+    check(sqlite3_step(remember_verify.get()), db_, "verify explicit public memory descriptor");
+    if (column_text(remember_verify.get(), 0) != kMemoryRememberExecutor ||
+        column_text(remember_verify.get(), 1) != "public_only" ||
+        column_text(remember_verify.get(), 2) != "verified" ||
+        sqlite3_column_int(remember_verify.get(), 3) != 1 ||
+        column_text(remember_verify.get(), 4) != remember_descriptor) {
+        throw std::runtime_error("explicit public memory descriptor does not match its trusted adapter contract");
+    }
 }
 
 CapabilityRuntimeStore::~CapabilityRuntimeStore() {
@@ -380,6 +451,8 @@ std::vector<RuntimeCapabilityDescriptor> CapabilityRuntimeStore::discover(std::s
         check(rc, db_, "discover capabilities");
         const auto capability_ref = column_text(statement.get(), 0);
         if (capability_ref == kMemorySearchRef && !query_requests_memory_search(query))
+            continue;
+        if (capability_ref == kMemoryRememberRef && !query_requests_memory_remember(query))
             continue;
         result.push_back(RuntimeCapabilityDescriptor{
             capability_ref, column_text(statement.get(), 1),
@@ -411,9 +484,11 @@ std::string CapabilityRuntimeStore::begin_invocation(
     check(descriptor_rc, db_, "read capability descriptor");
     const auto executor = column_text(descriptor.get(), 0);
     const auto scope = column_text(descriptor.get(), 1);
+    const bool allowlisted =
+        (capability_ref == kMemorySearchRef && executor == kMemorySearchExecutor) ||
+        (capability_ref == kMemoryRememberRef && executor == kMemoryRememberExecutor);
     if (sqlite3_column_int(descriptor.get(), 3) != 1 || column_text(descriptor.get(), 2) != "verified" ||
-        (scope == "public_only" && sensitivity != 0) ||
-        executor != kMemorySearchExecutor || capability_ref != kMemorySearchRef) {
+        (scope == "public_only" && sensitivity != 0) || !allowlisted) {
         throw std::runtime_error("capability preconditions or allowlisted executor check failed");
     }
     const std::string id = make_uuid();
@@ -484,6 +559,10 @@ std::optional<CapabilityInvocationRecord> CapabilityRuntimeStore::get_invocation
         column_text(query.get(), 0), column_text(query.get(), 1), column_text(query.get(), 2),
         column_text(query.get(), 3), column_text(query.get(), 4), column_text(query.get(), 5),
         column_text(query.get(), 6), column_text(query.get(), 7), column_text(query.get(), 8)};
+}
+
+bool CapabilityRuntimeStore::is_explicit_public_memory_request(std::string_view query) {
+    return query_requests_memory_remember(query);
 }
 
 std::optional<CapabilityInvocationRequest> CapabilityRuntimeStore::parse_provider_response(

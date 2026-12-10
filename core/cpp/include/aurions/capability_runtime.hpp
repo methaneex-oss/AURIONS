@@ -59,6 +59,7 @@ public:
     [[nodiscard]] std::optional<CapabilityInvocationRecord> get_invocation(
         const std::string& invocation_id) const;
 
+    [[nodiscard]] static bool is_explicit_public_memory_request(std::string_view query);
     [[nodiscard]] static std::optional<CapabilityInvocationRequest>
     parse_provider_response(std::string_view response);
 
