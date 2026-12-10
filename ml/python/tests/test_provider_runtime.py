@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from aurions_ml.provider_runtime import ProviderConfigurationError, chat, load_config, main, provider_error_code
+from aurions_ml.model_performance import ModelPerformanceStore
 
 
 class FakeResponse:
@@ -345,6 +346,70 @@ class ProviderRuntimeTests(unittest.TestCase):
             mocked_chat.assert_not_called()
             rendered = "".join(call.args[0] for call in stderr.write.call_args_list if call.args)
             self.assertIn("credential environment variable is unset", rendered)
+
+
+    def test_live_provider_call_uses_persisted_task_scoped_model_choice(self):
+        self.path.write_text(json.dumps({
+            "base_url": "https://api.example.test/v1",
+            "model": "model-a",
+            "api_key_env": "",
+            "model_selection": {
+                "task_domain": "code_generation",
+                "database_path": "model-performance.sqlite3",
+                "candidates": ["model-a", "model-b"],
+            },
+        }), encoding="utf-8")
+        config = load_config(self.path, route="cloud")
+        store = ModelPerformanceStore(config["model_selection"]["database_path"])
+        store.record_outcome(
+            evaluation_ref="a-failure", task_domain="code_generation",
+            model_ref="model-a", success=False, source_ref="task:a",
+        )
+        for index in range(4):
+            store.record_outcome(
+                evaluation_ref=f"b-success-{index}", task_domain="code_generation",
+                model_ref="model-b", success=True, source_ref=f"task:b:{index}",
+            )
+        captured = {}
+
+        def opener(request, timeout):
+            captured.update(payload=json.loads(request.data), url=request.full_url)
+            return FakeResponse(json.dumps({
+                "choices": [{"message": {"content": "selected model response"}}]
+            }).encode())
+
+        self.assertEqual(chat(config, "implement a parser", opener=opener), "selected model response")
+        self.assertEqual(captured["payload"]["model"], "model-b")
+        self.assertEqual(config["model"], "model-b")
+        self.assertEqual(config["model_selection_trace"]["task_domain"], "code_generation")
+        self.assertEqual(config["model_selection_trace"]["trials"], 4)
+
+    def test_model_selection_config_rejects_ambiguous_or_unsafe_candidates(self):
+        base = {
+            "base_url": "https://api.example.test/v1",
+            "model": "model-a",
+            "model_selection": {
+                "task_domain": "code_generation",
+                "database_path": "model-performance.sqlite3",
+                "candidates": ["model-a", "model-a"],
+            },
+        }
+        self.path.write_text(json.dumps(base), encoding="utf-8")
+        with self.assertRaisesRegex(ProviderConfigurationError, "unique"):
+            load_config(self.path, route="cloud")
+        base["model_selection"]["candidates"] = ["model-a", " model-a "]
+        self.path.write_text(json.dumps(base), encoding="utf-8")
+        with self.assertRaisesRegex(ProviderConfigurationError, "unique"):
+            load_config(self.path, route="cloud")
+        base["model_selection"]["candidates"] = ["model-b", "model-c"]
+        self.path.write_text(json.dumps(base), encoding="utf-8")
+        with self.assertRaisesRegex(ProviderConfigurationError, "include the default"):
+            load_config(self.path, route="cloud")
+        base["model_selection"]["candidates"] = ["model-a", "model-b"]
+        base["model_selection"]["database_path"] = ":memory:"
+        self.path.write_text(json.dumps(base), encoding="utf-8")
+        with self.assertRaisesRegex(ProviderConfigurationError, "persistent"):
+            load_config(self.path, route="cloud")
 
 
 if __name__ == "__main__":

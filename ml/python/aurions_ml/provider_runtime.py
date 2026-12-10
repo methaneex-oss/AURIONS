@@ -8,7 +8,7 @@ class ProviderConfigurationError(ValueError): pass
 def load_config(path: Path, *, route: str | None = None):
     try: raw=json.loads(path.read_text(encoding="utf-8"))
     except (OSError,json.JSONDecodeError) as e: raise ProviderConfigurationError("cannot read provider config JSON") from e
-    allowed={"base_url","model","api_key_env","timeout_seconds","total_timeout_seconds","max_tokens","max_retries","retry_backoff_seconds"}
+    allowed={"base_url","model","api_key_env","timeout_seconds","total_timeout_seconds","max_tokens","max_retries","retry_backoff_seconds","model_selection"}
     if not isinstance(raw,dict): raise ProviderConfigurationError("provider config must be a JSON object")
     if raw.keys()-allowed: raise ProviderConfigurationError("provider config contains unknown fields")
     if not {"base_url","model"}<=raw.keys(): raise ProviderConfigurationError("config requires base_url and model")
@@ -33,7 +33,29 @@ def load_config(path: Path, *, route: str | None = None):
     if isinstance(tokens,bool) or not isinstance(tokens,int) or not 1<=tokens<=8192: raise ProviderConfigurationError("max_tokens must be an integer from 1 to 8192")
     if isinstance(retries,bool) or not isinstance(retries,int) or not 0<=retries<=3: raise ProviderConfigurationError("max_retries must be an integer from 0 to 3")
     if isinstance(backoff,bool) or not isinstance(backoff,(int,float)) or not math.isfinite(backoff) or not 0<=backoff<=10: raise ProviderConfigurationError("retry_backoff_seconds must be finite and between 0 and 10")
-    return {"base_url":url.rstrip("/"),"model":model.strip(),"api_key_env":key_env,"timeout_seconds":timeout,"total_timeout_seconds":total_timeout,"max_tokens":tokens,"max_retries":retries,"retry_backoff_seconds":backoff}
+    selection = raw.get("model_selection")
+    if selection is not None:
+        if not isinstance(selection, dict) or set(selection) != {"task_domain", "database_path", "candidates"}:
+            raise ProviderConfigurationError("model_selection requires task_domain, database_path and candidates")
+        domain, database_path, candidates = selection["task_domain"], selection["database_path"], selection["candidates"]
+        if not isinstance(domain, str) or not domain.strip() or len(domain.encode("utf-8")) > 128 or any(ord(c) < 32 for c in domain):
+            raise ProviderConfigurationError("model_selection task_domain must be a bounded non-empty string")
+        if not isinstance(database_path, str) or not database_path.strip() or any(ord(c) < 32 for c in database_path):
+            raise ProviderConfigurationError("model_selection database_path must be a non-empty path")
+        if database_path.strip() == ":memory:":
+            raise ProviderConfigurationError("model_selection database_path must be persistent")
+        if not Path(database_path).is_absolute():
+            database_path = str((path.parent / database_path).resolve())
+        if not isinstance(candidates, list) or not 2 <= len(candidates) <= 32:
+            raise ProviderConfigurationError("model_selection requires 2 to 32 candidate model identities")
+        if any(not isinstance(candidate, str) or not candidate.strip() or len(candidate.encode("utf-8")) > 1024 or any(ord(c) < 32 for c in candidate) for candidate in candidates):
+            raise ProviderConfigurationError("model_selection candidates must be bounded non-empty model identities")
+        candidate_refs = [candidate.strip() for candidate in candidates]
+        if len(set(candidate_refs)) != len(candidate_refs) or model.strip() not in candidate_refs:
+            raise ProviderConfigurationError("model_selection candidates must be unique and include the default model")
+        selection = {"task_domain": domain.strip(), "database_path": database_path,
+                     "candidates": candidate_refs}
+    return {"base_url":url.rstrip("/"),"model":model.strip(),"api_key_env":key_env,"timeout_seconds":timeout,"total_timeout_seconds":total_timeout,"max_tokens":tokens,"max_retries":retries,"retry_backoff_seconds":backoff,"model_selection":selection}
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Refuse redirects so bearer credentials cannot be forwarded to another origin."""
@@ -63,6 +85,17 @@ def _is_retryable_http(status):
 def chat(config,prompt,*,opener=None,sleep=time.sleep):
     if not isinstance(prompt,str) or not prompt.strip(): raise ValueError("prompt must be non-empty")
     if len(prompt.encode("utf-8"))>65536: raise ValueError("prompt exceeds 65536 UTF-8 bytes")
+    selection = config.get("model_selection")
+    if selection:
+        from .model_performance import ModelCandidate, ModelPerformanceStore
+        candidates = [ModelCandidate(model_ref) for model_ref in selection["candidates"]]
+        selected = ModelPerformanceStore(selection["database_path"]).choose(selection["task_domain"], candidates)
+        config["model"] = selected.model_ref
+        config["model_selection_trace"] = {
+            "task_domain": selection["task_domain"], "successes": selected.successes,
+            "trials": selected.trials, "posterior_mean": selected.posterior_mean,
+            "selection_score": selected.selection_score, "evaluator": "caller_classified",
+        }
     env=config["api_key_env"]; key=os.environ.get(env,"") if env else ""
     if env and not key: raise ProviderConfigurationError(f"credential environment variable is unset: {env}")
     payload=json.dumps({"model":config["model"],"messages":[{"role":"user","content":prompt}],"max_tokens":config["max_tokens"]}).encode()
