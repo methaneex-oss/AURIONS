@@ -397,6 +397,10 @@ class ProviderRuntimeTests(unittest.TestCase):
         self.path.write_text(json.dumps(base), encoding="utf-8")
         with self.assertRaisesRegex(ProviderConfigurationError, "unique"):
             load_config(self.path, route="cloud")
+        base["model_selection"]["candidates"] = ["model-a", " model-a "]
+        self.path.write_text(json.dumps(base), encoding="utf-8")
+        with self.assertRaisesRegex(ProviderConfigurationError, "unique"):
+            load_config(self.path, route="cloud")
         base["model_selection"]["candidates"] = ["model-b", "model-c"]
         self.path.write_text(json.dumps(base), encoding="utf-8")
         with self.assertRaisesRegex(ProviderConfigurationError, "include the default"):
