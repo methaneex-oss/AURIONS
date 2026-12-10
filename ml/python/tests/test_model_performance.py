@@ -57,9 +57,9 @@ class ModelPerformanceStoreTests(unittest.TestCase):
                     model_ref="provider/model-a", success=True, source_ref="task:7")
         self.assertTrue(store.record_outcome(**args))
         self.assertFalse(store.record_outcome(**args))
-        score = store.scores("reasoning", self.candidates)[0]
-        self.assertEqual(score.trials, 1)
-        self.assertEqual(score.successes, 1)
+        scores = {score.model_ref: score for score in store.scores("reasoning", self.candidates)}
+        self.assertEqual(scores["provider/model-a"].trials, 1)
+        self.assertEqual(scores["provider/model-a"].successes, 1)
 
     def test_invalid_feedback_and_empty_candidate_set_are_rejected(self):
         store = ModelPerformanceStore(self.database)
