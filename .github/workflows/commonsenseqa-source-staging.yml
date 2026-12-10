@@ -1,0 +1,83 @@
+name: AURIONS CommonsenseQA source staging
+
+on:
+  push:
+    branches: ["data/**"]
+    paths:
+      - "ml/python/aurions_ml/commonsenseqa_source_staging.py"
+      - "ml/python/tests/test_commonsenseqa_source_staging.py"
+      - "ml/python/aurions_ml/commonsenseqa_quality_audit.py"
+      - "ml/python/tests/test_commonsenseqa_quality_audit.py"
+      - ".github/workflows/commonsenseqa-source-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: commonsenseqa-source-staging
+  cancel-in-progress: true
+
+jobs:
+  stage-pinned-commonsenseqa-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out AURIONS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download pinned dataset card and metadata
+        run: |
+          mkdir -p _sources/commonsenseqa
+          curl --fail --location --retry 2 --max-time 60 \
+            "https://huggingface.co/datasets/tau/commonsense_qa/resolve/94630fe30dad47192a8546eb75f094926d47e155/README.md" \
+            --output _sources/commonsenseqa/README.md
+          curl --fail --location --retry 2 --max-time 60 \
+            "https://huggingface.co/datasets/tau/commonsense_qa/resolve/d90214517943631510b39b7d2503b7ea93ec09c2/dataset_infos.json" \
+            --output _sources/commonsenseqa/dataset_infos.json
+
+      - name: Download official source splits
+        run: |
+          curl --fail --location --retry 2 --max-time 120 \
+            https://s3.amazonaws.com/commensenseqa/train_rand_split.jsonl \
+            --output _sources/commonsenseqa/train_rand_split.jsonl
+          curl --fail --location --retry 2 --max-time 120 \
+            https://s3.amazonaws.com/commensenseqa/dev_rand_split.jsonl \
+            --output _sources/commonsenseqa/dev_rand_split.jsonl
+          curl --fail --location --retry 2 --max-time 120 \
+            https://s3.amazonaws.com/commensenseqa/test_rand_split_no_answers.jsonl \
+            --output _sources/commonsenseqa/test_rand_split_no_answers.jsonl
+
+      - name: Test CommonsenseQA staging gates
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m unittest discover -s ml/python/tests -p test_commonsenseqa_source_staging.py -v
+
+      - name: Validate, privacy-screen and stage quarantined candidate
+        run: |
+          python ml/python/aurions_ml/commonsenseqa_source_staging.py \
+            --source-dir _sources/commonsenseqa \
+            --output-dir artifacts/commonsenseqa
+
+      - name: Audit lexical near duplicates and split contamination candidates
+        env:
+          PYTHONPATH: ml/python
+        run: |
+          python -m unittest discover -s ml/python/tests -p test_commonsenseqa_quality_audit.py -v
+          python ml/python/aurions_ml/commonsenseqa_quality_audit.py \
+            --source-dir artifacts/commonsenseqa \
+            --output artifacts/commonsenseqa/quality-audit-initial.json
+          python ml/python/aurions_ml/commonsenseqa_quality_audit.py \
+            --source-dir artifacts/commonsenseqa \
+            --exclude-training-near-duplicates \
+            --audit-input artifacts/commonsenseqa/quality-audit-initial.json \
+            --output artifacts/commonsenseqa/quality-audit.json
+
+      - name: Publish quarantined CommonsenseQA source artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: aurions-commonsenseqa-quarantined-source
+          path: artifacts/commonsenseqa/
+          if-no-files-found: error
+          retention-days: 90
