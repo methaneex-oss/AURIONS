@@ -384,6 +384,38 @@ class ProviderRuntimeTests(unittest.TestCase):
         self.assertEqual(config["model_selection_trace"]["task_domain"], "code_generation")
         self.assertEqual(config["model_selection_trace"]["trials"], 4)
 
+    def test_provider_selection_does_not_transfer_evidence_between_domains(self):
+        self.path.write_text(json.dumps({
+            "base_url": "https://api.example.test/v1",
+            "model": "model-a",
+            "api_key_env": "",
+            "model_selection": {
+                "task_domain": "code_generation",
+                "database_path": "model-performance.sqlite3",
+                "candidates": ["model-a", "model-b"],
+            },
+        }), encoding="utf-8")
+        config = load_config(self.path, route="cloud")
+        store = ModelPerformanceStore(config["model_selection"]["database_path"])
+        for index in range(6):
+            store.record_outcome(
+                evaluation_ref=f"summary-b-{index}", task_domain="summarization",
+                model_ref="model-b", success=True, source_ref=f"summary:{index}",
+            )
+        captured = {}
+
+        def opener(request, timeout):
+            captured["model"] = json.loads(request.data)["model"]
+            return FakeResponse(json.dumps({
+                "choices": [{"message": {"content": "domain-isolated response"}}]
+            }).encode())
+
+        self.assertEqual(chat(config, "write a parser", opener=opener), "domain-isolated response")
+        # With no code-generation evidence, deterministic tie-breaking selects model-a.
+        # The six summarization successes for model-b must not leak into this decision.
+        self.assertEqual(captured["model"], "model-a")
+        self.assertEqual(config["model_selection_trace"]["trials"], 0)
+
     def test_model_selection_config_rejects_ambiguous_or_unsafe_candidates(self):
         base = {
             "base_url": "https://api.example.test/v1",
