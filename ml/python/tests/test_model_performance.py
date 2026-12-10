@@ -61,6 +61,10 @@ class ModelPerformanceStoreTests(unittest.TestCase):
         self.assertEqual(scores["provider/model-a"].trials, 1)
         self.assertEqual(scores["provider/model-a"].successes, 1)
 
+    def test_ephemeral_memory_database_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "persistent SQLite database"):
+            ModelPerformanceStore(":memory:")
+
     def test_invalid_feedback_and_empty_candidate_set_are_rejected(self):
         store = ModelPerformanceStore(self.database)
         with self.assertRaises(ValueError):
