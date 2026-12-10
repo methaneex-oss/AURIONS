@@ -1516,6 +1516,105 @@ def main():
         assert private_feedback.returncode != 0
         assert "explicitly public sensitivity 0" in private_feedback.stderr
 
+        # Goal-directed attention and utility valuation are tested on the real
+        # cognition CLI, not only through GoalStore/StrategyStore unit APIs.
+        goal_database = root / "goal-directed-cognition.sqlite3"
+        risk_averse = json.dumps({
+            "strategy_utility": [
+                {"strategy_ref": "strategy:answer_with_evidence",
+                 "success_value": 0.2, "failure_cost": 1.0, "resource_cost": 0.1},
+                {"strategy_ref": "strategy:clarify_or_abstain",
+                 "success_value": 0.9, "failure_cost": 0.0, "resource_cost": 0.1},
+            ]
+        }, separators=(",", ":"))
+        answer_first = json.dumps({
+            "strategy_utility": [
+                {"strategy_ref": "strategy:answer_with_evidence",
+                 "success_value": 1.0, "failure_cost": 0.0, "resource_cost": 0.0},
+                {"strategy_ref": "strategy:clarify_or_abstain",
+                 "success_value": 0.0, "failure_cost": 1.0, "resource_cost": 0.0},
+            ]
+        }, separators=(",", ":"))
+        goal_create = subprocess.run(
+            [executable, "goal", "create", str(goal_database), "1.0",
+             risk_averse, "fixture:director-goal",
+             "Best response strategy for this budget report"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert goal_create.returncode == 0, goal_create.stderr
+        goal_created = json.loads(goal_create.stdout)
+        assert goal_created["revision"] == 1
+        assert goal_created["state"] == "active"
+
+        risk_decision = invoke(
+            executable, goal_database, fake_python, module_root, config,
+            "Evaluate the best response strategy for this case.",
+        )
+        assert risk_decision.returncode == 0, risk_decision.stderr
+        risk_result = json.loads(risk_decision.stdout)
+        assert risk_result["goal_id"] == goal_created["goal_id"]
+        assert risk_result["goal_revision"] == 1
+        assert risk_result["goal_attention_score"] > 0.0
+        assert risk_result["goal_expected_utility"] > 0.0
+        assert risk_result["selected_strategy"] == "strategy:clarify_or_abstain"
+        assert risk_result["answer"] == "STRATEGY_PROMPT:clarify_or_abstain"
+
+        # A new process revises the durable goal. The next cognition decision
+        # must use revision 2 and reverse its strategy under the new utility.
+        goal_revise = subprocess.run(
+            [executable, "goal", "revise", str(goal_database),
+             goal_created["goal_id"], "1", "active", "1.0",
+             answer_first, "fixture:goal-revision-2"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert goal_revise.returncode == 0, goal_revise.stderr
+        goal_revised = json.loads(goal_revise.stdout)
+        assert goal_revised["revision"] == 2
+
+        revised_decision = invoke(
+            executable, goal_database, fake_python, module_root, config,
+            "Evaluate the best response strategy for this case.",
+        )
+        assert revised_decision.returncode == 0, revised_decision.stderr
+        revised_result = json.loads(revised_decision.stdout)
+        assert revised_result["goal_id"] == goal_created["goal_id"]
+        assert revised_result["goal_revision"] == 2
+        assert revised_result["selected_strategy"] == "strategy:answer_with_evidence"
+        assert revised_result["answer"] == "STRATEGY_PROMPT:answer_with_evidence"
+
+        # An unrelated context must not inherit the goal's attention or utility.
+        unrelated_goal_decision = invoke(
+            executable, goal_database, fake_python, module_root, config,
+            "What is two plus two?",
+        )
+        assert unrelated_goal_decision.returncode == 0, unrelated_goal_decision.stderr
+        unrelated_goal_result = json.loads(unrelated_goal_decision.stdout)
+        assert unrelated_goal_result["goal_id"] == ""
+        assert unrelated_goal_result["goal_revision"] == 0
+
+        goal_show = subprocess.run(
+            [executable, "goal", "show", str(goal_database), goal_created["goal_id"]],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        assert goal_show.returncode == 0, goal_show.stderr
+        persisted_goal = json.loads(goal_show.stdout)
+        assert persisted_goal["revision"] == 2
+        assert persisted_goal["constraints_json"] == answer_first
+
+        print(
+            "AURIONS_GOAL_EVAL_JSON:" + json.dumps({
+                "goal_id": goal_created["goal_id"],
+                "initial_revision": 1,
+                "initial_strategy": risk_result["selected_strategy"],
+                "initial_attention_score": risk_result["goal_attention_score"],
+                "revised_revision": 2,
+                "revised_strategy": revised_result["selected_strategy"],
+                "revised_expected_utility": revised_result["goal_expected_utility"],
+                "unrelated_context_goal_id": unrelated_goal_result["goal_id"],
+                "process_restart_persistence": persisted_goal["revision"] == 2,
+            }, sort_keys=True)
+        )
+
 
 if __name__ == "__main__":
     main()
