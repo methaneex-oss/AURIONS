@@ -52,6 +52,14 @@ if(BUILD_TESTING)
         NAME aurions.capability_runtime.provenance
         COMMAND $<TARGET_FILE:aurions.capability_runtime.integration>
     )
+    add_executable(aurions.goal_store.integration
+        core/cpp/tests/goal_store_integration.cpp
+    )
+    target_link_libraries(aurions.goal_store.integration PRIVATE aurions_core)
+    add_test(
+        NAME aurions.goal_store.valuation
+        COMMAND $<TARGET_FILE:aurions.goal_store.integration>
+    )
     add_executable(aurions.task_run.integration
         core/cpp/tests/task_run_store_integration.cpp
     )
