@@ -1347,7 +1347,11 @@ def main():
         assert restart_memory_result["initial_strategy_ref"] == "strategy:answer_with_evidence"
         restart_prompt = (root / "provider-prompt-initial.txt").read_text(encoding="utf-8")
         assert "cobalt river" in restart_prompt.lower()
-        assert remember_receipt["stored_experience_id"].replace("-", "").lower() in stored_id
+        assert remember_receipt["stored_experience_id"] in restart_prompt
+        with sqlite3.connect(public_memory_database) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM experiences WHERE source_type='explicit_public_memory'"
+            ).fetchone()[0] == 1
 
         # A private-context request cannot discover or execute the public write.
         private_write_database = root / "private-public-memory-write.sqlite3"
