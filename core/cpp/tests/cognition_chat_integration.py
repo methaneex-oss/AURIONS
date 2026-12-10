@@ -1309,8 +1309,10 @@ def main():
         assert remember_result["strategy_reselected_after_capability"] is True
         with sqlite3.connect(public_memory_database) as connection:
             stored_rows = connection.execute(
-                """SELECT experience_id,content,sensitivity,retention_state
-                   FROM experiences WHERE source_type='explicit_public_memory'"""
+                """SELECT e.experience_id,p.payload,e.sensitivity,e.retention_state
+                   FROM experiences e
+                   JOIN experience_payloads p ON p.payload_id=e.experience_id
+                   WHERE e.source_type='explicit_public_memory'"""
             ).fetchall()
             remember_invocation = connection.execute(
                 """SELECT capability_ref,status,arguments_json,result_json,
