@@ -1,6 +1,7 @@
 #include "aurions/belief_store.hpp"
 #include "aurions/capability_runtime.hpp"
 #include "aurions/experience_store.hpp"
+#include "aurions/goal_store.hpp"
 #include "aurions/inference_adapter.hpp"
 #include "aurions/memory_context.hpp"
 #include "aurions/representation_store.hpp"
@@ -11,6 +12,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
+#include <limits>
+#include <optional>
 #include <iostream>
 #include <stdexcept>
 #include <sstream>
@@ -1703,6 +1706,10 @@ void usage() {
         << "  aurions cognition preview <database> <python-executable> <artifact-store> <artifact-uri> <query|--stdin> [max-items] [max-new-tokens]\n"
         << "  aurions cognition chat <database> <python-executable> <module-root> <provider-config> <local|cloud> <sensitivity 0-4> <credential-env-name|-> [--allow-cloud] [--auto-represent] --stdin\n"
         << "  aurions cognition feedback <database> <prediction-uuid> <success|failure> <sensitivity 0-4> <feedback-text>\n  aurions cognition provider-check <python-executable> <module-root> <provider-config> <local|cloud> <credential-env-name|-> [--allow-cloud]\n"
+        << "  aurions goal create <database> <priority 0-1> <constraints-json> <reason-ref|-> <description>\n"
+        << "  aurions goal revise <database> <goal-uuid> <expected-revision> <state> <priority 0-1> <constraints-json> <reason-ref|->\n"
+        << "  aurions goal show <database> <goal-uuid>\n"
+        << "  aurions goal list <database>\n"
         << "  aurions strategy choose <database> <context-ref> <strategy-ref> [strategy-ref ...]\n"
         << "  aurions strategy outcome <database> <prediction-uuid> <experience-uuid> <success|failure>\n"
         << "  aurions model preview <python-executable> <artifact-store> <artifact-uri> <prompt|--stdin> [max-new-tokens 1-128]\n"
@@ -2014,10 +2021,15 @@ int run_cognition_chat(int argc, char** argv) {
     aurions::BeliefStore beliefs(argv[3]);
     aurions::StrategyStore strategies(argv[3]);
     aurions::CapabilityRuntimeStore capability_runtime(argv[3]);
+    aurions::GoalStore goals(argv[3]);
     aurions::MemoryContextBuilder builder(experiences, representations);
     const auto memory = builder.build(query, 8, 8192);
     const auto relevant_beliefs = beliefs.search(query, 8);
     const auto runtime_capabilities = capability_runtime.discover(query, sensitivity);
+    const auto relevant_goals = goals.search(query, 8);
+    std::optional<aurions::StrategyGoalContext> goal_context;
+    if (!relevant_goals.empty())
+        goal_context = goals.decision_context(relevant_goals.front());
 
     // These are stable candidate policies, not predetermined outcomes.
     // The selected policy changes through the StrategyStore's measured history.
@@ -2050,7 +2062,7 @@ int run_cognition_chat(int argc, char** argv) {
     candidate_capabilities.reserve(discovered_capabilities.size());
     for (const auto& capability : discovered_capabilities)
         candidate_capabilities.push_back(capability.capability_ref);
-    auto choice = strategies.choose(context_ref, std::move(candidate_capabilities));
+    auto choice = strategies.choose(context_ref, std::move(candidate_capabilities), goal_context);
     const std::string initial_prediction_id = choice.prediction_id;
     const std::string initial_strategy_ref = choice.strategy_ref;
     const std::size_t initial_available_evidence = available_evidence;
@@ -2221,7 +2233,7 @@ int run_cognition_chat(int argc, char** argv) {
                     candidate_capabilities.push_back(capability.capability_ref);
                 if (candidate_capabilities.empty())
                     throw std::runtime_error("capability result left no eligible response strategy");
-                choice = strategies.choose(context_ref, std::move(candidate_capabilities));
+                choice = strategies.choose(context_ref, std::move(candidate_capabilities), goal_context);
                 const auto final_selected = std::find_if(
                     discovered_capabilities.begin(), discovered_capabilities.end(),
                     [&](const auto& capability) {
@@ -2332,6 +2344,11 @@ int run_cognition_chat(int argc, char** argv) {
              << "\"capability_result_evidence_count\":" << capability_result_evidence_count << ","
              << "\"context_ref\":\"" << json_escape(choice.context_ref) << "\","
              << "\"strategy_ref\":\"" << json_escape(choice.strategy_ref) << "\","
+             << "\"goal_id\":\"" << json_escape(choice.goal_id) << "\","
+             << "\"goal_revision\":" << choice.goal_revision << ","
+             << "\"goal_priority\":" << std::setprecision(17) << choice.goal_priority << ","
+             << "\"goal_attention_score\":" << choice.goal_attention_score << ","
+             << "\"goal_expected_utility\":" << choice.goal_expected_utility << ","
              << "\"capability_executor_ref\":\"" << json_escape(selected_capability->executor_ref) << "\","
              << "\"capability_execution_kind\":\"" << json_escape(selected_capability->execution_kind) << "\","
              << "\"capability_discovery_count\":" << discovered_capabilities.size() << ","
@@ -2383,11 +2400,19 @@ int run_cognition_chat(int argc, char** argv) {
                 << "\"posterior_success_probability\":" << std::setprecision(17)
                 << choice.posterior_success_probability
                 << ",\"selection_basis\":\"" << choice.selection_basis << "\""
+                << ",\"goal_id\":\"" << json_escape(choice.goal_id) << "\""
+                << ",\"goal_revision\":" << choice.goal_revision
+                << ",\"goal_priority\":" << choice.goal_priority
+                << ",\"goal_attention_score\":" << choice.goal_attention_score
+                << ",\"goal_expected_utility\":" << choice.goal_expected_utility
                 << ",\"local_trials\":" << choice.local_trials
                 << ",\"transferred_public_trials\":" << choice.transferred_trials << "}";
+    const std::string decision_method = choice.goal_id.empty()
+        ? "strategy_store_public_transfer_ucb1_v2"
+        : "strategy_store_goal_weighted_ucb1_v1";
     const auto trace = representations.record(
         turn.assistant.id, "cognitive_decision_trace", decision.str(),
-        "strategy_store_public_transfer_ucb1_v2", uncertainty.str());
+        decision_method, uncertainty.str());
 
     std::cout << "{\"response_status\":\"display_only\",\"route\":\"" << route
               << "\",\"configured_model_ref\":\"" << json_escape(provider_result.configured_model_ref) << "\""
@@ -2398,7 +2423,12 @@ int run_cognition_chat(int argc, char** argv) {
               << "\",\"assistant_experience_id\":\"" << turn.assistant.id
               << "\",\"prediction_id\":\"" << choice.prediction_id
               << "\",\"selected_strategy\":\"" << json_escape(choice.strategy_ref)
-              << "\",\"selected_capability_ref\":\"" << json_escape(selected_capability->capability_ref)
+              << "\",\"goal_id\":\"" << json_escape(choice.goal_id)
+              << "\",\"goal_revision\":" << choice.goal_revision
+              << ",\"goal_priority\":" << std::setprecision(17) << choice.goal_priority
+              << ",\"goal_attention_score\":" << choice.goal_attention_score
+              << ",\"goal_expected_utility\":" << choice.goal_expected_utility
+              << ",\"selected_capability_ref\":\"" << json_escape(selected_capability->capability_ref)
               << "\",\"capability_executor_ref\":\"" << json_escape(selected_capability->executor_ref)
               << "\",\"capability_execution_kind\":\"" << json_escape(selected_capability->execution_kind)
               << "\",\"capability_discovery_count\":" << discovered_capabilities.size()
@@ -2675,6 +2705,60 @@ int run_representation(int argc, char** argv) {
     return EXIT_FAILURE;
 }
 
+std::string goal_json(const aurions::GoalSnapshot& goal) {
+    std::ostringstream output;
+    output << std::setprecision(17)
+           << "{\"goal_id\":\"" << json_escape(goal.id)
+           << "\",\"revision\":" << goal.revision
+           << ",\"description\":\"" << json_escape(goal.description)
+           << "\",\"state\":\"" << json_escape(goal.state)
+           << "\",\"priority\":" << goal.priority
+           << ",\"constraints_json\":" << json_quote(goal.constraints_json)
+           << ",\"reason_ref\":" << json_quote(goal.reason_ref)
+           << ",\"attention_score\":" << goal.attention_score << "}";
+    return output.str();
+}
+
+int run_goal(int argc, char** argv) {
+    if (argc < 4) { usage(); return EXIT_FAILURE; }
+    aurions::GoalStore goals(argv[3]);
+    const std::string_view operation(argv[2]);
+    if (operation == "create" && argc == 8) {
+        const auto created = goals.create(
+            argv[7], parse_real(argv[4], "goal priority"), argv[5],
+            std::string_view(argv[6]) == "-" ? std::string{} : std::string(argv[6]));
+        std::cout << goal_json(created) << '\n';
+        return EXIT_SUCCESS;
+    }
+    if (operation == "revise" && argc == 10) {
+        const auto expected_revision = parse_revision(argv[5]);
+        if (expected_revision > std::numeric_limits<int>::max())
+            throw std::invalid_argument("expected goal revision exceeds the supported range");
+        const auto revised = goals.revise(
+            argv[4], static_cast<int>(expected_revision), argv[6],
+            parse_real(argv[7], "goal priority"), argv[8],
+            std::string_view(argv[9]) == "-" ? std::string{} : std::string(argv[9]));
+        std::cout << goal_json(revised) << '\n';
+        return EXIT_SUCCESS;
+    }
+    if (operation == "show" && argc == 5) {
+        std::cout << goal_json(goals.get(argv[4])) << '\n';
+        return EXIT_SUCCESS;
+    }
+    if (operation == "list" && argc == 4) {
+        const auto items = goals.list_all();
+        std::cout << "[";
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (i != 0) std::cout << ",";
+            std::cout << goal_json(items[i]);
+        }
+        std::cout << "]\n";
+        return EXIT_SUCCESS;
+    }
+    usage();
+    return EXIT_FAILURE;
+}
+
 int run_strategy(int argc, char** argv) {
     if (argc < 4) { usage(); return EXIT_FAILURE; }
     aurions::StrategyStore strategies(argv[3]);
@@ -2696,7 +2780,12 @@ int run_strategy(int argc, char** argv) {
             << ",\"local_trials\":" << choice.local_trials
             << ",\"transferred_successes\":" << choice.transferred_successes
             << ",\"transferred_trials\":" << choice.transferred_trials
-            << ",\"selection_basis\":\"" << choice.selection_basis << "\"}\n";
+            << ",\"selection_basis\":\"" << choice.selection_basis
+            << "\",\"goal_id\":\"" << json_escape(choice.goal_id)
+            << "\",\"goal_revision\":" << choice.goal_revision
+            << ",\"goal_priority\":" << choice.goal_priority
+            << ",\"goal_attention_score\":" << choice.goal_attention_score
+            << ",\"goal_expected_utility\":" << choice.goal_expected_utility << "}\n";
         return EXIT_SUCCESS;
     }
 
@@ -2730,6 +2819,7 @@ int main(int argc, char** argv) {
         if (group == "task") return run_task(argc, argv);
         if (group == "cognition") return run_cognition(argc, argv);
         if (group == "strategy") return run_strategy(argc, argv);
+        if (group == "goal") return run_goal(argc, argv);
         if (group == "model") return run_model(argc, argv);
         usage();
         return EXIT_FAILURE;
