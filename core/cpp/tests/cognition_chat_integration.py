@@ -1342,12 +1342,21 @@ def main():
         )
         assert restart_memory_run.returncode == 0, restart_memory_run.stderr
         restart_memory_result = json.loads(restart_memory_run.stdout)
-        assert restart_memory_result["answer"] == "PERSISTED_MEMORY_USED:cobalt river"
-        assert restart_memory_result["included_observations"] >= 1
-        assert restart_memory_result["initial_strategy_ref"] == "strategy:answer_with_evidence"
         restart_prompt = (root / "provider-prompt-initial.txt").read_text(encoding="utf-8")
-        assert "cobalt river" in restart_prompt.lower()
-        assert remember_receipt["stored_experience_id"] in restart_prompt
+        restart_debug = {
+            "answer": restart_memory_result.get("answer"),
+            "included_observations": restart_memory_result.get("included_observations"),
+            "initial_strategy_ref": restart_memory_result.get("initial_strategy_ref"),
+            "prompt_contains_fact": "cobalt river" in restart_prompt.lower(),
+            "prompt_contains_query": "what is the aurions learning marker" in restart_prompt.lower(),
+            "prompt_contains_stored_experience_id": remember_receipt["stored_experience_id"] in restart_prompt,
+        }
+        assert restart_memory_result["answer"] == "PERSISTED_MEMORY_USED:cobalt river", json.dumps(restart_debug)
+        assert restart_memory_result["included_observations"] >= 1, json.dumps(restart_debug)
+        assert restart_memory_result["initial_strategy_ref"] == "strategy:answer_with_evidence", json.dumps(restart_debug)
+        assert restart_debug["prompt_contains_fact"], json.dumps(restart_debug)
+        assert restart_debug["prompt_contains_query"], json.dumps(restart_debug)
+        assert restart_debug["prompt_contains_stored_experience_id"], json.dumps(restart_debug)
         with sqlite3.connect(public_memory_database) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM experiences WHERE source_type='explicit_public_memory'"
