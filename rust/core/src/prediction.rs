@@ -1,13 +1,15 @@
-//! Prediction and error evaluation
+//! Prediction generation and error evaluation
 
 use crate::types::*;
 use anyhow::Result;
 
 pub fn predict(context: &[CognitiveId], _criteria: &[String]) -> Result<Prediction> {
     let forecast = if context.is_empty() {
-        "No context - awaiting experience".to_string()
+        "No prior context - awaiting experience".to_string()
+    } else if context.len() == 1 {
+        format!("Predict based on 1 cognitive context")
     } else {
-        format!("Predict from {} contexts", context.len())
+        format!("Predict based on {} cognitive contexts", context.len())
     };
     Ok(Prediction {
         id: Uuid::new_v4(),

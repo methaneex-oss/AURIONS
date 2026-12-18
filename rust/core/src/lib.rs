@@ -1,4 +1,4 @@
-//! AURIONS Native Cognitive Core
+//! AURIONS Native Cognitive Core — the independent brain
 
 pub mod types;
 pub mod state;

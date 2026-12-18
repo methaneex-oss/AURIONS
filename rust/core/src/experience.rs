@@ -1,4 +1,4 @@
-//! Experience acquisition and interpretation
+//! Experience acquisition and prediction-error evaluation
 
 use crate::types::*;
 use anyhow::Result;
@@ -14,7 +14,7 @@ pub fn acquire_experience(
         id,
         content: input.to_string(),
         modality,
-        prediction_error: 0.5,
+        prediction_error: compute_novelty(input),
         confidence: Confidence::new(0.8),
         provenance: Provenance {
             source: provenance_source,
@@ -38,6 +38,13 @@ pub fn evaluate_prediction(
         1.0 - similarity(&prediction.forecast, actual)
     };
     (magnitude, actual.to_string())
+}
+
+fn compute_novelty(content: &str) -> f32 {
+    if content.is_empty() { return 1.0; }
+    let words: std::collections::HashSet<&str> = content.split_whitespace().collect();
+    if words.len() <= 1 { return 0.5; }
+    1.0 - (words.len() as f32 / 20.0).min(1.0)
 }
 
 fn similarity(a: &str, b: &str) -> f32 {

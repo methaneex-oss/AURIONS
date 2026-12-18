@@ -1,6 +1,5 @@
 [workspace]
-members = ["core", "model_interface", "journal", "contracts"]
-resolver = "2"
+members = ["core", "model_interface", "journal", "contracts", "pyo3_bridge"]
 
 [profile.release]
 opt-level = "z"

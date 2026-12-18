@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
 use chrono::{DateTime, Utc};
+use aurions_contracts::{ModelCapability, ModelDescriptor, ModelEcosystemState, ModelProvider, ModelType};
 
 pub type CognitiveId = Uuid;
 
@@ -131,6 +132,7 @@ pub struct Confidence(pub f32);
 
 impl Confidence {
     pub fn new(value: f32) -> Self { Self(value.clamp(0.0, 1.0)) }
+    pub fn value(&self) -> f32 { self.0 }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -186,7 +188,7 @@ pub struct JournalEntry {
     pub timestamp: DateTime<Utc>,
 }
 
-/// Prediction error (surprise signal)
+/// Prediction error (surprise signal) for learning trigger
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PredictionError {
     pub prediction_id: CognitiveId,
@@ -195,3 +197,6 @@ pub struct PredictionError {
     pub magnitude: f32,
     pub evaluated_at: DateTime<Utc>,
 }
+
+/// Re-export ecosystem types for convenience
+pub use aurions_contracts::{ModelCapability, ModelDescriptor, ModelEcosystemState, ModelProvider, ModelType};

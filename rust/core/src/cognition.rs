@@ -1,4 +1,4 @@
-//! Cognitive cycle orchestrator
+//! Cognitive cycle orchestrator — the core "brain" loop
 
 use crate::types::*;
 use crate::experience::acquire_experience;
@@ -10,15 +10,21 @@ pub fn run_cycle(
     modality: Modality,
     store: &crate::state::StateStore,
 ) -> Result<CognitiveCycleResult> {
+    // Phase 1: Experience acquisition
     let exp = acquire_experience(input, modality, "native_perception".to_string())?;
     store.log_experience(&exp)?;
 
+    // Phase 2: Working memory context
     let recent = store.get_recent_experiences(5)?;
     let context_ids: Vec<CognitiveId> = recent.iter().map(|e| e.id).collect();
 
+    // Phase 3: Prediction generation
     let pred = predict(&context_ids, &["recent_experience"])?;
+
+    // Phase 4: Prediction error evaluation (surprise signal)
     let (magnitude, actual) = evaluate(&pred.id, &pred.forecast, &exp.content)?;
 
+    // Phase 5: Learning trigger on significant surprise
     let learning_triggered = magnitude > 0.5;
 
     let mut journal_entries: Vec<String> = Vec::new();
