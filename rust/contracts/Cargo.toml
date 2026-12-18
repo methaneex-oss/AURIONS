@@ -1,0 +1,9 @@
+[package]
+name = "aurions-contracts"
+version = "0.1.0"
+edition = "2021"
+description = "AURIONS shared contracts for model ecosystem"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+chrono = { workspace = true }

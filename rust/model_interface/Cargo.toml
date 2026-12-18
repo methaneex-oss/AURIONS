@@ -1,0 +1,16 @@
+[package]
+name = "aurions-model-interface"
+version = "0.1.0"
+edition = "2021"
+description = "AURIONS Multi-Model Neural Ecosystem Interface"
+
+[dependencies]
+aurions-core = { path = "../core" }
+aurions-contracts = { path = "../contracts" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }

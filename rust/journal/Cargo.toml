@@ -1,0 +1,16 @@
+[package]
+name = "aurions-journal"
+version = "0.1.0"
+edition = "2021"
+description = "AURIONS Event Journal — cognitive state persistence"
+
+[dependencies]
+aurions-core = { path = "../core" }
+aurions-contracts = { path = "../contracts" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+rusqlite = { version = "0.31", features = ["bundled", "serde_json"] }
+anyhow = { workspace = true }
+tracing = { workspace = true }
