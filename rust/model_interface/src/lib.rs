@@ -1,11 +1,11 @@
-//! AURIONS Model Interface — Multi-model neural ecosystem
+//! AURIONS Model Interface — Full multi-model neural ecosystem
 
 use aurions_core::types::*;
 use aurions_contracts::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tracing::info;
+use tracing::{info, warn, debug};
 
 pub struct ModelRegistry {
     descriptors: Arc<std::sync::Mutex<HashMap<String, ModelDescriptor>>>,
@@ -21,7 +21,7 @@ impl ModelRegistry {
     pub fn register(&self, descriptor: ModelDescriptor) -> anyhow::Result<()> {
         let mut descs = self.descriptors.lock().unwrap();
         descs.insert(descriptor.model_id.clone(), descriptor);
-        info!("Registered model");
+        info!("Registered model: {}", descriptor.model_id);
         Ok(())
     }
 
