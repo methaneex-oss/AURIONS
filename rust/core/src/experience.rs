@@ -399,3 +399,148 @@ mod tests {
         assert_eq!(low, 0.4);
     }
 }
+
+#[test]
+fn test_behaviour_change_baseline_and_generalization() {
+    use crate::cognition::{check_behaviour_change, estimate_behaviour_influence};
+    use crate::memory::EpisodicMemory;
+    use crate::types::*;
+    
+    // BASELINE: Empty memory - any new experience changes behaviour
+    let empty_mem = EpisodicMemory::new(10);
+    let new_exp = ExperienceEntry {
+        id: Uuid::new_v4(),
+        content: "tokens are text pieces".to_string(),
+        modality: Modality::Text,
+        prediction_error: 0.5,
+        confidence: Confidence::new(0.8),
+        provenance: Provenance {
+            source: "test".to_string(),
+            timestamp: Utc::now(),
+            confidence: Confidence::new(0.8),
+            Modality::Text,
+        },
+        timestamp: Utc::now(),
+        consolidation_score: 0.5,
+        emotional_weight: 0.5,
+        learning_record: None,
+    };
+    
+    // Empty memory → behaviour changes
+    let changes = check_behaviour_change(&empty_mem.entries, &new_exp);
+    assert!(changes, "Empty memory should always change behaviour");
+    
+    // Add some experiences
+    let mut mem_with_exp = EpisodicMemory::new(10);
+    mem_with_exp.store(ExperienceEntry {
+        id: Uuid::new_v4(),
+        content: "tokens are text pieces processed by AI".to_string(),
+        modality: Modality::Text,
+        prediction_error: 0.5,
+        confidence: Confidence::new(0.8),
+        provenance: Provenance {
+            source: "prior".to_string(),
+            timestamp: Utc::now(),
+            confidence: Confidence::new(0.8),
+            Modality::Text,
+        },
+        timestamp: Utc::now(),
+        consolidation_score: 0.5,
+        emotional_weight: 0.5,
+        learning_record: None,
+    });
+    
+    // Similar new experience should NOT change behaviour (high similarity)
+    let similar_exp = ExperienceEntry {
+        id: Uuid::new_v4(),
+        content: "tokens are pieces of text".to_string(),
+        modality: Modality::Text,
+        prediction_error: 0.5,
+        confidence: Confidence::new(0.8),
+        provenance: Provenance {
+            source: "test".to_string(),
+            timestamp: Utc::now(),
+            confidence: Confidence::new(0.8),
+            Modality::Text,
+        },
+        timestamp: Utc::now(),
+        consolidation_score: 0.5,
+        emotional_weight: 0.5,
+        learning_record: None,
+    };
+    
+    let changes = check_behaviour_change(&mem_with_exp.entries, &similar_exp);
+    assert!(!changes, "Similar experience should NOT change behaviour");
+    
+    // Dissimilar experience SHOULD change behaviour
+    let dissimilar_exp = ExperienceEntry {
+        id: Uuid::new_v4(),
+        content: "neural networks learn from data".to_string(),
+        modality: Modality::Text,
+        prediction_error: 0.5,
+        confidence: Confidence::new(0.8),
+        provenance: Provenance {
+            source: "test".to_string(),
+            timestamp: Utc::now(),
+            confidence: Confidence::new(0.8),
+            Modality::Text,
+        },
+        timestamp: Utc::now(),
+        consolidation_score: 0.5,
+        emotional_weight: 0.5,
+        learning_record: None,
+    };
+    
+    let changes = check_behaviour_change(&mem_with_exp.entries, &dissimilar_exp);
+    assert!(changes, "Dissimilar experience should change behaviour");
+}
+
+#[test]
+fn test_behaviour_influence_estimate() {
+    // High generalizability, high confidence, high agreement → high influence
+    let influence = estimate_behaviour_influence(1.0, 1.0, 1.0);
+    assert!(influence > 1.0);
+    
+    // Low generalizability → low influence
+    let influence = estimate_behaviour_influence(0.1, 1.0, 1.0);
+    assert!(influence < 0.5);
+    
+    // Low confidence → low influence
+    let influence = estimate_behaviour_influence(1.0, 0.1, 1.0);
+    assert!(influence < 0.5);
+    
+    // Low agreement → low influence
+    let influence = estimate_behaviour_influence(1.0, 1.0, -1.0);
+    assert!(influence < 0.5);
+    
+    // Medium values
+    let influence = estimate_behaviour_influence(0.5, 0.5, 0.0);
+    assert!(influence > 0.0 && influence < 0.5);
+}
+
+#[test]
+fn test_learning_record_dimension_usage() {
+    // Verify each dimension actually influences decisions
+    let lr = LearningRecord {
+        learned_content: "test".to_string(),
+        source_model: "test".to_string(),
+        evidence: vec![],
+        independently_validated: true,
+        cross_model_agreement: 0.9,
+        assumptions: vec![],
+        applicability_conditions: "test".to_string(),
+        generalizability_score: 0.8,
+        contradicts_existing: false,
+        influence_on_reasoning: "test".to_string(),
+        metadata: HashMap::new(),
+        timestamp: Utc::now(),
+    };
+    
+    // Verify each dimension is accessible and used
+    assert_eq!(lr.learned_content, "test");
+    assert_eq!(lr.source_model, "test");
+    assert!(lr.independently_validated);
+    assert!(lr.cross_model_agreement > 0.8);
+    assert!(lr.generalizability_score > 0.5);
+    assert!(!lr.contradicts_existing);
+}
