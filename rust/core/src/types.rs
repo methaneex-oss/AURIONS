@@ -98,6 +98,36 @@ pub struct ExperienceEntry {
     pub timestamp: DateTime<Utc>,
     pub consolidation_score: f32,
     pub emotional_weight: f32,
+    // Learning record with 10 evaluation dimensions
+    pub learning_record: Option<LearningRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LearningRecord {
+    // 1. What was learned?
+    pub learned_content: String,
+    // 2. Which model or source contributed the information?
+    pub source_model: String,
+    // 3. What evidence supports the information?
+    pub evidence: Vec<String>,
+    // 4. Was the information independently validated?
+    pub independently_validated: bool,
+    // 5. Did other models agree or disagree? (1.0 = full agreement, -1.0 = contradiction)
+    pub cross_model_agreement: f32,
+    // 6. What assumptions were involved?
+    pub assumptions: Vec<String>,
+    // 7. Under what circumstances is the information applicable?
+    pub applicability_conditions: String,
+    // 8. Can the knowledge be generalized? (0.0 = not generalizable, 1.0 = fully generalizable)
+    pub generalizability_score: f32,
+    // 9. Does it contradict existing knowledge?
+    pub contradicts_existing: bool,
+    // 10. How should it influence future reasoning and behaviour?
+    pub influence_on_reasoning: String,
+    // Additional metadata
+    pub metadata: HashMap<String, String>,
+    // Timestamp for tracking
+    pub timestamp: chrono::DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

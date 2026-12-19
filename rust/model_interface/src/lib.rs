@@ -1,7 +1,7 @@
 //! AURIONS Model Interface — Operational multi-model neural ecosystem
 
 use aurions_core::types::*;
-use aurons_contracts::*;
+use aurions_contracts::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -163,10 +163,10 @@ mod tests {
         let desc = ModelDescriptor {
             model_id: "test-model-1".to_string(),
             name: "Test Model".to_string(),
-            model_type: aurons_contracts::ModelType::LargeLanguage,
-            provider: aurons_contracts::ModelProvider::Local,
+            model_type: aurions_contracts::ModelType::LargeLanguage,
+            provider: aurions_contracts::ModelProvider::Local,
             endpoint: Some("file:///models/test.gguf".to_string()),
-            capabilities: vec![aurons_contracts::ModelCapability {
+            capabilities: vec![aurions_contracts::ModelCapability {
                 task: "general_reasoning".to_string(),
                 demonstrated_score: 0.85,
                 reliability: 0.85,
