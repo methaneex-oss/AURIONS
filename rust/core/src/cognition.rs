@@ -1,5 +1,3 @@
-//! Cognitive cycle orchestrator — learning affects subsequent behaviour
-
 use crate::types::*;
 use crate::experience::{acquire_experience, check_contradiction, get_adjusted_confidence, experience_similarity};
 use crate::prediction::{predict, evaluate};
@@ -63,16 +61,24 @@ pub fn run_cycle(
         let (has_contradiction, sim) = check_contradiction(&exp, &SemanticMemory::new());
 
         if has_contradiction {
+            // Contradiction: existing belief is similar and high-confidence
+            // Reject the new knowledge or force revision — behavior CHANGES
             journal_entries.push(format!("Contradiction detected: existing belief similarity {:.2}", sim));
             behaviour_changed = true;
         } else {
-            behaviour_changed = true; // New knowledge accepted
+            // No contradiction — new knowledge accepted if generalizable
+            // Behavior changes only if knowledge is sufficiently generalizable
+            if let Some(lr) = &learning_record {
+                if lr.generalizability_score > 0.5 {
+                    behaviour_changed = true;
+                    journal_entries.push(format!("New knowledge accepted: generalizability={:.2}", lr.generalizability_score));
+                } else {
+                    journal_entries.push(format!("Knowledge rejected: generalizability too low ({:.2})", lr.generalizability_score));
+                }
+            } else {
+                behaviour_changed = true; // No learning record → accept
+            }
         }
-
-        journal_entries.push(format!("Learning record: source={}, agreement={:.2}, generalizability={:.2}",
-            learning_record.source_model,
-            learning_record.cross_model_agreement,
-            learning_record.generalizability_score));
     }
 
     Ok(CognitiveCycleResult {
