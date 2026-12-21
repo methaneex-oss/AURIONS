@@ -1,5 +1,7 @@
+//! Cognitive cycle orchestrator — M6
+
 use crate::types::*;
-use crate::experience::{acquire_experience, check_contradiction, get_adjusted_confidence, experience_similarity};
+use crate::experience::{acquire_experience, check_contradiction, get_adjusted_confidence};
 use crate::prediction::{predict, evaluate};
 use crate::memory::SemanticMemory;
 use anyhow::Result;
@@ -32,8 +34,6 @@ pub fn run_cycle(
 
     // Phase 3: Prediction generation — content-aware, adjusted by prior learning
     let pred = predict(&context_ids, &["recent_experience"])?;
-
-    // Adjust prediction confidence based on prior learning
     let mut pred_with_learning = pred.clone();
     if let Some(ref lr) = learning_record {
         let adjusted = get_adjusted_confidence(pred.confidence, lr.generalizability_score);
@@ -61,13 +61,9 @@ pub fn run_cycle(
         let (has_contradiction, sim) = check_contradiction(&exp, &SemanticMemory::new());
 
         if has_contradiction {
-            // Contradiction: existing belief is similar and high-confidence
-            // Reject the new knowledge or force revision — behavior CHANGES
             journal_entries.push(format!("Contradiction detected: existing belief similarity {:.2}", sim));
             behaviour_changed = true;
         } else {
-            // No contradiction — new knowledge accepted if generalizable
-            // Behavior changes only if knowledge is sufficiently generalizable
             if let Some(lr) = &learning_record {
                 if lr.generalizability_score > 0.5 {
                     behaviour_changed = true;
@@ -106,17 +102,14 @@ pub fn check_behaviour_change(
     recent_experiences: &[ExperienceEntry],
     new_exp: &ExperienceEntry,
 ) -> bool {
-    // If no prior experience, any new input changes behaviour
     if recent_experiences.is_empty() {
         return true;
     }
 
-    // Check if the new input is sufficiently different from prior experience
     let max_similarity = recent_experiences.iter()
         .map(|exp| experience_similarity(exp, new_exp))
         .fold(0.0f32, f32::max);
 
-    // Low similarity means new knowledge will change subsequent behaviour
     max_similarity < 0.7
 }
 
@@ -126,7 +119,5 @@ pub fn estimate_behaviour_influence(
     confidence: f32,
     cross_model_agreement: f32,
 ) -> f32 {
-    // Influence = generalizability * confidence * agreement
-    // Low on any factor = low influence
     generalizability * confidence * (cross_model_agreement.abs() + 0.5)
 }
